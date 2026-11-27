@@ -56,7 +56,7 @@ test('portrait shows the rotate overlay; landscape hides it; resize keeps the ca
   });
   expect(dims.cw).toBe(800);
   expect(dims.ch).toBe(360);
-  expect(dims.w).toBe(Math.round(800 * Math.min(dims.dpr, 2)));
+  expect(dims.w).toBe(Math.round(800 * Math.min(dims.dpr, 1.75)));
   await step(page, 10);
   await shot(page, info, 'm5-resized');
   await noErrors(page, c);

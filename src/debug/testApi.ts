@@ -5,6 +5,8 @@ import { EFFECT_NAMES, type EffectId } from '../data/effects';
 import { addEffect } from '../effects/tick';
 import { MATERIALS } from '../data/materials';
 import { errors } from '../diagnostics/overlay';
+import { ChaosBot } from './chaosBot';
+import { DT } from '../core/config';
 
 export function installTestApi(app: App): void {
   const api = {
@@ -115,6 +117,26 @@ export function installTestApi(app: App): void {
     },
     percentiles() {
       return app.percentiles();
+    },
+    startBot(seed: number, intensity = 1, heavy = false) {
+      const bot = new ChaosBot(seed, intensity, heavy);
+      app.onStep = () => bot.update(app.game, DT);
+      return true;
+    },
+    stopBot() {
+      app.onStep = null;
+    },
+    startRecording() {
+      app.recording = { frame: [], work: [], quality: [], step: [], render: [], steps: [] };
+    },
+    stopRecording() {
+      const r = app.recording;
+      app.recording = null;
+      return r;
+    },
+    heap() {
+      const m = (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory;
+      return m ? m.usedJSHeapSize : -1;
     },
   };
   (window as unknown as { __sheep: typeof api }).__sheep = api;

@@ -1,6 +1,7 @@
 /** App bootstrap: loop, resize/rotation, visibility pause, fullscreen, wiring. */
 import { Game, initPhysics } from './game';
 import { FixedLoop } from './core/loop';
+import { MAX_SUBSTEPS } from './core/config';
 import { Quality } from './diagnostics/quality';
 import { Renderer } from './render/renderer';
 import { Input } from './input/pointers';
@@ -36,6 +37,13 @@ export class App {
   frames = 0;
   resScale = 1;
   private snapCam = true;
+  /** test hook run before every fixed step (chaos bot) */
+  onStep: (() => void) | null = null;
+  /** frame-time recording for the performance test */
+  recording: { frame: number[]; work: number[]; quality: number[]; step: number[]; render: number[]; steps: number[] } | null = null;
+  lastStepMs = 0;
+  lastRenderMs = 0;
+  lastSteps = 0;
 
   constructor(readonly canvas: HTMLCanvasElement, readonly uiRoot: HTMLElement, seed: number) {
     this.renderer = new Renderer(canvas);
@@ -75,6 +83,7 @@ export class App {
     document.addEventListener('visibilitychange', () => this.visibility());
     window.addEventListener('pagehide', () => this.audio.suspend());
     this.blockBrowserGestures();
+    for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, () => this.unlock(), { capture: true, passive: true });
     requestAnimationFrame((t) => this.frame(t));
   }
 
@@ -121,14 +130,25 @@ export class App {
   }
 
   private firstGesture(): void {
+    if (!this.started) {
+      this.started = true;
+      this.hud.hideStart();
+    }
+    this.unlock();
+  }
+
+  /**
+   * Audio unlock + fullscreen. On touch screens only pointerup/touchend/click count as a user
+   * activation (pointerdown does not), so this also runs on those events until it succeeds.
+   */
+  private fsAttempts = 0;
+  unlock(): void {
     this.audio.start();
-    if (this.started) return;
-    this.started = true;
-    this.hud.hideStart();
-    if (this.manual) return;
+    if (!this.started || this.manual || document.fullscreenElement || this.fsAttempts >= 4) return;
+    this.fsAttempts++;
     const de = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
     try {
-      if (!document.fullscreenElement && de.requestFullscreen) {
+      if (de.requestFullscreen) {
         de.requestFullscreen({ navigationUI: 'hide' }).then(() => this.lockLandscape()).catch(() => {});
       } else de.webkitRequestFullscreen?.();
     } catch {
@@ -189,6 +209,14 @@ export class App {
     const work = performance.now() - t0;
     this.frameTimes[this.ftHead] = dtMs;
     this.workTimes[this.ftHead] = work;
+    if (this.recording) {
+      this.recording.frame.push(dtMs);
+      this.recording.work.push(work);
+      this.recording.quality.push(this.quality.level);
+      this.recording.step.push(this.lastStepMs);
+      this.recording.render.push(this.lastRenderMs);
+      this.recording.steps.push(this.lastSteps);
+    }
     this.ftHead = (this.ftHead + 1) % this.frameTimes.length;
     this.ftCount++;
   }
@@ -206,17 +234,28 @@ export class App {
     this.frames++;
     this.input.update();
     if (running && !this.manual) {
+      // under heavy load, cap substeps harder: brief slow motion instead of a frame-time spiral
+      const ema = this.quality.ema;
+      this.loop.maxSteps = ema > 30 ? 2 : ema > 21 ? 3 : MAX_SUBSTEPS;
       let steps = this.loop.advance(dt);
       if (g.hitStop > 0) {
         g.hitStop -= dt;
         steps = 0;
       }
-      for (let i = 0; i < steps; i++) g.step();
+      const ts = performance.now();
+      this.lastSteps = steps;
+      for (let i = 0; i < steps; i++) {
+        this.onStep?.();
+        g.step();
+      }
+      this.lastStepMs = performance.now() - ts;
     }
     const cam = this.renderer.cam;
     cam.follow(g.player.x, g.player.y, g.player.facing, dt, this.snapCam);
     this.snapCam = false;
+    const tr = performance.now();
     this.renderer.render(g, running ? dt : 0, this.input.ui);
+    this.lastRenderMs = performance.now() - tr;
     this.audio.flush(g.sounds, cam.x, cam.halfW);
     this.diag.tick(dt);
   }

@@ -1,5 +1,5 @@
 /** Canvas 2D renderer: flat vector shapes, thin dark outlines, cached sky and ground layers. */
-import { ARENA_W, GRAVITY, DT } from '../core/config';
+import { ARENA_W, GRAVITY, DT, MAX_DPR } from '../core/config';
 import { hash01 } from '../core/rng';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC } from '../data/effects';
 import { POTIONS, potionFor } from '../data/tools';
@@ -47,7 +47,7 @@ export class Renderer {
   }
 
   resize(cssW: number, cssH: number, dpr: number, resScale: number): void {
-    this.k = Math.max(0.5, Math.min(dpr, 2) * resScale);
+    this.k = Math.max(0.5, Math.min(dpr, MAX_DPR) * resScale);
     const bw = Math.max(1, Math.round(cssW * this.k)), bh = Math.max(1, Math.round(cssH * this.k));
     if (this.canvas.width !== bw || this.canvas.height !== bh) {
       this.canvas.width = bw;
@@ -253,7 +253,11 @@ export class Renderer {
     ctx.lineJoin = 'round';
     for (const o of g.objs) if (o.alive) this.drawObj(g, o);
     this.worldXf();
-    for (const o of g.objs) if (o.alive) this.drawObjEffectsWorld(o);
+    for (const o of g.objs) {
+      if (!o.alive) continue;
+      const v = o.fx.v;
+      if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! > 0.02) this.drawObjEffectsWorld(o);
+    }
 
     // creatures
     for (const c of g.creatures.list) if (c.alive) drawCreature(this, c, this.t);
@@ -350,12 +354,11 @@ export class Renderer {
     ctx.fillStyle = o.mat.id === 'glass' ? 'rgba(190,232,242,0.72)' : o.fill;
     if (o.mat.id === 'glass' && v[FROZEN]! > 0.3) ctx.fillStyle = 'rgba(220,244,255,0.85)';
     ctx.fill();
-    // material details
-    this.detail(o, s);
-    this.path(o.poly, s);
     ctx.strokeStyle = o.stroke;
     ctx.lineWidth = 0.045;
-    ctx.stroke();
+    ctx.stroke(); // same path: one path build per object
+    // material details (inside the outline)
+    if (o.radius > 0.12) this.detail(o, s);
     // effect overlays in local space
     if (v[FUNGUS]! > 0.02) this.fungusSpots(g, o, s);
     if (v[WET]! > 0.15) {
@@ -908,29 +911,58 @@ export class Renderer {
 
   // ---------------------------------------------------------------- particles
 
+  /** Particles are drawn in batches: one path per run of (fill/stroke, colour, alpha band). */
+  private batchMode = 0; // 0 none, 1 fill, 2 stroke
+  private batchCol = -1;
+  private batchA = -1;
+  private batchW = 0;
+  private flushBatch(): void {
+    if (this.batchMode === 1) this.ctx.fill();
+    else if (this.batchMode === 2) this.ctx.stroke();
+    this.batchMode = 0;
+  }
+  private batch(mode: number, col: number, alpha: number, lineWidth = 0): void {
+    const a = Math.ceil(Math.min(1, Math.max(0, alpha)) * 5) / 5; // 5 alpha bands
+    if (mode === this.batchMode && col === this.batchCol && a === this.batchA && (mode === 1 || lineWidth === this.batchW)) return;
+    this.flushBatch();
+    const ctx = this.ctx;
+    this.batchMode = mode;
+    this.batchCol = col;
+    this.batchA = a;
+    this.batchW = lineWidth;
+    ctx.globalAlpha = a;
+    if (mode === 1) ctx.fillStyle = COLORS[col]!;
+    else {
+      ctx.strokeStyle = COLORS[col]!;
+      ctx.lineWidth = lineWidth;
+    }
+    ctx.beginPath();
+  }
+
   private drawParticles(g: Game): void {
     const P = g.particles, ctx = this.ctx;
     this.worldXf();
+    this.batchMode = 0;
+    this.batchCol = -1;
+    const TAU = Math.PI * 2;
     for (let i = 0; i < P.n; i++) {
       const t = P.type[i]!;
       const life = P.life[i]!, max = P.max[i]!;
       const u = life / max; // 1 -> 0
       const x = P.x[i]!, y = P.y[i]!, s = P.size[i]!;
-      ctx.fillStyle = COLORS[P.col[i]!]!;
+      const col = P.col[i]!;
       switch (t) {
         case P_DOT:
         case P_DROP:
-          ctx.globalAlpha = Math.min(1, u * 2);
-          ctx.beginPath();
-          ctx.arc(x, y, s, 0, Math.PI * 2);
-          ctx.fill();
+          this.batch(1, col, u * 2);
+          ctx.moveTo(x + s, y);
+          ctx.arc(x, y, s, 0, TAU);
           break;
         case P_SHARD:
         case P_ICE:
         case P_CONFETTI: {
-          ctx.globalAlpha = Math.min(1, u * 2.5);
+          this.batch(1, col, u * 2.5);
           const r = P.rot[i]!, c = Math.cos(r) * s, sn = Math.sin(r) * s;
-          ctx.beginPath();
           if (t === P_CONFETTI) {
             const sq = Math.abs(Math.cos(r * 2.3));
             ctx.rect(x - s, y - s * 0.6 * sq, s * 2, s * 1.2 * sq + 0.01);
@@ -941,75 +973,63 @@ export class Renderer {
             ctx.lineTo(x + sn * 0.6, y - c * 0.6);
             ctx.closePath();
           }
-          ctx.fill();
-          if (t === P_ICE) {
-            ctx.strokeStyle = '#9fd4ee';
-            ctx.lineWidth = 0.02;
-            ctx.stroke();
-          }
           break;
         }
-        case P_SMOKE:
-          ctx.globalAlpha = u * 0.55;
-          ctx.beginPath();
-          ctx.arc(x, y, s * (1.6 - u * 0.6), 0, Math.PI * 2);
-          ctx.fill();
+        case P_SMOKE: {
+          this.batch(1, col, u * 0.55);
+          const r = s * (1.6 - u * 0.6);
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, TAU);
           break;
-        case P_SPARK: {
-          ctx.globalAlpha = u;
-          ctx.strokeStyle = ctx.fillStyle;
-          ctx.lineWidth = 0.04;
-          ctx.beginPath();
+        }
+        case P_SPARK:
+          this.batch(2, col, u, 0.04);
           ctx.moveTo(x, y);
           ctx.lineTo(x - P.vx[i]! * 0.03, y - P.vy[i]! * 0.03);
-          ctx.stroke();
+          break;
+        case P_FLAME: {
+          this.batch(1, col, u * 1.5);
+          const r = s * (0.4 + u * 0.6);
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, TAU);
           break;
         }
-        case P_FLAME:
-          ctx.globalAlpha = Math.min(1, u * 1.5);
-          ctx.beginPath();
-          ctx.arc(x, y, s * (0.4 + u * 0.6), 0, Math.PI * 2);
-          ctx.fill();
-          break;
         case P_BUBBLE:
-          ctx.globalAlpha = Math.min(1, u * 2);
-          ctx.strokeStyle = ctx.fillStyle;
-          ctx.lineWidth = 0.02;
-          ctx.beginPath();
-          ctx.arc(x, y, s, 0, Math.PI * 2);
-          ctx.stroke();
+          this.batch(2, col, u * 2, 0.02);
+          ctx.moveTo(x + s, y);
+          ctx.arc(x, y, s, 0, TAU);
           break;
         case P_FEATHER: {
-          ctx.globalAlpha = Math.min(1, u * 2);
+          this.batch(1, col, u * 2);
           const sw = Math.sin(P.rot[i]!) * 0.6;
-          ctx.beginPath();
-          ctx.ellipse(x + sw * 0.1, y, s * 1.6, s * 0.5, sw, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.moveTo(x + sw * 0.1 + s * 1.6, y);
+          ctx.ellipse(x + sw * 0.1, y, s * 1.6, s * 0.5, sw, 0, TAU);
           break;
         }
         case P_WOOL:
-          ctx.globalAlpha = Math.min(1, u * 2);
-          ctx.beginPath();
-          ctx.arc(x, y, s, 0, Math.PI * 2);
-          ctx.arc(x + s * 0.7, y + s * 0.3, s * 0.7, 0, Math.PI * 2);
-          ctx.fill();
+          this.batch(1, col, u * 2);
+          ctx.moveTo(x + s, y);
+          ctx.arc(x, y, s, 0, TAU);
+          ctx.moveTo(x + s * 1.4, y + s * 0.3);
+          ctx.arc(x + s * 0.7, y + s * 0.3, s * 0.7, 0, TAU);
           break;
-        case P_RING:
-          ctx.globalAlpha = u * 0.8;
-          ctx.strokeStyle = ctx.fillStyle;
-          ctx.lineWidth = 0.12 * u + 0.02;
-          ctx.beginPath();
-          ctx.arc(x, y, s * (1.1 - u * 0.9), 0, Math.PI * 2);
-          ctx.stroke();
+        case P_RING: {
+          this.batch(2, col, u * 0.8, Math.round((0.12 * u + 0.02) * 50) / 50);
+          const r = s * (1.1 - u * 0.9);
+          ctx.moveTo(x + r, y);
+          ctx.arc(x, y, r, 0, TAU);
           break;
-        case P_SPORE:
-          ctx.globalAlpha = Math.min(1, u * 2) * 0.9;
-          ctx.beginPath();
-          ctx.arc(x + Math.sin(life * 5 + i) * 0.05, y, s, 0, Math.PI * 2);
-          ctx.fill();
+        }
+        case P_SPORE: {
+          this.batch(1, col, u * 1.8);
+          const sx = x + Math.sin(life * 5 + i) * 0.05;
+          ctx.moveTo(sx + s, y);
+          ctx.arc(sx, y, s, 0, TAU);
           break;
+        }
       }
     }
+    this.flushBatch();
     ctx.globalAlpha = 1;
   }
 

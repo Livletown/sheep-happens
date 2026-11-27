@@ -118,6 +118,7 @@ export interface Creature {
   heldBy: number;
   enteringFrom: number; // walking in from an arena edge (sign of inward direction), 0 otherwise
   lastTurn: number;
+  blockedT: number;
 }
 
 export interface Projectile {

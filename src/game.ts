@@ -5,7 +5,7 @@
 import RAPIER from '@dimforge/rapier2d-compat';
 import {
   DT, EFFECT_EVERY, EFFECT_DT, GRAVITY, ARENA_W, KILL_Y, WALL_H, BODY_CAP, MAX_LINVEL, MAX_ANGVEL,
-  MAX_DV, MIN_PIECE_AREA, MAX_BREAKS_PER_STEP, G_GROUND, G_OBJ, G_CREATURE, G_PLAYER, G_PROJ, groups,
+  MAX_DV, MIN_PIECE_AREA, MAX_BREAKS_PER_STEP, SOLVER_ITERATIONS, G_GROUND, G_OBJ, G_CREATURE, G_PLAYER, G_PROJ, groups,
   BOMB_FUSE, ZONE_RADIUS, ZONE_LIFE, FLING_MAX,
 } from './core/config';
 import { Rng, hash01 } from './core/rng';
@@ -97,7 +97,7 @@ export class Game {
   readonly seed: number;
   readonly terrain: Terrain;
   readonly quality: Quality;
-  readonly particles = new Particles(2400);
+  readonly particles = new Particles(1100);
   readonly shake = new Shake();
   readonly popups = new Popups(10);
   readonly combos = new Combos();
@@ -161,6 +161,7 @@ export class Game {
     this.quality = opts.quality ?? new Quality();
     this.world = new RAPIER.World({ x: 0, y: GRAVITY });
     this.world.timestep = DT;
+    this.world.numSolverIterations = SOLVER_ITERATIONS;
     this.events = new RAPIER.EventQueue(true);
     this.ray = new RAPIER.Ray({ x: 0, y: 0 }, { x: 0, y: -1 });
     this.terrain = makeTerrain(this.rng);
@@ -265,8 +266,8 @@ export class Game {
       .setRotation(angle)
       .setLinvel(o.vx ?? 0, o.vy ?? 0)
       .setAngvel(o.w ?? 0)
-      .setLinearDamping(0.05)
-      .setAngularDamping(0.35)
+      .setLinearDamping(tag === 'piece' ? 0.2 : 0.05)
+      .setAngularDamping(tag === 'piece' ? 0.8 : 0.35)
       .setCcdEnabled(small)
       .setCanSleep(true);
     const body = this.world.createRigidBody(bd);
@@ -902,6 +903,17 @@ export class Game {
     this.spreadSrc = null;
   }
 
+  private hashValid = false;
+  burningCount = 0;
+  /** Proximity query through the spatial hash (rebuilt at most once per effect tick, only if used). */
+  near(x: number, y: number, r: number, out: Hashed[]): Hashed[] {
+    if (!this.hashValid) {
+      this.rebuildHash();
+      this.hashValid = true;
+    }
+    return this.hash.query(x, y, r, out);
+  }
+
   private rebuildHash(): void {
     this.hash.clear();
     for (const o of this.objs) if (o.alive) this.hash.insert(o, o.x, o.y, o.radius);
@@ -910,7 +922,7 @@ export class Game {
 
   private effectTick(): void {
     const dt = EFFECT_DT;
-    this.rebuildHash();
+    this.hashValid = false; // rebuilt lazily on the first proximity query of this tick
     const flesh = MATERIALS.flesh;
 
     // zones
@@ -931,7 +943,7 @@ export class Game {
       }
       if (!pulse) continue;
       this.qbuf.length = 0;
-      this.hash.query(z.x, z.y, z.r + 1, this.qbuf);
+      this.near(z.x, z.y, z.r + 1, this.qbuf);
       for (const h of this.qbuf) {
         const d = Math.hypot(h.x - z.x, h.y - z.y) - (h.kind === 'obj' ? h.radius * 0.5 : 0.4);
         if (d > z.r) continue;
@@ -967,7 +979,7 @@ export class Game {
       const amt = d.type === 'fungus' ? 0.03 : d.type === 'puddle' ? 0.06 : 0.04;
       const cx = (d.x0 + d.x1) / 2, hw = (d.x1 - d.x0) / 2;
       this.qbuf.length = 0;
-      this.hash.query(cx, this.terrain.groundAt(cx), hw + 1, this.qbuf);
+      this.near(cx, this.terrain.groundAt(cx), hw + 1, this.qbuf);
       for (const h of this.qbuf) {
         if (h.x < d.x0 || h.x > d.x1) continue;
         const gy = this.terrain.groundAt(h.x);
@@ -979,6 +991,7 @@ export class Game {
     }
 
     // spreading (contacts + heat radius)
+    this.burningCount = 0;
     for (const o of this.objs) if (o.alive) this.spreadOne(o, dt);
     for (const c of this.creatures.list) if (c.alive) this.spreadOne(c, dt);
 
@@ -1033,10 +1046,11 @@ export class Game {
   private spreadOne(h: Hashed, dt: number): void {
     const fire = h.fx.v[FIRE]!;
     if (fire >= FX.fire.burningAt) {
+      this.burningCount++;
       this.spreadFrom(h, FIRE, FX.fire.contactSpread * dt * fire);
       const r = h.kind === 'obj' ? h.radius : 0.6;
       this.qbuf2.length = 0;
-      this.hash.query(h.x, h.y, r + FX.fire.heatRadius + 1.5, this.qbuf2);
+      this.near(h.x, h.y, r + FX.fire.heatRadius + 1.5, this.qbuf2);
       for (const n of this.qbuf2) {
         if (n === h) continue;
         const nr = n.kind === 'obj' ? n.radius : 0.6;
@@ -1122,7 +1136,7 @@ export class Game {
   sporeBurst(x: number, y: number, src: Hashed | null): void {
     // burning spore burst: spreads both fire and fungus nearby
     this.qbuf2.length = 0;
-    this.hash.query(x, y, 2.6, this.qbuf2);
+    this.near(x, y, 2.6, this.qbuf2);
     for (const n of this.qbuf2) {
       if (n === src) continue;
       if (Math.hypot(n.x - x, n.y - y) > 2.6) continue;
@@ -1142,7 +1156,7 @@ export class Game {
   private rot(o: Obj): void {
     const x = o.x, y = o.y;
     this.qbuf2.length = 0;
-    this.hash.query(x, y, 2.2, this.qbuf2);
+    this.near(x, y, 2.2, this.qbuf2);
     for (const n of this.qbuf2) {
       if (n === o) continue;
       if (Math.hypot(n.x - x, n.y - y) > 2.2) continue;
@@ -1175,7 +1189,10 @@ export class Game {
     for (const o of this.objs) {
       if (!o.alive) continue;
       // tidy: tiny old asleep pieces fade out
-      if (o.fade < 0 && o.tag === 'piece' && o.area < 0.08 && this.time - o.born > 40 && o.sleeping) o.fade = 0.6;
+      if (o.fade < 0 && o.tag === 'piece' && o.sleeping) {
+        const age = this.time - o.born, low = this.quality.level >= 3;
+        if ((o.area < 0.08 && age > (low ? 4 : 12)) || (o.area < 0.25 && age > (low ? 15 : 45))) o.fade = 0.6;
+      }
       if (o.fade >= 0) {
         o.fade -= dt;
         if (o.fade <= 0) this.removeObj(o);
@@ -1213,6 +1230,7 @@ export class Game {
     this.recordVelocities();
     this.world.step(this.events);
     this.drainEvents();
+    this.syncAll();
 
     // pending explosions
     for (let i = this.pendingExplosions.length - 1; i >= 0; i--) {
@@ -1223,10 +1241,8 @@ export class Game {
         this.explode(e.x, e.y, e.power, e.radius, e.depth, e.chain);
       }
     }
-    this.processBreaks();
-    this.syncAll();
 
-    // projectiles
+    // projectiles (bomb fuses may queue breaks, so this runs before processBreaks)
     for (const p of this.projs) {
       if (!p.alive) continue;
       p.age += dt;
@@ -1239,6 +1255,7 @@ export class Game {
       } else if (p.hit || p.age > 5) this.shatterPotion(p);
     }
     if (this.projs.some((p) => !p.alive)) this.projs = this.projs.filter((p) => p.alive);
+    this.processBreaks();
 
     this.player.postStep(dt);
     this.creatures.postStep(dt);

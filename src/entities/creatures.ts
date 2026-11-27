@@ -77,7 +77,7 @@ export class CreatureSystem {
       fx: new EffectState(), hp: def.hp, maxHp: def.hp, state: 'wander', stateT: 0, limpT: 0, dir: enteringFrom || 0, facing: enteringFrom || (g.rng.chance(0.5) ? 1 : -1),
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
-      mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10,
+      mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -398,7 +398,7 @@ export class CreatureSystem {
         if (c.fearPlayerT > 0 && Math.abs(g.player.x - c.x) < 6) this.flee(c, g.player.x, 1.5);
         // fear fire nearby
         this.hbuf.length = 0;
-        g.hash.query(c.x, c.y, 3, this.hbuf);
+        if (g.burningCount > 0) g.near(c.x, c.y, 3, this.hbuf);
         for (const h of this.hbuf) {
           if (h !== c && h.fx.v[FIRE]! >= FX.fire.burningAt && Math.abs(h.x - c.x) < 3) {
             this.flee(c, h.x, 2.5);
@@ -411,7 +411,8 @@ export class CreatureSystem {
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
       this.spawnT = g.rng.range(3.5, 7);
-      if (this.list.length < CREATURE_TARGET) {
+      // reinforcements only when there is room (never pop debris to make space for them)
+      if (this.list.length < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20) {
         const left = g.rng.chance(0.5);
         this.spawn(this.pickType(), left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
       }
@@ -454,12 +455,13 @@ export class CreatureSystem {
     // blocked? turn around
     const vx = c.torso.body.linvel().x;
     if (c.dir !== 0 && Math.abs(vx) < 0.15) {
-      c.stuckT += dt * 0.5;
-      if (c.stuckT > 1.5) {
+      c.blockedT += dt;
+      if (c.blockedT > 1.5) {
         c.dir = -c.dir;
-        c.stuckT = 0;
+        c.blockedT = 0;
+        c.wanderT = Math.max(c.wanderT, 2);
       }
-    }
+    } else c.blockedT = 0;
   }
 
   flee(c: Creature, fromX: number, t: number): void {

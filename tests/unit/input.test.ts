@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import RAPIER from '@dimforge/rapier2d-compat';
 import { computeLayout, zoneAt, joystickAxis, isTap } from '../../src/input/gestures';
 import { predictTrajectory, throwVelocity } from '../../src/tools/trajectory';
-import { DT, GRAVITY, THROW_MAX } from '../../src/core/config';
+import { DT, GRAVITY, THROW_MAX, SOLVER_ITERATIONS } from '../../src/core/config';
 
 describe('gesture mapping', () => {
   const L = computeLayout(915, 412);
@@ -54,6 +54,7 @@ describe('trajectory prediction', () => {
   it('matches a Rapier ball in flight within 2 cm', () => {
     const world = new RAPIER.World({ x: 0, y: GRAVITY });
     world.timestep = DT;
+    world.numSolverIterations = SOLVER_ITERATIONS;
     const vx = 7.3, vy = 9.1;
     const b = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0).setLinvel(vx, vy).setLinearDamping(0));
     world.createCollider(RAPIER.ColliderDesc.ball(0.2).setDensity(4), b);

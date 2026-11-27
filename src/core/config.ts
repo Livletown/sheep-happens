@@ -1,6 +1,10 @@
 /** Global tunables. Physics units are metres / seconds / kg, y axis points up. */
 export const DT = 1 / 60;
 export const MAX_SUBSTEPS = 4;
+/** Rapier solver iterations per step (Rapier integrates in this many internal substeps). */
+export const SOLVER_ITERATIONS = 2;
+/** Max device pixel ratio used for the canvas backing store (vector art stays crisp). */
+export const MAX_DPR = 1.75;
 export const EFFECT_EVERY = 6; // effects tick every 6 physics steps = 10 Hz
 export const EFFECT_DT = DT * EFFECT_EVERY;
 export const GRAVITY = -20;
@@ -12,7 +16,7 @@ export const WALL_H = 60;
 
 export const BODY_CAP = 350;
 export const CREATURE_CAP = 15;
-export const CREATURE_TARGET = 11;
+export const CREATURE_TARGET = 9;
 
 export const MAX_LINVEL = 55;
 export const MAX_ANGVEL = 40;

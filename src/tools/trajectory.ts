@@ -1,7 +1,7 @@
-import { THROW_GAIN, THROW_MAX } from '../core/config';
+import { THROW_GAIN, THROW_MAX, SOLVER_ITERATIONS } from '../core/config';
 
-/** Rapier integrates each step in 4 internal substeps (measured; see tests/unit/input.test.ts). */
-export const RAPIER_SUBSTEPS = 4;
+/** Rapier integrates each step in SOLVER_ITERATIONS internal substeps (verified in tests/unit/input.test.ts). */
+export const RAPIER_SUBSTEPS = SOLVER_ITERATIONS;
 
 /**
  * Ballistic prediction matching Rapier's substepped semi-implicit Euler integration

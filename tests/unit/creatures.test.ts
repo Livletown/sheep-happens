@@ -101,7 +101,8 @@ describe('creature ragdolls', () => {
 
   it('sheep flock together', () => {
     const g = world();
-    const sheep = [g.creatures.spawn('sheep', 20, 0)!, g.creatures.spawn('sheep', 27, 0)!, g.creatures.spawn('sheep', 33, 0)!];
+    // flat area near the player spawn (raised ledges elsewhere can block sheep)
+    const sheep = [g.creatures.spawn('sheep', 3.5, 0)!, g.creatures.spawn('sheep', 8, 0)!, g.creatures.spawn('sheep', 12.5, 0)!];
     const spread0 = Math.max(...sheep.map((s) => s.x)) - Math.min(...sheep.map((s) => s.x));
     steps(g, 60 * 25);
     const spread1 = Math.max(...sheep.map((s) => s.x)) - Math.min(...sheep.map((s) => s.x));

@@ -9,7 +9,7 @@ export class FixedLoop {
   dropped = 0; // total seconds dropped (diagnostics)
   constructor(
     readonly dt = DT,
-    readonly maxSteps = MAX_SUBSTEPS,
+    public maxSteps = MAX_SUBSTEPS,
   ) {}
   /** Returns the number of fixed steps to run for a frame of `frameDt` seconds. */
   advance(frameDt: number): number {

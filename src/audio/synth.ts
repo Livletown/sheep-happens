@@ -9,7 +9,7 @@ export class Audio {
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private voices = 0;
-  private readonly maxVoices = 14;
+  private readonly maxVoices = 10;
   private last = new Map<SoundName, number>();
   muted = false;
   failed = false;
@@ -80,7 +80,7 @@ export class Audio {
         if (vol < 0.03) continue;
         const now = this.ctx.currentTime;
         const lt = this.last.get(name) ?? -1;
-        if (now - lt < 0.045) continue;
+        if (now - lt < 0.07) continue;
         if (this.voices >= this.maxVoices) continue;
         this.last.set(name, now);
         const pan = Math.max(-1, Math.min(1, dx / (halfW * 1.2)));

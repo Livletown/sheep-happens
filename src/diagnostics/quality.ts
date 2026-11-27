@@ -17,9 +17,9 @@ export const LADDER: readonly QualityLevel[] = [
   { particles: 0.35, maxFragments: 3, bodyCap: 350, resScale: 1 },
   { particles: 0.35, maxFragments: 3, bodyCap: 270, resScale: 1 },
   { particles: 0.35, maxFragments: 3, bodyCap: 210, resScale: 1 },
-  { particles: 0.35, maxFragments: 3, bodyCap: 210, resScale: 0.85 },
-  { particles: 0.35, maxFragments: 3, bodyCap: 210, resScale: 0.72 },
-  { particles: 0.35, maxFragments: 3, bodyCap: 210, resScale: 0.6 },
+  { particles: 0.35, maxFragments: 3, bodyCap: 180, resScale: 0.85 },
+  { particles: 0.35, maxFragments: 3, bodyCap: 160, resScale: 0.72 },
+  { particles: 0.35, maxFragments: 3, bodyCap: 160, resScale: 0.6 },
 ];
 
 export class Quality {

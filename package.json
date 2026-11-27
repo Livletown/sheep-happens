@@ -8,9 +8,10 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "vitest run",
     "test:e2e": "playwright test --project=chromium --project=firefox",
-    "test:soak": "playwright test --project=soak",
+    "test:soak": "vitest run --config vitest.soak.config.ts",
     "test:perf": "playwright test --project=perf",
-    "test": "npm run typecheck && npm run test:unit && npm run build && npm run test:e2e"
+    "test": "npm run typecheck && npm run test:unit && npm run build && npm run test:e2e",
+    "test:all": "npm test && npm run test:soak && npm run test:perf"
   },
   "dependencies": {
     "@dimforge/rapier2d-compat": "^0.21.0"
