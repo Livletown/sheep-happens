@@ -1,0 +1,47 @@
+/** Pure gesture/zone mapping for the landscape touch layout (CSS pixels). */
+export type Zone = 'joystick' | 'jump' | 'action';
+
+export interface Layout {
+  w: number;
+  h: number;
+  jumpX: number;
+  jumpY: number;
+  jumpR: number;
+  joyR: number;
+}
+
+export function computeLayout(w: number, h: number): Layout {
+  const jumpR = Math.max(34, Math.min(h * 0.13, 64));
+  return {
+    w, h,
+    jumpR,
+    jumpX: w - jumpR * 1.45,
+    jumpY: h - jumpR * 1.45,
+    joyR: Math.max(40, Math.min(h * 0.16, 80)),
+  };
+}
+
+/** Which zone a pointer starting at (x,y) belongs to. The top bar is DOM and never reaches here. */
+export function zoneAt(L: Layout, x: number, y: number): Zone {
+  if (x < L.w / 3) return 'joystick';
+  const dx = x - L.jumpX, dy = y - L.jumpY;
+  // generous hit area: 1.35x the drawn radius, plus the whole corner box behind it
+  if (dx * dx + dy * dy <= (L.jumpR * 1.35) ** 2) return 'jump';
+  if (x > L.jumpX && y > L.jumpY) return 'jump';
+  return 'action';
+}
+
+/** Horizontal joystick axis in [-1,1] with a dead-zone. */
+export function joystickAxis(baseX: number, x: number, radius: number, dead = 0.18): number {
+  let a = (x - baseX) / radius;
+  if (a > 1) a = 1;
+  if (a < -1) a = -1;
+  const m = Math.abs(a);
+  if (m < dead) return 0;
+  return Math.sign(a) * ((m - dead) / (1 - dead));
+}
+
+/** A press in the action area counts as a tap if it stayed short and still. */
+export function isTap(dxPx: number, dyPx: number, durationS: number): boolean {
+  return Math.hypot(dxPx, dyPx) < 14 && durationS < 0.35;
+}

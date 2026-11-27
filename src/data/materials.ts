@@ -1,0 +1,38 @@
+/**
+ * Material table. `strength` is the velocity change (m/s) a single impulse must
+ * cause in the body to break it (scale-independent).
+ */
+export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom';
+
+export interface Material {
+  id: MaterialId;
+  density: number;
+  strength: number;
+  friction: number;
+  restitution: number;
+  flammability: number; // 0..1
+  organic: boolean;
+  conductive: boolean;
+  acidResist: number; // 0..1 (1 = immune)
+  burnTime: number; // seconds of fuel at full fire before charring (0 = never burns)
+  minPieces: number;
+  maxPieces: number;
+  palette: readonly string[];
+  outline: string;
+  debris: string;
+  sound: 'wood' | 'glass' | 'stone' | 'metal' | 'soft';
+}
+
+export const MATERIALS: Record<MaterialId, Material> = {
+  wood: { id: 'wood', density: 1.0, strength: 9, friction: 0.7, restitution: 0.1, flammability: 0.8, organic: true, conductive: false, acidResist: 0.1, burnTime: 7, minPieces: 2, maxPieces: 4, palette: ['#c98b4f', '#b97a40', '#d69a5c'], outline: '#6b3f1d', debris: '#a86c35', sound: 'wood' },
+  stone: { id: 'stone', density: 2.4, strength: 13, friction: 0.8, restitution: 0.05, flammability: 0, organic: false, conductive: false, acidResist: 0.4, burnTime: 0, minPieces: 2, maxPieces: 4, palette: ['#9aa0a8', '#8a9098', '#a7adb4'], outline: '#4e535a', debris: '#7d838b', sound: 'stone' },
+  metal: { id: 'metal', density: 3.6, strength: 22, friction: 0.45, restitution: 0.15, flammability: 0, organic: false, conductive: true, acidResist: 0.2, burnTime: 0, minPieces: 2, maxPieces: 3, palette: ['#7f9bb0', '#6f8ba0', '#8daabf'], outline: '#34485a', debris: '#5f7a8e', sound: 'metal' },
+  glass: { id: 'glass', density: 1.6, strength: 4.5, friction: 0.3, restitution: 0.1, flammability: 0, organic: false, conductive: false, acidResist: 1, burnTime: 0, minPieces: 3, maxPieces: 5, palette: ['#bfe8f2', '#aee0ee', '#cdf0f7'], outline: '#5d9fb3', debris: '#d7f4fa', sound: 'glass' },
+  hay: { id: 'hay', density: 0.45, strength: 8, friction: 0.9, restitution: 0.05, flammability: 1, organic: true, conductive: false, acidResist: 0, burnTime: 3.5, minPieces: 2, maxPieces: 4, palette: ['#e8c651', '#dcb840', '#f0d266'], outline: '#9b7a18', debris: '#e3c24d', sound: 'soft' },
+  tnt: { id: 'tnt', density: 1.3, strength: 11, friction: 0.6, restitution: 0.1, flammability: 1, organic: false, conductive: true, acidResist: 0.2, burnTime: 1, minPieces: 2, maxPieces: 3, palette: ['#d6423a'], outline: '#7a1c17', debris: '#b0332c', sound: 'wood' },
+  flesh: { id: 'flesh', density: 1.0, strength: 999, friction: 0.6, restitution: 0.1, flammability: 0.45, organic: true, conductive: true, acidResist: 0, burnTime: 0, minPieces: 2, maxPieces: 2, palette: ['#ffffff'], outline: '#333333', debris: '#ffffff', sound: 'soft' },
+  ice: { id: 'ice', density: 0.9, strength: 3, friction: 0.03, restitution: 0.05, flammability: 0, organic: false, conductive: false, acidResist: 0.3, burnTime: 0, minPieces: 4, maxPieces: 5, palette: ['#d4f1ff', '#c4eaff'], outline: '#ffffff', debris: '#e8f8ff', sound: 'glass' },
+  mushroom: { id: 'mushroom', density: 0.5, strength: 7, friction: 0.8, restitution: 0.35, flammability: 0.6, organic: true, conductive: false, acidResist: 0, burnTime: 5, minPieces: 2, maxPieces: 4, palette: ['#e2453c'], outline: '#7d1f19', debris: '#f4e6d2', sound: 'soft' },
+};
+
+export const MATERIAL_IDS = Object.keys(MATERIALS) as MaterialId[];

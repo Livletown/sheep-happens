@@ -1,0 +1,423 @@
+/**
+ * Everything synthesised with Web Audio: no audio files. Starts on the first touch,
+ * caps simultaneous voices, and fails silently (the game keeps running without sound).
+ */
+import type { SoundName, SoundQueue } from '../fx/juice';
+
+export class Audio {
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private noise: AudioBuffer | null = null;
+  private voices = 0;
+  private readonly maxVoices = 14;
+  private last = new Map<SoundName, number>();
+  muted = false;
+  failed = false;
+  played = 0;
+
+  /** Must be called from a user gesture. */
+  start(): void {
+    if (this.ctx || this.failed) {
+      void this.ctx?.resume().catch(() => {});
+      return;
+    }
+    try {
+      const AC: typeof AudioContext | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) {
+        this.failed = true;
+        return;
+      }
+      const ctx = new AC();
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.ratio.value = 6;
+      const master = ctx.createGain();
+      master.gain.value = this.muted ? 0 : 0.7;
+      master.connect(comp);
+      comp.connect(ctx.destination);
+      const len = ctx.sampleRate * 1.5;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let s = 12345;
+      for (let i = 0; i < len; i++) {
+        s = (s * 1103515245 + 12345) >>> 0;
+        d[i] = (s / 4294967296) * 2 - 1;
+      }
+      this.ctx = ctx;
+      this.master = master;
+      this.noise = buf;
+      void ctx.resume().catch(() => {});
+    } catch {
+      this.failed = true;
+      this.ctx = null;
+    }
+  }
+
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.02);
+  }
+
+  suspend(): void {
+    void this.ctx?.suspend().catch(() => {});
+  }
+  resume(): void {
+    void this.ctx?.resume().catch(() => {});
+  }
+
+  /** Consume queued game sounds; volume attenuated by distance from the camera. */
+  flush(q: SoundQueue, camX: number, halfW: number): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') {
+      q.clear();
+      return;
+    }
+    try {
+      for (let i = 0; i < q.n; i++) {
+        const name = q.names[i]!;
+        const dx = q.xs[i]! - camX;
+        const att = Math.max(0, 1 - Math.max(0, Math.abs(dx) - halfW) / (halfW * 1.5));
+        const vol = q.vols[i]! * att;
+        if (vol < 0.03) continue;
+        const now = this.ctx.currentTime;
+        const lt = this.last.get(name) ?? -1;
+        if (now - lt < 0.045) continue;
+        if (this.voices >= this.maxVoices) continue;
+        this.last.set(name, now);
+        const pan = Math.max(-1, Math.min(1, dx / (halfW * 1.2)));
+        this.play(name, vol, pan);
+      }
+    } catch {
+      /* never let audio break the game */
+    }
+    q.clear();
+  }
+
+  // ------------------------------------------------------------ building blocks
+
+  private out(vol: number, pan: number, dur: number): GainNode {
+    const ctx = this.ctx!;
+    const g = ctx.createGain();
+    g.gain.value = vol;
+    let node: AudioNode = g;
+    if (ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = pan;
+      g.connect(p);
+      node = p;
+    }
+    node.connect(this.master!);
+    this.voices++;
+    this.played++;
+    setTimeout(() => {
+      this.voices = Math.max(0, this.voices - 1);
+      try {
+        node.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }, dur * 1000 + 80);
+    return g;
+  }
+
+  private env(g: AudioParam, t: number, a: number, peak: number, d: number): void {
+    g.setValueAtTime(0.0001, t);
+    g.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + a);
+    g.exponentialRampToValueAtTime(0.0001, t + a + d);
+  }
+
+  private noiseSrc(dest: AudioNode, t: number, dur: number, rate = 1): AudioBufferSourceNode {
+    const s = this.ctx!.createBufferSource();
+    s.buffer = this.noise;
+    s.playbackRate.value = rate;
+    s.connect(dest);
+    s.start(t, Math.random() * 0.5);
+    s.stop(t + dur);
+    return s;
+  }
+
+  private filt(type: BiquadFilterType, f: number, q = 1): BiquadFilterNode {
+    const b = this.ctx!.createBiquadFilter();
+    b.type = type;
+    b.frequency.value = f;
+    b.Q.value = q;
+    return b;
+  }
+
+  private osc(type: OscillatorType, f: number, dest: AudioNode, t: number, dur: number): OscillatorNode {
+    const o = this.ctx!.createOscillator();
+    o.type = type;
+    o.frequency.setValueAtTime(f, t);
+    o.connect(dest);
+    o.start(t);
+    o.stop(t + dur);
+    return o;
+  }
+
+  private play(name: SoundName, vol: number, pan: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime + 0.005;
+    const r = (a: number, b: number) => a + Math.random() * (b - a);
+    switch (name) {
+      case 'explosion': {
+        const out = this.out(vol, pan, 1.4);
+        const g1 = ctx.createGain();
+        const lp = this.filt('lowpass', 900);
+        lp.frequency.setValueAtTime(1800, t);
+        lp.frequency.exponentialRampToValueAtTime(120, t + 1.1);
+        this.noiseSrc(lp, t, 1.3, 0.8);
+        lp.connect(g1);
+        g1.connect(out);
+        this.env(g1.gain, t, 0.005, 1, 1.2);
+        const g2 = ctx.createGain();
+        const o = this.osc('sine', 120, g2, t, 0.7);
+        o.frequency.exponentialRampToValueAtTime(32, t + 0.6);
+        g2.connect(out);
+        this.env(g2.gain, t, 0.005, 1.1, 0.6);
+        break;
+      }
+      case 'glass': {
+        const out = this.out(vol * 0.55, pan, 0.6);
+        const hp = this.filt('highpass', 3500);
+        const g1 = ctx.createGain();
+        this.noiseSrc(hp, t, 0.25, 1.5);
+        hp.connect(g1);
+        g1.connect(out);
+        this.env(g1.gain, t, 0.002, 0.6, 0.2);
+        for (let i = 0; i < 4; i++) {
+          const g = ctx.createGain();
+          const st = t + i * 0.035 + r(0, 0.02);
+          this.osc('sine', r(2600, 5200), g, st, 0.3);
+          g.connect(out);
+          this.env(g.gain, st, 0.002, 0.25, 0.25);
+        }
+        break;
+      }
+      case 'wood': {
+        const out = this.out(vol * 0.8, pan, 0.4);
+        const bp = this.filt('bandpass', r(500, 900), 2.5);
+        const g = ctx.createGain();
+        this.noiseSrc(bp, t, 0.2);
+        bp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.002, 1, 0.16);
+        const g2 = ctx.createGain();
+        const o = this.osc('triangle', r(180, 240), g2, t, 0.12);
+        o.frequency.exponentialRampToValueAtTime(90, t + 0.1);
+        g2.connect(out);
+        this.env(g2.gain, t, 0.002, 0.6, 0.1);
+        break;
+      }
+      case 'stone': {
+        const out = this.out(vol * 0.8, pan, 0.5);
+        const lp = this.filt('lowpass', 700, 1);
+        const g = ctx.createGain();
+        this.noiseSrc(lp, t, 0.35, 0.6);
+        lp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.003, 1, 0.3);
+        break;
+      }
+      case 'metal': {
+        const out = this.out(vol * 0.45, pan, 1);
+        for (const f of [r(380, 460), r(910, 1050), r(1530, 1700), r(2400, 2600)]) {
+          const g = ctx.createGain();
+          this.osc('sine', f, g, t, 0.9);
+          g.connect(out);
+          this.env(g.gain, t, 0.002, 0.3, r(0.4, 0.8));
+        }
+        break;
+      }
+      case 'soft':
+      case 'bounce': {
+        const out = this.out(vol * 0.5, pan, 0.25);
+        const lp = this.filt('lowpass', name === 'soft' ? 500 : 1200);
+        const g = ctx.createGain();
+        this.noiseSrc(lp, t, 0.15);
+        lp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.003, 0.8, 0.1);
+        break;
+      }
+      case 'bleat': {
+        const out = this.out(vol * 0.35, pan, 0.8);
+        const bp = this.filt('bandpass', 1100, 1.5);
+        bp.connect(out);
+        const g = ctx.createGain();
+        g.connect(bp);
+        const o = this.osc('sawtooth', r(320, 380), g, t, 0.65);
+        const lfo = this.osc('sine', 9, ctx.createGain(), t, 0.65);
+        const lg = ctx.createGain();
+        lg.gain.value = 25;
+        lfo.disconnect();
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        o.frequency.linearRampToValueAtTime(r(280, 320), t + 0.6);
+        this.env(g.gain, t, 0.04, 1, 0.55);
+        break;
+      }
+      case 'cluck': {
+        const out = this.out(vol * 0.3, pan, 0.4);
+        for (let i = 0; i < 2; i++) {
+          const g = ctx.createGain();
+          const st = t + i * 0.11;
+          const o = this.osc('square', r(700, 800), g, st, 0.07);
+          o.frequency.exponentialRampToValueAtTime(380, st + 0.06);
+          const bp = this.filt('bandpass', 1300, 2);
+          g.connect(bp);
+          bp.connect(out);
+          this.env(g.gain, st, 0.003, 1, 0.06);
+        }
+        break;
+      }
+      case 'moo': {
+        const out = this.out(vol * 0.45, pan, 1.2);
+        const lp = this.filt('lowpass', 600, 3);
+        lp.frequency.setValueAtTime(300, t);
+        lp.frequency.linearRampToValueAtTime(900, t + 0.4);
+        lp.frequency.linearRampToValueAtTime(350, t + 1);
+        lp.connect(out);
+        const g = ctx.createGain();
+        g.connect(lp);
+        const o = this.osc('sawtooth', r(105, 120), g, t, 1.05);
+        o.frequency.linearRampToValueAtTime(r(85, 95), t + 1);
+        this.env(g.gain, t, 0.12, 1, 0.9);
+        break;
+      }
+      case 'waaah':
+      case 'scream': {
+        const out = this.out(vol * 0.35, pan, 1);
+        const bp = this.filt('bandpass', 1400, 1.2);
+        bp.connect(out);
+        const g = ctx.createGain();
+        g.connect(bp);
+        const f0 = name === 'scream' ? r(600, 700) : r(420, 480);
+        const o = this.osc('sawtooth', f0, g, t, 0.85);
+        o.frequency.linearRampToValueAtTime(f0 * 0.6, t + 0.8);
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 7;
+        const lg = ctx.createGain();
+        lg.gain.value = 30;
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        lfo.start(t);
+        lfo.stop(t + 0.85);
+        this.env(g.gain, t, 0.03, 1, 0.8);
+        break;
+      }
+      case 'toot': {
+        // kazoo-like death toot: buzzy saw through a bandpass, sliding down
+        const out = this.out(vol * 0.4, pan, 1);
+        const bp = this.filt('bandpass', 900, 4);
+        bp.connect(out);
+        const g = ctx.createGain();
+        g.connect(bp);
+        const o = this.osc('sawtooth', 360, g, t, 0.9);
+        o.frequency.setValueAtTime(360, t);
+        o.frequency.linearRampToValueAtTime(390, t + 0.15);
+        o.frequency.exponentialRampToValueAtTime(140, t + 0.85);
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 11;
+        const lg = ctx.createGain();
+        lg.gain.value = 12;
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        lfo.start(t);
+        lfo.stop(t + 0.9);
+        this.env(g.gain, t, 0.02, 1, 0.85);
+        break;
+      }
+      case 'sizzle': {
+        const out = this.out(vol * 0.3, pan, 1);
+        const hp = this.filt('highpass', 4000);
+        const g = ctx.createGain();
+        this.noiseSrc(hp, t, 0.9, 1.2);
+        hp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.05, 0.7, 0.8);
+        break;
+      }
+      case 'zap': {
+        const out = this.out(vol * 0.4, pan, 0.5);
+        const g = ctx.createGain();
+        const o = this.osc('sawtooth', 70, g, t, 0.35);
+        const mod = this.osc('square', 37, ctx.createGain(), t, 0.35);
+        const mg = ctx.createGain();
+        mg.gain.value = 60;
+        mod.disconnect();
+        mod.connect(mg);
+        mg.connect(o.frequency);
+        g.connect(out);
+        this.env(g.gain, t, 0.002, 1, 0.3);
+        const hp = this.filt('highpass', 2500);
+        const g2 = ctx.createGain();
+        this.noiseSrc(hp, t, 0.3);
+        hp.connect(g2);
+        g2.connect(out);
+        this.env(g2.gain, t, 0.002, 0.6, 0.25);
+        break;
+      }
+      case 'splash':
+      case 'freeze': {
+        const out = this.out(vol * 0.5, pan, 0.7);
+        const bp = this.filt(name === 'freeze' ? 'highpass' : 'lowpass', name === 'freeze' ? 3000 : 1400);
+        bp.frequency.setValueAtTime(name === 'freeze' ? 5000 : 2500, t);
+        bp.frequency.exponentialRampToValueAtTime(name === 'freeze' ? 2000 : 300, t + 0.5);
+        const g = ctx.createGain();
+        this.noiseSrc(bp, t, 0.6);
+        bp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.01, 0.9, 0.5);
+        break;
+      }
+      case 'throw':
+      case 'whoosh':
+      case 'fling': {
+        const out = this.out(vol * 0.35, pan, 0.4);
+        const bp = this.filt('bandpass', 600, 1.5);
+        bp.frequency.setValueAtTime(400, t);
+        bp.frequency.exponentialRampToValueAtTime(2200, t + 0.25);
+        const g = ctx.createGain();
+        this.noiseSrc(bp, t, 0.3);
+        bp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.05, 0.9, 0.2);
+        break;
+      }
+      case 'hammer': {
+        const out = this.out(vol, pan, 0.6);
+        const g = ctx.createGain();
+        const o = this.osc('sine', 150, g, t, 0.4);
+        o.frequency.exponentialRampToValueAtTime(45, t + 0.3);
+        g.connect(out);
+        this.env(g.gain, t, 0.002, 1.2, 0.35);
+        const lp = this.filt('lowpass', 1500);
+        const g2 = ctx.createGain();
+        this.noiseSrc(lp, t, 0.15);
+        lp.connect(g2);
+        g2.connect(out);
+        this.env(g2.gain, t, 0.001, 0.9, 0.12);
+        break;
+      }
+      case 'pop':
+      case 'grab': {
+        const out = this.out(vol * 0.4, pan, 0.25);
+        const g = ctx.createGain();
+        const o = this.osc('sine', name === 'pop' ? 700 : 300, g, t, 0.15);
+        o.frequency.exponentialRampToValueAtTime(name === 'pop' ? 180 : 600, t + 0.12);
+        g.connect(out);
+        this.env(g.gain, t, 0.002, 1, 0.12);
+        break;
+      }
+      case 'spore': {
+        const out = this.out(vol * 0.35, pan, 0.6);
+        const lp = this.filt('lowpass', 800);
+        const g = ctx.createGain();
+        this.noiseSrc(lp, t, 0.5, 0.5);
+        lp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.08, 0.8, 0.4);
+        break;
+      }
+    }
+  }
+}

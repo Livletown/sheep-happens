@@ -1,0 +1,260 @@
+/** App bootstrap: loop, resize/rotation, visibility pause, fullscreen, wiring. */
+import { Game, initPhysics } from './game';
+import { FixedLoop } from './core/loop';
+import { Quality } from './diagnostics/quality';
+import { Renderer } from './render/renderer';
+import { Input } from './input/pointers';
+import { Audio } from './audio/synth';
+import { Hud } from './ui/hud';
+import { DiagOverlay, installErrorCapture, errors, percentile } from './diagnostics/overlay';
+import { installTestApi } from './debug/testApi';
+
+installErrorCapture();
+
+const params = new URLSearchParams(location.search);
+const manual = params.has('manual');
+
+export class App {
+  game!: Game;
+  readonly quality = new Quality();
+  readonly loop = new FixedLoop();
+  readonly renderer: Renderer;
+  readonly input: Input;
+  readonly audio = new Audio();
+  readonly hud: Hud;
+  readonly diag: DiagOverlay;
+  readonly frameTimes = new Float32Array(600);
+  readonly workTimes = new Float32Array(600);
+  ftHead = 0;
+  ftCount = 0;
+  paused = false;
+  hidden = false;
+  portrait = false;
+  manual = manual;
+  started = false;
+  last = 0;
+  frames = 0;
+  resScale = 1;
+  private snapCam = true;
+
+  constructor(readonly canvas: HTMLCanvasElement, readonly uiRoot: HTMLElement, seed: number) {
+    this.renderer = new Renderer(canvas);
+    this.newGame(seed);
+    this.input = new Input(canvas, this.renderer.cam, () => this.game, () => this.firstGesture());
+    this.hud = new Hud(uiRoot, {
+      tool: (t) => this.game.setTool(t),
+      potion: (p) => (this.game.potion = p),
+      pause: (open) => {
+        this.paused = open;
+        if (open) this.input.releaseAll();
+        this.last = performance.now();
+        this.loop.reset();
+      },
+      reset: () => this.newGame((Math.random() * 2 ** 31) >>> 0),
+      mute: (m) => this.audio.setMuted(m),
+      diagnostics: (on) => this.diag.setVisible(on),
+      chaos: (on) => (this.input.ui.chaosVisible = on),
+    });
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const app = this;
+    this.diag = new DiagOverlay(uiRoot, {
+      frameTimes: this.frameTimes,
+      workTimes: this.workTimes,
+      get head() {
+        return app.ftHead;
+      },
+      get count() {
+        return app.ftCount;
+      },
+      stats: () => this.stats(),
+    });
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
+    window.visualViewport?.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => this.visibility());
+    window.addEventListener('pagehide', () => this.audio.suspend());
+    this.blockBrowserGestures();
+    requestAnimationFrame((t) => this.frame(t));
+  }
+
+  newGame(seed: number): void {
+    const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion } : null;
+    if (this.game) this.game.destroy();
+    this.game = new Game({ seed, quality: this.quality });
+    if (keepTool) {
+      this.game.tool = keepTool.tool;
+      this.game.potion = keepTool.potion;
+    }
+    this.game.particles.setBudget(this.quality.q.particles);
+    this.snapCam = true;
+  }
+
+  stats(): Record<string, string | number> {
+    const g = this.game;
+    return {
+      seed: g.seed,
+      bodies: `${g.dynamicCount} / ${this.quality.q.bodyCap}`,
+      objects: g.objs.length,
+      creatures: g.creatures.list.length,
+      particles: `${g.particles.n} / ${g.particles.budget}`,
+      quality: `L${this.quality.level} res ${this.quality.q.resScale} frag ${this.quality.q.maxFragments}`,
+      'frame ema': this.quality.ema.toFixed(1) + 'ms',
+      'time dropped': this.loop.dropped.toFixed(2) + 's',
+      chaos: g.chaos.score,
+      audio: this.audio.failed ? 'unavailable' : this.audio.muted ? 'muted' : 'on',
+      pointers: this.input.activePointers,
+    };
+  }
+
+  private blockBrowserGestures(): void {
+    const stop = (e: Event) => {
+      if ((e.target as HTMLElement | null)?.closest?.('.diag pre')) return;
+      e.preventDefault();
+    };
+    for (const ev of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart']) {
+      document.addEventListener(ev, stop, { passive: false });
+    }
+    document.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) e.preventDefault();
+    }, { passive: false });
+  }
+
+  private firstGesture(): void {
+    this.audio.start();
+    if (this.started) return;
+    this.started = true;
+    this.hud.hideStart();
+    if (this.manual) return;
+    const de = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      if (!document.fullscreenElement && de.requestFullscreen) {
+        de.requestFullscreen({ navigationUI: 'hide' }).then(() => this.lockLandscape()).catch(() => {});
+      } else de.webkitRequestFullscreen?.();
+    } catch {
+      /* not supported */
+    }
+    this.lockLandscape();
+  }
+
+  private lockLandscape(): void {
+    const o = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
+    try {
+      o?.lock?.('landscape').catch(() => {});
+    } catch {
+      /* not supported */
+    }
+  }
+
+  resize(): void {
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    this.canvas.style.width = w + 'px';
+    this.canvas.style.height = h + 'px';
+    this.resScale = this.quality.q.resScale;
+    this.renderer.resize(w, h, window.devicePixelRatio || 1, this.resScale);
+    this.input.resize(w, h);
+    this.portrait = h > w * 1.05;
+    document.body.classList.toggle('portrait', this.portrait);
+    if (this.portrait) this.input.releaseAll();
+  }
+
+  private visibility(): void {
+    this.hidden = document.visibilityState === 'hidden';
+    if (this.hidden) {
+      this.input.releaseAll();
+      this.audio.suspend();
+    } else {
+      this.audio.resume();
+      this.last = performance.now();
+      this.loop.reset(); // never simulate the time spent hidden
+    }
+  }
+
+  private frame(now: number): void {
+    requestAnimationFrame((t) => this.frame(t));
+    if (this.hidden) {
+      this.last = now;
+      return;
+    }
+    const dtMs = this.last ? now - this.last : 16.7;
+    this.last = now;
+    const t0 = performance.now();
+    try {
+      this.tick(dtMs);
+    } catch (e) {
+      errors.count++;
+      errors.last = 'frame: ' + (e instanceof Error ? e.message + ' ' + (e.stack ?? '').split('\n')[1] : String(e));
+      console.error(e);
+    }
+    const work = performance.now() - t0;
+    this.frameTimes[this.ftHead] = dtMs;
+    this.workTimes[this.ftHead] = work;
+    this.ftHead = (this.ftHead + 1) % this.frameTimes.length;
+    this.ftCount++;
+  }
+
+  private tick(dtMs: number): void {
+    const g = this.game;
+    const dt = Math.min(dtMs, 100) / 1000;
+    const running = !this.paused && !this.portrait;
+    if (running && !this.manual && this.frames > 30) {
+      if (this.quality.update(dtMs)) {
+        g.particles.setBudget(this.quality.q.particles);
+        if (this.quality.q.resScale !== this.resScale) this.resize();
+      }
+    }
+    this.frames++;
+    this.input.update();
+    if (running && !this.manual) {
+      let steps = this.loop.advance(dt);
+      if (g.hitStop > 0) {
+        g.hitStop -= dt;
+        steps = 0;
+      }
+      for (let i = 0; i < steps; i++) g.step();
+    }
+    const cam = this.renderer.cam;
+    cam.follow(g.player.x, g.player.y, g.player.facing, dt, this.snapCam);
+    this.snapCam = false;
+    this.renderer.render(g, running ? dt : 0, this.input.ui);
+    this.audio.flush(g.sounds, cam.x, cam.halfW);
+    this.diag.tick(dt);
+  }
+
+  /** frame-time percentiles over the ring buffer */
+  percentiles(): { p50: number; p95: number; p99: number; n: number; work95: number } {
+    const n = Math.min(this.ftCount, this.frameTimes.length);
+    return {
+      p50: percentile(this.frameTimes, n, 50),
+      p95: percentile(this.frameTimes, n, 95),
+      p99: percentile(this.frameTimes, n, 99),
+      work95: percentile(this.workTimes, n, 95),
+      n,
+    };
+  }
+}
+
+async function boot(): Promise<void> {
+  const canvas = document.getElementById('game') as HTMLCanvasElement | null;
+  const ui = document.getElementById('ui');
+  if (!canvas || !ui) throw new Error('missing #game/#ui');
+  await initPhysics();
+  const seedParam = Number(params.get('seed'));
+  const seed = Number.isFinite(seedParam) && seedParam > 0 ? seedParam >>> 0 : (Math.random() * 2 ** 31) >>> 0;
+  const app = new App(canvas, ui, seed);
+  installTestApi(app);
+  document.body.classList.add('ready');
+  if ('serviceWorker' in navigator && location.protocol === 'https:' && !manual) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+}
+
+boot().catch((e) => {
+  errors.count++;
+  errors.last = 'boot: ' + (e instanceof Error ? e.message : String(e));
+  const d = document.createElement('div');
+  d.className = 'fatal';
+  d.textContent = 'Could not start: ' + errors.last;
+  document.body.appendChild(d);
+  console.error(e);
+});

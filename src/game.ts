@@ -1,0 +1,1382 @@
+/**
+ * The simulation. Deterministic for a given seed + input sequence; never touches the DOM,
+ * so it runs headless in unit/soak tests and in the browser.
+ */
+import RAPIER from '@dimforge/rapier2d-compat';
+import {
+  DT, EFFECT_EVERY, EFFECT_DT, GRAVITY, ARENA_W, KILL_Y, WALL_H, BODY_CAP, MAX_LINVEL, MAX_ANGVEL,
+  MAX_DV, MIN_PIECE_AREA, MAX_BREAKS_PER_STEP, G_GROUND, G_OBJ, G_CREATURE, G_PLAYER, G_PROJ, groups,
+  BOMB_FUSE, ZONE_RADIUS, ZONE_LIFE, FLING_MAX,
+} from './core/config';
+import { Rng, hash01 } from './core/rng';
+import { clamp, finite, type V2 } from './core/math';
+import { SpatialHash } from './core/spatialHash';
+import { MATERIALS, type Material, type MaterialId } from './data/materials';
+import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX, type EffectId } from './data/effects';
+import { POTIONS, TOOLS, type ToolId, potionFor } from './data/tools';
+import { EffectState, EffectEvents } from './effects/state';
+import { tickEffects, addEffect, physMultipliers, physKey, tintKey, type PhysMul } from './effects/tick';
+import { fracture, recenter, area as polyArea, radius as polyRadius, rectPoly, type Poly } from './fracture/geometry';
+import { makeTerrain, RES, type Terrain } from './entities/terrain';
+import { STRUCTURES, type PieceSpec } from './entities/structures';
+import type { Obj, ObjTag, Ent, Projectile, Zone, Decal, DecalType, Hashed, Creature, StatueData } from './entities/types';
+import { Particles, color, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_ICE, P_RING, P_DROP, P_SPORE } from './fx/particles';
+import { Shake, Popups, Combos, Chaos, SoundQueue, type SoundName } from './fx/juice';
+import { Quality } from './diagnostics/quality';
+import { Player } from './entities/player';
+import { CreatureSystem } from './entities/creatures';
+import { throwVelocity } from './tools/trajectory';
+import { tintColor } from './render/colors';
+
+let rapierReady: Promise<void> | null = null;
+export function initPhysics(): Promise<void> {
+  if (!rapierReady) rapierReady = RAPIER.init();
+  return rapierReady;
+}
+
+export interface GameOptions {
+  seed: number;
+  quality?: Quality;
+  creatures?: boolean;
+  structures?: boolean;
+}
+
+interface BreakReq {
+  o: Obj;
+  x: number;
+  y: number;
+  power: number; // ratio impulse / strength
+}
+interface PendingExplosion {
+  x: number;
+  y: number;
+  t: number;
+  power: number;
+  radius: number;
+  depth: number;
+  chain: number;
+}
+
+export interface Bolt {
+  x: number;
+  y: number;
+  life: number;
+  seed: number;
+}
+
+export interface Stats {
+  objsCreated: number;
+  objsRemoved: number;
+  nanRemoved: number;
+  fellCleaned: number;
+  breaks: number;
+  explosions: number;
+  deaths: number;
+  spinFixes: number;
+  creaturesSpawned: number;
+  creaturesRemoved: number;
+  maxBodies: number;
+}
+
+const SCRATCH: V2 = { x: 0, y: 0 };
+const SCRATCH2: V2 = { x: 0, y: 0 };
+
+export class Game {
+  readonly world: RAPIER.World;
+  readonly events: RAPIER.EventQueue;
+  readonly owner = new Map<number, Ent>();
+  readonly rng: Rng;
+  readonly seed: number;
+  readonly terrain: Terrain;
+  readonly quality: Quality;
+  readonly particles = new Particles(2400);
+  readonly shake = new Shake();
+  readonly popups = new Popups(10);
+  readonly combos = new Combos();
+  readonly chaos = new Chaos();
+  readonly sounds = new SoundQueue();
+  readonly hash = new SpatialHash<Hashed>(2);
+  readonly player: Player;
+  readonly creatures: CreatureSystem;
+
+  objs: Obj[] = [];
+  projs: Projectile[] = [];
+  zones: Zone[] = [];
+  decals: Decal[] = [];
+  bolts: Bolt[] = [];
+  pendingExplosions: PendingExplosion[] = [];
+  breakQueue: BreakReq[] = [];
+
+  time = 0;
+  stepCount = 0;
+  dynamicCount = 0;
+  nextId = 1;
+  settling = false;
+  flash = 0;
+  hitStop = 0;
+  elecStamp = 1;
+
+  // tools
+  tool: ToolId = 'bomb';
+  potion: EffectId = FIRE;
+  cooldown = 0;
+  aimActive = false;
+  aimX = 0;
+  aimY = 0;
+  swing = { active: false, t: 0, dx: 1, dy: 0, hit: false };
+  grab: { body: RAPIER.RigidBody; ent: Obj | Creature | Projectile; tx: number; ty: number; id: number } | null = null;
+  grabSerial = 1;
+
+  // input
+  input = { moveX: 0, jump: false };
+
+  stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0 };
+
+  private ev = new EffectEvents();
+  private mul: PhysMul = { strength: 1, friction: 1, massMul: 1 };
+  private qbuf: Hashed[] = [];
+  private qbuf2: Hashed[] = [];
+  private floodQ: Hashed[] = [];
+  private floodV: number[] = [];
+  private floodNb: Hashed[] = [];
+  private spreadSrc: Hashed | null = null;
+  private spreadEff = 0;
+  private spreadAmt = 0;
+  private spreadCb: (c: RAPIER.Collider) => void;
+  private floodCb: (c: RAPIER.Collider) => void;
+  readonly ray: RAPIER.Ray;
+  private lastStepBreaks = 0;
+
+  constructor(opts: GameOptions) {
+    this.seed = opts.seed;
+    this.rng = new Rng(opts.seed);
+    this.quality = opts.quality ?? new Quality();
+    this.world = new RAPIER.World({ x: 0, y: GRAVITY });
+    this.world.timestep = DT;
+    this.events = new RAPIER.EventQueue(true);
+    this.ray = new RAPIER.Ray({ x: 0, y: 0 }, { x: 0, y: -1 });
+    this.terrain = makeTerrain(this.rng);
+    this.buildGround();
+    this.spreadCb = (c) => this.onSpreadContact(c);
+    this.floodCb = (c) => {
+      const e = this.owner.get(c.handle);
+      if (!e) return;
+      if (e.kind === 'obj') this.floodNb.push(e);
+      else if (e.kind === 'cpart') this.floodNb.push(e.creature);
+    };
+    this.player = new Player(this, this.terrain.spawnX, this.terrain.groundAt(this.terrain.spawnX) + 1.2);
+    this.creatures = new CreatureSystem(this);
+    if (opts.structures !== false) this.buildStructures();
+    if (opts.creatures !== false) this.creatures.spawnInitial();
+  }
+
+  // ---------------------------------------------------------------- world building
+
+  private buildGround(): void {
+    const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const h = this.terrain.heights;
+    const ground: Ent = { kind: 'ground' };
+    const grp = groups(G_GROUND, 0xffff);
+    for (let i = 0; i < h.length - 1; i++) {
+      const x0 = i * RES, x1 = (i + 1) * RES;
+      const pts = new Float32Array([x0, h[i]!, x1, h[i + 1]!, x1, -6, x0, -6]);
+      const d = RAPIER.ColliderDesc.convexHull(pts);
+      if (!d) continue;
+      d.setFriction(0.9).setRestitution(0.05).setCollisionGroups(grp);
+      const c = this.world.createCollider(d, body);
+      this.owner.set(c.handle, ground);
+    }
+    // invisible walls
+    for (const wx of [-0.5, ARENA_W + 0.5]) {
+      const d = RAPIER.ColliderDesc.cuboid(0.5, WALL_H).setTranslation(wx, WALL_H - 8).setCollisionGroups(grp).setFriction(0.2);
+      const c = this.world.createCollider(d, body);
+      this.owner.set(c.handle, ground);
+    }
+  }
+
+  private buildStructures(): void {
+    const specs: PieceSpec[] = [];
+    for (const s of this.terrain.sites) {
+      STRUCTURES[s.kind].build(s.cx, s.y, this.rng, specs);
+    }
+    // a few scattered crates / TNT barrels on flat spots between structures
+    const scattered = this.rng.int(3, 5);
+    for (let k = 0, tries = 0; k < scattered && tries < 60; tries++) {
+      const x = this.rng.range(14, ARENA_W - 4);
+      if (Math.abs(this.terrain.slopeAt(x - 0.4)) > 0.08 || Math.abs(this.terrain.slopeAt(x + 0.4)) > 0.08) continue;
+      if (this.terrain.sites.some((s) => x > s.x0 - 0.8 && x < s.x1 + 0.8)) continue;
+      if (specs.some((p) => Math.abs(p.x - x) < 1.2)) continue;
+      const gy = Math.max(this.terrain.groundAt(x - 0.4), this.terrain.groundAt(x + 0.4), this.terrain.groundAt(x));
+      if (this.rng.chance(0.5)) specs.push({ mat: 'wood', poly: rectPoly(0.75, 0.75), x, y: gy + 0.38, tag: 'crate' });
+      else {
+        const b: PieceSpec[] = [];
+        STRUCTURES.tnt.build(x, gy, this.rng, b);
+        specs.push(b[1]!); // single barrel
+      }
+      k++;
+    }
+    for (const p of specs) this.createObj(p.mat, p.poly, p.x, p.y, 0, p.tag, { structure: true });
+    this.settle(70);
+  }
+
+  /** Let freshly generated structures settle, then put everything to sleep. */
+  settle(steps: number): void {
+    this.settling = true;
+    for (let i = 0; i < steps; i++) {
+      this.world.step(this.events);
+      this.events.drainContactForceEvents(() => {});
+      this.events.drainCollisionEvents(() => {});
+    }
+    for (const o of this.objs) {
+      o.body.setLinvel({ x: 0, y: 0 }, false);
+      o.body.setAngvel(0, false);
+      o.body.sleep();
+      this.syncObj(o);
+    }
+    this.settling = false;
+  }
+
+  // ---------------------------------------------------------------- objects
+
+  objectBudget(): number {
+    return this.quality.q.bodyCap - 75;
+  }
+
+  createObj(
+    matId: MaterialId, poly: Poly, x: number, y: number, angle: number, tag: ObjTag,
+    o: { vx?: number; vy?: number; w?: number; fx?: EffectState; structure?: boolean; breakCd?: number; statue?: StatueData } = {},
+  ): Obj | null {
+    const mat = MATERIALS[matId];
+    const a = polyArea(poly);
+    if (!(a > 1e-4)) return null;
+    if (this.dynamicCount >= this.quality.q.bodyCap - 2) return null;
+    if (this.dynamicCount >= this.objectBudget() && !o.structure) return null;
+    const small = a < 0.12;
+    const bd = RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(x, y)
+      .setRotation(angle)
+      .setLinvel(o.vx ?? 0, o.vy ?? 0)
+      .setAngvel(o.w ?? 0)
+      .setLinearDamping(0.05)
+      .setAngularDamping(0.35)
+      .setCcdEnabled(small)
+      .setCanSleep(true);
+    const body = this.world.createRigidBody(bd);
+    const pf = new Float32Array(poly);
+    const cd = RAPIER.ColliderDesc.convexHull(pf);
+    if (!cd) {
+      this.world.removeRigidBody(body);
+      return null;
+    }
+    cd.setDensity(mat.density).setFriction(mat.friction).setRestitution(mat.restitution)
+      .setCollisionGroups(groups(G_OBJ, 0xffff))
+      .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
+    const col = this.world.createCollider(cd, body);
+    const fx = new EffectState();
+    if (o.fx) fx.copyFrom(o.fx);
+    const pal = Math.floor(hash01(this.nextId, 7) * mat.palette.length);
+    const obj: Obj = {
+      kind: 'obj', id: this.nextId++, mat, body, col, poly: pf, area: a, baseArea: o.fx ? a / Math.max(0.05, fx.scale * fx.scale) : a,
+      radius: polyRadius(poly), fx, physKey: -1, tintKey: -1, fill: mat.palette[pal]!, stroke: mat.outline, palette: pal,
+      strengthMul: 1, builtScale: 1, tag, born: this.time, fade: -1, alive: true, hashStamp: 0, breakCd: o.breakCd ?? 0,
+      structure: !!o.structure, spots: null, x, y, angle, sleeping: false, elecStamp: 0, heldBy: 0, statue: o.statue ?? null,
+    };
+    // poly passed in is already the physical shape; scale is carried in fx for pieces of shrunk objects
+    obj.builtScale = fx.scale;
+    this.owner.set(col.handle, obj);
+    this.objs.push(obj);
+    this.dynamicCount++;
+    this.stats.objsCreated++;
+    if (this.dynamicCount > this.stats.maxBodies) this.stats.maxBodies = this.dynamicCount;
+    this.refreshObj(obj, true);
+    return obj;
+  }
+
+  removeObj(o: Obj): void {
+    if (!o.alive) return;
+    o.alive = false;
+    if (this.grab && this.grab.ent === o) this.grab = null;
+    this.owner.delete(o.col.handle);
+    this.world.removeRigidBody(o.body);
+    this.dynamicCount--;
+    this.stats.objsRemoved++;
+  }
+
+  /** Recompute physics multipliers / colours, only when a threshold was crossed. */
+  refreshObj(o: Obj, force = false): void {
+    const k = physKey(o.fx, o.mat);
+    if (force || k !== o.physKey) {
+      o.physKey = k;
+      physMultipliers(o.fx, o.mat, this.mul);
+      o.strengthMul = this.mul.strength;
+      // acid: rebuild the collider with the new scale
+      if (Math.abs(o.fx.scale - o.builtScale) > 0.01) this.rebuildCollider(o, o.fx.scale / o.builtScale);
+      const overgrown = o.mat.organic && o.fx.v[FUNGUS]! >= FX.fungus.overgrownAt;
+      o.col.setFriction(this.mul.friction);
+      o.col.setDensity(o.mat.density * (overgrown ? FX.fungus.massMul : 1));
+      const m = Math.max(0.01, o.body.mass());
+      o.col.setContactForceEventThreshold((o.mat.strength * o.strengthMul * m * 0.6) / DT);
+    }
+    const t = tintKey(o.fx);
+    if (force || t !== o.tintKey) {
+      o.tintKey = t;
+      o.fill = tintColor(o.mat.palette[o.palette]!, o.fx);
+      o.stroke = tintColor(o.mat.outline, o.fx);
+    }
+  }
+
+  private rebuildCollider(o: Obj, factor: number): void {
+    const p = o.poly;
+    const np = new Float32Array(p.length);
+    for (let i = 0; i < p.length; i++) np[i] = p[i]! * factor;
+    const cd = RAPIER.ColliderDesc.convexHull(np);
+    if (!cd) return;
+    cd.setDensity(o.mat.density).setFriction(o.col.friction()).setRestitution(o.mat.restitution)
+      .setCollisionGroups(groups(G_OBJ, 0xffff)).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
+    this.owner.delete(o.col.handle);
+    this.world.removeCollider(o.col, true);
+    o.col = this.world.createCollider(cd, o.body);
+    this.owner.set(o.col.handle, o);
+    o.poly = np;
+    o.area = Math.abs(polyArea(Array.from(np)));
+    o.radius *= factor;
+    o.builtScale = o.fx.scale;
+    o.spots = null;
+  }
+
+  syncObj(o: Obj): boolean {
+    const b = o.body;
+    o.sleeping = b.isSleeping();
+    const t = b.translation(SCRATCH);
+    const a = b.rotation();
+    if (!finite(t.x) || !finite(t.y) || !finite(a)) return false;
+    o.x = t.x;
+    o.y = t.y;
+    o.angle = a;
+    return true;
+  }
+
+  /** Make room for n bodies (removes oldest small pieces immediately; last resort). */
+  ensureRoom(n: number): boolean {
+    const cap = this.quality.q.bodyCap;
+    let guard = 0;
+    while (this.dynamicCount + n > cap && guard++ < 50) {
+      let best: Obj | null = null;
+      for (const o of this.objs) {
+        if (!o.alive || o.structure && o.tag !== 'piece') continue;
+        if (!best || o.area < best.area * 0.5 || (o.area < best.area * 2 && o.born < best.born)) best = o;
+      }
+      if (!best) break;
+      this.debrisFromObj(best, 4);
+      this.removeObj(best);
+    }
+    this.compactObjs();
+    return this.dynamicCount + n <= cap;
+  }
+
+  compactObjs(): void {
+    let j = 0;
+    for (let i = 0; i < this.objs.length; i++) {
+      const o = this.objs[i]!;
+      if (o.alive) this.objs[j++] = o;
+    }
+    this.objs.length = j;
+  }
+
+  // ---------------------------------------------------------------- fracture
+
+  requestBreak(o: Obj, x: number, y: number, power: number): void {
+    if (!o.alive || o.breakCd > 0 || this.settling) return;
+    for (const b of this.breakQueue) if (b.o === o) {
+      if (power > b.power) {
+        b.power = power;
+        b.x = x;
+        b.y = y;
+      }
+      return;
+    }
+    this.breakQueue.push({ o, x, y, power });
+  }
+
+  private processBreaks(): void {
+    if (this.breakQueue.length === 0) return;
+    this.breakQueue.sort((a, b) => b.power - a.power);
+    let n = 0;
+    for (const b of this.breakQueue) {
+      if (n >= MAX_BREAKS_PER_STEP) break;
+      if (!b.o.alive) continue;
+      this.breakObj(b.o, b.x, b.y, b.power);
+      n++;
+    }
+    this.breakQueue.length = 0;
+    this.lastStepBreaks = n;
+  }
+
+  breakObj(o: Obj, wx: number, wy: number, power: number): void {
+    if (!o.alive) return;
+    if (o.mat.id === 'tnt' && !o.fx.exploded) {
+      o.fx.exploded = true;
+      this.queueExplosion(o.x, o.y, 0.03, 1.35, 5, 0, 0);
+      this.debrisFromObj(o, 6);
+      this.removeObj(o);
+      return;
+    }
+    this.stats.breaks++;
+    this.chaos.add(1);
+    const mat = o.mat;
+    const brittle = o.fx.v[FROZEN]! >= FX.frozen.brittleAt || mat.id === 'ice';
+    this.sound(brittle ? 'glass' : mat.sound, o.x, clamp(0.4 + power * 0.25, 0.3, 1));
+    if (o.tag === 'statue' || o.tag === 'cube' && o.area < 0.06) {
+      this.shatterIce(o);
+      return;
+    }
+    const s = o.fx.scale / o.builtScale; // collider already built at builtScale
+    const poly: Poly = [];
+    for (let i = 0; i < o.poly.length; i++) poly.push(o.poly[i]! * s);
+    const myArea = polyArea(poly);
+    if (myArea < MIN_PIECE_AREA * 2.2) {
+      this.debrisFromObj(o, 6);
+      this.removeObj(o);
+      return;
+    }
+    // impact point to local space
+    const c = Math.cos(o.angle), sn = Math.sin(o.angle);
+    let lx = (wx - o.x) * c + (wy - o.y) * sn;
+    let ly = -(wx - o.x) * sn + (wy - o.y) * c;
+    const lim = o.radius * 0.8;
+    lx = clamp(lx, -lim, lim);
+    ly = clamp(ly, -lim, lim);
+    const maxF = Math.min(mat.maxPieces + (brittle ? 1 : 0), this.quality.q.maxFragments);
+    let count = this.rng.int(Math.min(mat.minPieces, maxF), maxF);
+    if (power > 2.2 && count < maxF) count++;
+    const pieces = fracture(poly, lx, ly, Math.max(2, count), this.rng);
+    const lv = o.body.linvel(SCRATCH2);
+    const vx = lv.x, vy = lv.y, w = o.body.angvel();
+    const fxCopy = o.fx;
+    this.removeObj(o);
+    for (const p of pieces) {
+      const { poly: lp, cx, cy } = recenter(p);
+      const pa = polyArea(lp);
+      const px = o.x + cx * c - cy * sn, py = o.y + cx * sn + cy * c;
+      const rvx = vx - w * (py - o.y), rvy = vy + w * (px - o.x);
+      if (pa < MIN_PIECE_AREA || this.dynamicCount >= this.objectBudget()) {
+        this.debrisPoly(mat, px, py, rvx, rvy, Math.sqrt(pa), fxCopy.charred);
+        continue;
+      }
+      const child = this.createObj(mat.id, lp, px, py, o.angle, 'piece', { vx: rvx, vy: rvy, w, fx: fxCopy, breakCd: 0.2 });
+      if (child) {
+        child.palette = o.palette;
+        child.fill = o.fill;
+        child.stroke = o.stroke;
+        child.tintKey = o.tintKey;
+        child.baseArea = Math.max(pa, o.baseArea * (pa / Math.max(1e-6, myArea)));
+      } else this.debrisPoly(mat, px, py, rvx, rvy, Math.sqrt(pa), fxCopy.charred);
+    }
+    // dust / shards
+    const dc = color(fxCopy.charred ? '#3b3330' : mat.debris);
+    const nDust = Math.round(6 + power * 4);
+    for (let i = 0; i < nDust; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(1, 5);
+      this.particles.emit(P_SHARD, wx, wy, Math.cos(a) * sp + vx * 0.5, Math.sin(a) * sp + vy * 0.5 + 2, this.rng.range(0.6, 1.4), this.rng.range(0.05, 0.12), dc, -18, 0.3, a, this.rng.range(-10, 10));
+    }
+    if (brittle) this.iceBurst(wx, wy, 10);
+  }
+
+  private shatterIce(o: Obj): void {
+    const x = o.x, y = o.y, r = o.radius;
+    const lv = o.body.linvel(SCRATCH2);
+    const vx = lv.x, vy = lv.y;
+    this.removeObj(o);
+    this.iceBurst(x, y, 24);
+    this.sound('glass', x, 1);
+    if (o.tag === 'statue') {
+      const n = this.rng.int(4, 6);
+      for (let i = 0; i < n; i++) {
+        const s = this.rng.range(0.2, 0.28);
+        const cx = x + this.rng.range(-r, r) * 0.5, cy = y + this.rng.range(-r, r) * 0.5;
+        const fx = new EffectState();
+        fx.v[FROZEN] = 1;
+        this.createObj('ice', rectPoly(s, s), cx, cy, this.rng.range(0, 3), 'cube', {
+          vx: vx + this.rng.range(-4, 4), vy: vy + this.rng.range(1, 6), w: this.rng.range(-8, 8), fx, breakCd: 1.2,
+        });
+      }
+      this.chaos.add(4);
+    }
+  }
+
+  iceBurst(x: number, y: number, n: number): void {
+    const ci = color('#e8f8ff'), cw = color('#ffffff');
+    for (let i = 0; i < n; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(2, 7);
+      this.particles.emit(P_ICE, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 3, this.rng.range(0.6, 1.3), this.rng.range(0.06, 0.14), i % 3 ? ci : cw, -16, 0.3, a, this.rng.range(-12, 12));
+    }
+  }
+
+  /** Visual-only debris for a too-small piece. */
+  debrisPoly(mat: Material, x: number, y: number, vx: number, vy: number, size: number, charred: boolean): void {
+    const ci = color(charred ? '#3b3330' : mat.debris);
+    const k = 2;
+    for (let i = 0; i < k; i++) {
+      this.particles.emit(P_SHARD, x + this.rng.range(-0.05, 0.05), y, vx + this.rng.range(-2, 2), vy + this.rng.range(0, 3), this.rng.range(1.2, 2.2), clamp(size * 0.7, 0.05, 0.16), ci, -18, 0.2, this.rng.range(0, 3), this.rng.range(-8, 8));
+    }
+  }
+
+  debrisFromObj(o: Obj, n: number): void {
+    const ci = color(o.fx.charred ? '#3b3330' : o.mat.debris);
+    for (let i = 0; i < n; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(0.5, 3);
+      this.particles.emit(P_SHARD, o.x + Math.cos(a) * o.radius * 0.4, o.y + Math.sin(a) * o.radius * 0.4, Math.cos(a) * sp, Math.sin(a) * sp + 1.5, this.rng.range(0.7, 1.4), clamp(o.radius * 0.3, 0.05, 0.14), ci, -18, 0.3, a, this.rng.range(-8, 8));
+    }
+  }
+
+  // ---------------------------------------------------------------- explosions
+
+  queueExplosion(x: number, y: number, delay: number, power: number, radius: number, depth: number, chain: number): void {
+    this.pendingExplosions.push({ x, y, t: delay, power, radius, depth, chain });
+  }
+
+  explode(x: number, y: number, power: number, radius: number, depth = 0, chain = 0): void {
+    this.stats.explosions++;
+    this.chaos.add(5);
+    const P = 17 * power; // push impulse (N s)
+    const DMG = 38 * power; // equivalent breaking delta-v at the centre
+    if (depth === 0) chain = ++this.combos.chainId;
+    if (depth >= 2 && this.combos.chainShown !== chain) {
+      this.combos.chainShown = chain;
+      this.popups.add('CHAIN REACTION!', x, y + 2, '#ffd166', 1.4, 1.6);
+      this.chaos.add(15);
+    }
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      const dx = o.x - x, dy = o.y - y;
+      const dist = Math.hypot(dx, dy);
+      const d = Math.max(0, dist - o.radius * 0.6);
+      if (d >= radius) continue;
+      const f = 1 - d / radius;
+      const nx = dist > 1e-3 ? dx / dist : 0, ny = dist > 1e-3 ? dy / dist : 1;
+      const m = Math.max(0.02, o.body.mass());
+      const dv = Math.min(MAX_DV, (P * f * f) / m);
+      o.body.applyImpulse({ x: nx * dv * m, y: (ny * 0.8 + 0.35) * dv * m }, true);
+      o.body.applyTorqueImpulse(this.rng.range(-1, 1) * dv * m * 0.05, true);
+      addEffect(o.fx, o.mat, FIRE, 0.45 * f);
+      if (o.mat.id === 'tnt' && f > 0.25 && !o.fx.exploded) {
+        o.fx.exploded = true;
+        this.queueExplosion(o.x, o.y, 0.08 + this.rng.range(0, 0.12), 1.35, 5, depth + 1, chain);
+        this.debrisFromObj(o, 6);
+        this.removeObj(o);
+        continue;
+      }
+      const dmg = DMG * f;
+      if (dmg > o.mat.strength * o.strengthMul) this.requestBreak(o, x + dx * 0.4, y + dy * 0.4, dmg / (o.mat.strength * o.strengthMul));
+    }
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      const dx = p.x - x, dy = p.y - y, dist = Math.hypot(dx, dy);
+      if (dist >= radius || dist < 1e-3) continue;
+      const f = 1 - dist / radius;
+      const m = p.body.mass();
+      p.body.applyImpulse({ x: (dx / dist) * 12 * f * m, y: ((dy / dist) * 12 * f + 3) * m }, true);
+    }
+    this.creatures.onExplosion(x, y, radius, power);
+    this.player.onExplosion(x, y, radius, power);
+    // decals + fx
+    const g = this.terrain.groundAt(x);
+    if (y - g < 1.6) this.addDecal('scorch', x - radius * 0.35, x + radius * 0.35, 40);
+    const camDist = Math.abs(x - this.player.x);
+    this.shake.add(clamp(0.55 * power * (1 - camDist / 30), 0.1, 0.9));
+    if (camDist < 18 && power >= 1 && !this.quality.struggling) this.hitStop = Math.max(this.hitStop, 0.04);
+    this.flash = Math.max(this.flash, clamp(0.7 - camDist / 40, 0.15, 0.7));
+    this.sound('explosion', x, clamp(0.6 + power * 0.3, 0.5, 1));
+    this.explosionParticles(x, y, radius, power);
+  }
+
+  private explosionParticles(x: number, y: number, radius: number, power: number): void {
+    const R = this.rng;
+    const cFire = [color('#fff3b0'), color('#ffd166'), color('#ff8c2a'), color('#f2542d')];
+    const cSmoke = [color('#5b5552'), color('#77706c'), color('#8f8884')];
+    const n = Math.round(26 * power);
+    for (let i = 0; i < n; i++) {
+      const a = R.range(0, Math.PI * 2), sp = R.range(2, 10) * power;
+      this.particles.emit(P_FLAME, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 2, R.range(0.25, 0.6), R.range(0.25, 0.6), R.pick(cFire), 2, 3.5);
+    }
+    for (let i = 0; i < 14 * power; i++) {
+      const a = R.range(0, Math.PI * 2), sp = R.range(0.5, 3);
+      this.particles.emit(P_SMOKE, x + Math.cos(a) * 0.5, y + Math.sin(a) * 0.5, Math.cos(a) * sp, Math.sin(a) * sp + 1.5, R.range(0.9, 1.8), R.range(0.4, 0.9) * power, R.pick(cSmoke), 1.2, 1.2);
+    }
+    for (let i = 0; i < 16 * power; i++) {
+      const a = R.range(0, Math.PI * 2), sp = R.range(6, 16);
+      this.particles.emit(P_SPARK, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 3, R.range(0.2, 0.5), 0.05, cFire[1]!, -12, 1);
+    }
+    this.particles.emit(P_RING, x, y, 0, 0, 0.35, radius, color('#fff7d6'), 0, 0);
+  }
+
+  // ---------------------------------------------------------------- tools
+
+  setTool(t: ToolId): void {
+    if (this.grab) this.grabEnd(0, 0);
+    this.aimActive = false;
+    this.tool = t;
+  }
+
+  /** Hand position the player throws from. */
+  hand(out: V2): V2 {
+    out.x = this.player.x + this.player.facing * 0.35;
+    out.y = this.player.y + 0.45;
+    return out;
+  }
+
+  aimStart(): void {
+    if (TOOLS.find((t) => t.id === this.tool)?.mode !== 'throw') return;
+    this.aimActive = true;
+    this.aimX = 0;
+    this.aimY = 0;
+  }
+  /** drag vector in world metres */
+  aimMove(dx: number, dy: number): void {
+    if (!this.aimActive) return;
+    this.aimX = dx;
+    this.aimY = dy;
+    if (Math.abs(dx) > 0.2) this.player.facing = dx > 0 ? 1 : -1;
+  }
+  aimCancel(): void {
+    this.aimActive = false;
+  }
+  aimRelease(): boolean {
+    if (!this.aimActive) return false;
+    this.aimActive = false;
+    if (Math.hypot(this.aimX, this.aimY) < 0.35 || this.cooldown > 0) return false;
+    const v = throwVelocity(this.aimX, this.aimY, SCRATCH2);
+    const h = this.hand(SCRATCH);
+    if (this.tool === 'bomb') this.throwBomb(h.x, h.y, v.x, v.y);
+    else if (this.tool === 'potion') this.throwPotion(this.potion, h.x, h.y, v.x, v.y);
+    else return false;
+    return true;
+  }
+
+  private makeProjectile(type: 'bomb' | 'potion', x: number, y: number, vx: number, vy: number, potion: EffectId): Projectile | null {
+    if (!this.ensureRoom(1)) return null;
+    const r = type === 'bomb' ? 0.2 : 0.15;
+    const bd = RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setLinvel(vx, vy).setCcdEnabled(true)
+      .setAngvel(type === 'bomb' ? -vx * 0.8 : -vx * 1.5).setLinearDamping(0).setAngularDamping(0.2);
+    const body = this.world.createRigidBody(bd);
+    const cd = RAPIER.ColliderDesc.ball(r).setDensity(type === 'bomb' ? 4 : 2)
+      .setRestitution(type === 'bomb' ? 0.55 : 0.1).setFriction(0.6)
+      .setCollisionGroups(groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ));
+    if (type === 'potion') cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+    const col = this.world.createCollider(cd, body);
+    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: 0, hashStamp: 0, heldBy: 0 };
+    this.owner.set(col.handle, p);
+    this.projs.push(p);
+    this.dynamicCount++;
+    if (this.dynamicCount > this.stats.maxBodies) this.stats.maxBodies = this.dynamicCount;
+    return p;
+  }
+
+  throwBomb(x: number, y: number, vx: number, vy: number): Projectile | null {
+    const p = this.makeProjectile('bomb', x, y, vx, vy, FIRE);
+    if (p) {
+      this.cooldown = TOOLS[0]!.cooldown;
+      this.sound('throw', x, 0.6);
+      this.player.throwAnim = 0.25;
+    }
+    return p;
+  }
+
+  throwPotion(eff: EffectId, x: number, y: number, vx: number, vy: number): Projectile | null {
+    const p = this.makeProjectile('potion', x, y, vx, vy, eff);
+    if (p) {
+      this.cooldown = TOOLS[1]!.cooldown;
+      this.sound('throw', x, 0.5);
+      this.player.throwAnim = 0.25;
+    }
+    return p;
+  }
+
+  removeProj(p: Projectile): void {
+    if (!p.alive) return;
+    p.alive = false;
+    if (this.grab && this.grab.ent === p) this.grab = null;
+    this.owner.delete(p.col.handle);
+    this.world.removeRigidBody(p.body);
+    this.dynamicCount--;
+  }
+
+  shatterPotion(p: Projectile): void {
+    const x = p.x, y = p.y;
+    this.removeProj(p);
+    const def = potionFor(p.potion);
+    this.spawnZone(def.eff, x, Math.max(y, this.terrain.groundAt(x) + 0.3));
+    const c1 = color(def.color), c2 = color(def.light), cg = color('#e8f6fb');
+    for (let i = 0; i < 26; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(1, 6);
+      this.particles.emit(P_DROP, x, y, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp + 1, this.rng.range(0.4, 0.9), this.rng.range(0.06, 0.13), i % 2 ? c1 : c2, -14, 0.5);
+    }
+    for (let i = 0; i < 6; i++) this.particles.emit(P_SHARD, x, y, this.rng.range(-3, 3), this.rng.range(1, 5), 0.8, 0.06, cg, -18, 0.3, i, this.rng.range(-15, 15));
+    this.sound('glass', x, 0.5);
+    this.sound(p.potion === ELEC ? 'zap' : p.potion === FIRE ? 'sizzle' : p.potion === FROZEN ? 'freeze' : 'splash', x, 0.8);
+    const g = this.terrain.groundAt(x);
+    if (y - g < 2.2 && def.decal) this.addDecal(def.decal, x - 1.6, x + 1.6, def.decal === 'fungus' ? 50 : def.decal === 'scorch' ? 35 : 20);
+    this.chaos.add(2);
+  }
+
+  spawnZone(eff: EffectId, x: number, y: number): void {
+    if (this.zones.length >= 14) this.zones.shift();
+    this.zones.push({ x, y, r: ZONE_RADIUS, eff, life: ZONE_LIFE, max: ZONE_LIFE, pulseT: 0, seed: this.rng.int(0, 1e6) });
+  }
+
+  addDecal(type: DecalType, x0: number, x1: number, life: number): void {
+    if (this.decals.length >= 30) this.decals.shift();
+    this.decals.push({ type, x0: Math.max(0, x0), x1: Math.min(ARENA_W, x1), life, max: life, seed: this.rng.int(0, 1e6) });
+  }
+
+  /** Sledgehammer: tap towards (wx, wy). */
+  hammer(wx: number, wy: number): boolean {
+    if (this.cooldown > 0 || this.swing.active) return false;
+    const px = this.player.x, py = this.player.y + 0.2;
+    let dx = wx - px, dy = wy - py;
+    const l = Math.hypot(dx, dy) || 1;
+    dx /= l;
+    dy /= l;
+    this.swing.active = true;
+    this.swing.t = 0;
+    this.swing.dx = dx;
+    this.swing.dy = dy;
+    this.swing.hit = false;
+    this.player.facing = dx >= 0 ? 1 : -1;
+    this.cooldown = TOOLS[2]!.cooldown;
+    this.sound('whoosh', px, 0.6);
+    return true;
+  }
+
+  private hammerHit(): void {
+    const px = this.player.x, py = this.player.y + 0.2;
+    const dx = this.swing.dx, dy = this.swing.dy;
+    const hx = px + dx * 1.25, hy = py + dy * 1.25;
+    const R = 1.55;
+    let hits = 0;
+    const pushX = dx * 0.85, pushY = dy * 0.85 + 0.4;
+    const pl = Math.hypot(pushX, pushY);
+    const ux = pushX / pl, uy = pushY / pl;
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      const d = Math.hypot(o.x - hx, o.y - hy) - o.radius * 0.7;
+      if (d > R) continue;
+      const m = Math.max(0.02, o.body.mass());
+      const dv = Math.min(MAX_DV, 13 / Math.pow(m, 0.25));
+      o.body.applyImpulse({ x: ux * dv * m, y: uy * dv * m }, true);
+      o.body.applyTorqueImpulse(-dx * dv * m * 0.08, true);
+      const dmg = 17;
+      if (dmg > o.mat.strength * o.strengthMul) this.requestBreak(o, hx * 0.5 + o.x * 0.5, hy * 0.5 + o.y * 0.5, dmg / (o.mat.strength * o.strengthMul));
+      else this.sound(o.mat.sound, o.x, 0.5);
+      hits++;
+      if (hits <= 4) this.dust(o.x - dx * o.radius * 0.6, o.y - dy * o.radius * 0.6, o.mat);
+    }
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      if (Math.hypot(p.x - hx, p.y - hy) > R + 0.2) continue;
+      const m = p.body.mass();
+      p.body.setLinvel({ x: ux * 18, y: uy * 18 }, true);
+      void m;
+      hits++;
+    }
+    hits += this.creatures.hammerHit(hx, hy, R, ux, uy);
+    if (hits > 0) {
+      this.shake.add(clamp(0.3 + hits * 0.05, 0.3, 0.6));
+      if (!this.quality.struggling) this.hitStop = Math.max(this.hitStop, 0.05);
+      this.sound('hammer', hx, 1);
+      this.player.recoil(-dx * 1.5);
+      if (hits >= 4) this.popups.add('SMASH!', hx, hy + 1.2, '#ffffff', 1, 0.9);
+    } else {
+      this.shake.add(0.08);
+    }
+  }
+
+  private dust(x: number, y: number, mat: Material): void {
+    const c = color(mat.debris), s = color('#d9d2c5');
+    for (let i = 0; i < 6; i++) {
+      const a = this.rng.range(0, Math.PI * 2);
+      this.particles.emit(P_DOT, x, y, Math.cos(a) * 3, Math.sin(a) * 3 + 1, this.rng.range(0.3, 0.6), 0.07, i % 2 ? c : s, -10, 1);
+    }
+    this.particles.emit(P_RING, x, y, 0, 0, 0.2, 0.8, color('#ffffff'), 0, 0);
+  }
+
+  /** Telekinesis: grab the nearest dynamic thing under the finger. */
+  grabStart(wx: number, wy: number): boolean {
+    if (this.grab) this.grabEnd(0, 0);
+    let best: { body: RAPIER.RigidBody; ent: Obj | Creature | Projectile; d: number } | null = null;
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      const d = Math.hypot(o.x - wx, o.y - wy) - o.radius;
+      if (d < 0.5 && (!best || d < best.d)) best = { body: o.body, ent: o, d };
+    }
+    const c = this.creatures.pick(wx, wy, 0.7);
+    if (c && (!best || c.d < best.d)) best = { body: c.c.torso.body, ent: c.c, d: c.d };
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      const d = Math.hypot(p.x - wx, p.y - wy) - 0.2;
+      if (d < 0.5 && (!best || d < best.d)) best = { body: p.body, ent: p, d };
+    }
+    if (!best) return false;
+    const id = this.grabSerial++;
+    this.grab = { body: best.body, ent: best.ent, tx: wx, ty: wy, id };
+    best.ent.heldBy = id;
+    if (best.ent.kind === 'creature') this.creatures.onGrab(best.ent);
+    best.body.wakeUp();
+    this.sound('grab', wx, 0.5);
+    return true;
+  }
+  grabMove(wx: number, wy: number): void {
+    if (!this.grab) return;
+    this.grab.tx = clamp(wx, 0.5, ARENA_W - 0.5);
+    this.grab.ty = Math.max(wy, this.terrain.groundAt(wx) + 0.2);
+  }
+  grabEnd(vx: number, vy: number): void {
+    const g = this.grab;
+    if (!g) return;
+    this.grab = null;
+    g.ent.heldBy = 0;
+    if (!this.isGrabAlive(g.ent)) return;
+    const s = Math.hypot(vx, vy);
+    const k = s > FLING_MAX ? FLING_MAX / s : 1;
+    if (g.ent.kind === 'creature') this.creatures.onRelease(g.ent, vx * k, vy * k);
+    else g.body.setLinvel({ x: vx * k, y: vy * k }, true);
+    if (s > 6) this.sound('fling', g.tx, 0.6);
+  }
+  private isGrabAlive(e: Obj | Creature | Projectile): boolean {
+    return e.kind === 'creature' ? e.alive && e.state !== 'acidPop' : e.alive;
+  }
+  private stepGrab(): void {
+    const g = this.grab;
+    if (!g) return;
+    if (!this.isGrabAlive(g.ent)) {
+      this.grab = null;
+      return;
+    }
+    const b = g.body;
+    const t = b.translation(SCRATCH);
+    const v = b.linvel(SCRATCH2);
+    let dvx = (g.tx - t.x) * 14, dvy = (g.ty - t.y) * 14;
+    const s = Math.hypot(dvx, dvy);
+    if (s > 30) {
+      dvx *= 30 / s;
+      dvy *= 30 / s;
+    }
+    b.setLinvel({ x: v.x + (dvx - v.x) * 0.35, y: v.y + (dvy - v.y) * 0.35 }, true);
+    b.setAngvel(b.angvel() * 0.9, true);
+  }
+
+  // ---------------------------------------------------------------- effects (10 Hz)
+
+  private onSpreadContact(c: RAPIER.Collider): void {
+    const e = this.owner.get(c.handle);
+    if (!e) return;
+    const src = this.spreadSrc;
+    if (e.kind === 'obj') {
+      if (e === src) return;
+      addEffect(e.fx, e.mat, this.spreadEff, this.spreadAmt * (this.spreadEff === FIRE ? 1 : 1));
+    } else if (e.kind === 'cpart') {
+      if (e.creature === src) return;
+      addEffect(e.creature.fx, MATERIALS.flesh, this.spreadEff, this.spreadAmt * 0.6);
+    } else if (e.kind === 'player' && this.spreadEff === FIRE && this.spreadAmt > 0.02) {
+      this.player.ignite();
+    }
+  }
+
+  private spreadFrom(h: Hashed, eff: number, amt: number): void {
+    this.spreadSrc = h;
+    this.spreadEff = eff;
+    this.spreadAmt = amt;
+    if (h.kind === 'obj') this.world.contactPairsWith(h.col, this.spreadCb);
+    else for (const p of h.parts) this.world.contactPairsWith(p.col, this.spreadCb);
+    this.spreadSrc = null;
+  }
+
+  private rebuildHash(): void {
+    this.hash.clear();
+    for (const o of this.objs) if (o.alive) this.hash.insert(o, o.x, o.y, o.radius);
+    for (const c of this.creatures.list) if (c.alive) this.hash.insert(c, c.x, c.y, 0.8);
+  }
+
+  private effectTick(): void {
+    const dt = EFFECT_DT;
+    this.rebuildHash();
+    const flesh = MATERIALS.flesh;
+
+    // zones
+    for (let zi = this.zones.length - 1; zi >= 0; zi--) {
+      const z = this.zones[zi]!;
+      z.life -= dt;
+      if (z.life <= 0) {
+        this.zones.splice(zi, 1);
+        continue;
+      }
+      const def = potionFor(z.eff);
+      const pulse = z.eff === ELEC ? (z.pulseT -= dt) <= 0 : true;
+      if (z.eff === ELEC && pulse) {
+        z.pulseT = 0.5;
+        this.bolts.push({ x: z.x + this.rng.range(-0.8, 0.8), y: z.y, life: 0.18, seed: this.rng.int(0, 1e6) });
+        this.sound('zap', z.x, 0.7);
+        this.elecStamp++;
+      }
+      if (!pulse) continue;
+      this.qbuf.length = 0;
+      this.hash.query(z.x, z.y, z.r + 1, this.qbuf);
+      for (const h of this.qbuf) {
+        const d = Math.hypot(h.x - z.x, h.y - z.y) - (h.kind === 'obj' ? h.radius * 0.5 : 0.4);
+        if (d > z.r) continue;
+        const fx = h.fx, m = h.kind === 'obj' ? h.mat : flesh;
+        if (z.eff === ELEC) {
+          fx.v[ELEC] = 1;
+          this.floodQ.push(h);
+          this.floodV.push(1);
+          if (h.kind === 'obj' && h.mat.id === 'hay') addEffect(fx, m, FIRE, 0.6);
+        } else addEffect(fx, m, z.eff, def.perTick);
+        if (h.kind === 'obj') h.body.wakeUp();
+      }
+      const pd = Math.hypot(this.player.x - z.x, this.player.y - z.y);
+      if (pd < z.r + 0.3) {
+        if (z.eff === FIRE) this.player.ignite();
+        if (z.eff === WET) this.player.extinguish();
+      }
+    }
+
+    // ground decals affect what rests on them
+    for (let di = this.decals.length - 1; di >= 0; di--) {
+      const d = this.decals[di]!;
+      d.life -= dt;
+      if (d.life <= 0) {
+        this.decals.splice(di, 1);
+        continue;
+      }
+      if (d.type === 'scorch') continue;
+      const eff = d.type === 'fungus' ? FUNGUS : d.type === 'puddle' ? WET : ACID;
+      const amt = d.type === 'fungus' ? 0.03 : d.type === 'puddle' ? 0.06 : 0.04;
+      const cx = (d.x0 + d.x1) / 2, hw = (d.x1 - d.x0) / 2;
+      this.qbuf.length = 0;
+      this.hash.query(cx, this.terrain.groundAt(cx), hw + 1, this.qbuf);
+      for (const h of this.qbuf) {
+        if (h.x < d.x0 || h.x > d.x1) continue;
+        const gy = this.terrain.groundAt(h.x);
+        const bottom = h.kind === 'obj' ? h.y - h.radius : h.y - h.standH - 0.1;
+        if (bottom - gy > 0.35) continue;
+        addEffect(h.fx, h.kind === 'obj' ? h.mat : flesh, eff, amt);
+      }
+    }
+
+    // spreading (contacts + heat radius)
+    for (const o of this.objs) if (o.alive) this.spreadOne(o, dt);
+    for (const c of this.creatures.list) if (c.alive) this.spreadOne(c, dt);
+
+    // electricity flood fill (bounded)
+    this.floodFill();
+
+    // per-object lifecycle
+    const ev = this.ev;
+    for (let i = 0; i < this.objs.length; i++) {
+      const o = this.objs[i]!;
+      if (!o.alive) continue;
+      if (o.breakCd > 0) o.breakCd -= dt;
+      const v = o.fx.v;
+      if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! + v[5]! <= 0) continue;
+      ev.reset();
+      tickEffects(o.fx, o.mat, o.baseArea, dt, ev);
+      this.objEffectVisuals(o);
+      if (ev.steam) this.steam(o.x, o.y + o.radius * 0.5);
+      if (ev.charred) this.chaos.add(1);
+      if (ev.sporeBurst) this.sporeBurst(o.x, o.y, o);
+      if (ev.explode) {
+        this.queueExplosion(o.x, o.y, 0.05, 1.35, 5, 1, 0);
+        this.debrisFromObj(o, 6);
+        this.removeObj(o);
+        continue;
+      }
+      if (ev.dissolve) {
+        this.bubblePuff(o.x, o.y, o.radius);
+        this.sound('sizzle', o.x, 0.5);
+        this.chaos.add(2);
+        this.removeObj(o);
+        continue;
+      }
+      if (ev.rot) {
+        this.rot(o);
+        continue;
+      }
+      if (o.tag === 'statue' && v[FROZEN]! < 0.25) {
+        this.steam(o.x, o.y);
+        this.addDecal('puddle', o.x - 1, o.x + 1, 12);
+        this.sound('splash', o.x, 0.5);
+        this.removeObj(o);
+        continue;
+      }
+      this.refreshObj(o);
+    }
+    this.creatures.effectTick(dt);
+    this.cleanup(dt);
+    this.compactObjs();
+  }
+
+  private spreadOne(h: Hashed, dt: number): void {
+    const fire = h.fx.v[FIRE]!;
+    if (fire >= FX.fire.burningAt) {
+      this.spreadFrom(h, FIRE, FX.fire.contactSpread * dt * fire);
+      const r = h.kind === 'obj' ? h.radius : 0.6;
+      this.qbuf2.length = 0;
+      this.hash.query(h.x, h.y, r + FX.fire.heatRadius + 1.5, this.qbuf2);
+      for (const n of this.qbuf2) {
+        if (n === h) continue;
+        const nr = n.kind === 'obj' ? n.radius : 0.6;
+        const gap = Math.hypot(n.x - h.x, n.y - h.y) - r * 0.75 - nr * 0.75;
+        if (gap > FX.fire.heatRadius) continue;
+        // heat rises: things above burn faster
+        const above = n.y > h.y + 0.2 ? 1.4 : 1;
+        addEffect(n.fx, n.kind === 'obj' ? n.mat : MATERIALS.flesh, FIRE, FX.fire.heatSpread * dt * fire * above);
+      }
+      const pd = Math.hypot(this.player.x - h.x, this.player.y - h.y);
+      if (pd < r + 0.6) this.player.ignite();
+    }
+    const fu = h.fx.v[FUNGUS]!;
+    if (fu >= FX.fungus.spreadAt) this.spreadFrom(h, FUNGUS, FX.fungus.contactSpread * dt * fu);
+  }
+
+  private floodFill(): void {
+    const q = this.floodQ, qv = this.floodV;
+    if (q.length === 0) return;
+    const stamp = ++this.elecStamp;
+    for (const h of q) h.elecStamp = stamp;
+    let head = 0, nodes = 0;
+    while (head < q.length && nodes < FX.elec.maxNodesPerTick) {
+      const h = q[head]!, val = qv[head]!;
+      head++;
+      nodes++;
+      this.floodNb.length = 0;
+      if (h.kind === 'obj') {
+        if (h.alive) this.world.contactPairsWith(h.col, this.floodCb);
+      } else if (h.alive) for (const p of h.parts) this.world.contactPairsWith(p.col, this.floodCb);
+      const boost = Math.min(1.6, h.fx.conductBoost * (h.fx.v[WET]! > 0.15 ? 1.25 : 1));
+      const nv = val * FX.elec.hopDecay * boost;
+      if (nv < 0.2) continue;
+      for (const n of this.floodNb) {
+        if (n.elecStamp === stamp) continue;
+        const conductive = n.kind === 'creature' || n.mat.conductive || n.fx.v[WET]! >= FX.elec.conductiveWetAt;
+        if (!conductive) continue;
+        n.elecStamp = stamp;
+        if (n.fx.v[ELEC]! < nv) n.fx.v[ELEC] = Math.min(1, nv);
+        if (n.kind === 'obj') n.body.wakeUp();
+        q.push(n);
+        qv.push(nv);
+      }
+    }
+    q.length = 0;
+    qv.length = 0;
+  }
+
+  /** Emit effect particles for an object (10 Hz, budgeted). */
+  private objEffectVisuals(o: Obj): void {
+    const v = o.fx.v, R = this.rng, P = this.particles;
+    if (v[FIRE]! > 0.25 && R.chance(0.3)) {
+      P.emit(P_SMOKE, o.x + R.range(-o.radius, o.radius) * 0.5, o.y + o.radius * 0.6, R.range(-0.3, 0.3), R.range(0.8, 1.6), R.range(0.8, 1.5), R.range(0.2, 0.4), color('#6d6562'), 0.6, 0.8);
+      if (R.chance(0.5)) P.emit(P_SPARK, o.x, o.y + o.radius * 0.5, R.range(-1, 1), R.range(2, 4), 0.5, 0.04, color('#ffd166'), 1, 1);
+    }
+    if (v[ACID]! > 0.1 && R.chance(0.7)) {
+      P.emit(P_BUBBLE, o.x + R.range(-o.radius, o.radius) * 0.6, o.y + R.range(-0.2, 0.4) * o.radius, R.range(-0.2, 0.2), R.range(0.4, 1), R.range(0.4, 0.9), R.range(0.05, 0.12), color('#9be15d'), 0.4, 0.5);
+    }
+    if (v[WET]! > 0.3 && R.chance(0.25)) {
+      P.emit(P_DROP, o.x + R.range(-o.radius, o.radius) * 0.5, o.y - o.radius * 0.5, 0, -0.5, 0.6, 0.05, color('#5aa9f0'), -12, 0.2);
+    }
+    if (v[FUNGUS]! > 0.5 && R.chance(0.15)) {
+      P.emit(P_SPORE, o.x + R.range(-o.radius, o.radius) * 0.5, o.y + o.radius * 0.4, R.range(-0.3, 0.3), R.range(0.2, 0.6), R.range(1, 2), 0.05, color('#c9f27b'), 0.3, 0.6);
+    }
+    if (v[ELEC]! > 0.3 && R.chance(0.6)) {
+      P.emit(P_SPARK, o.x + R.range(-o.radius, o.radius) * 0.6, o.y + R.range(-o.radius, o.radius) * 0.6, R.range(-4, 4), R.range(-1, 4), 0.2, 0.04, color('#fff27a'), -6, 1);
+    }
+  }
+
+  steam(x: number, y: number): void {
+    for (let i = 0; i < 3; i++) this.particles.emit(P_SMOKE, x + this.rng.range(-0.3, 0.3), y, this.rng.range(-0.3, 0.3), this.rng.range(1, 2), this.rng.range(0.6, 1.1), this.rng.range(0.2, 0.35), color('#e9eef0'), 1, 1);
+    if (this.rng.chance(0.15)) this.sound('sizzle', x, 0.3);
+  }
+
+  bubblePuff(x: number, y: number, r: number): void {
+    const c1 = color('#9be15d'), c2 = color('#d4ff7a');
+    for (let i = 0; i < 18; i++) {
+      const a = this.rng.range(0, Math.PI * 2);
+      this.particles.emit(P_BUBBLE, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, Math.cos(a) * 1.5, Math.sin(a) * 1.5 + 1, this.rng.range(0.5, 1.1), this.rng.range(0.06, 0.18), i % 2 ? c1 : c2, 0.5, 0.8);
+    }
+  }
+
+  sporeBurst(x: number, y: number, src: Hashed | null): void {
+    // burning spore burst: spreads both fire and fungus nearby
+    this.qbuf2.length = 0;
+    this.hash.query(x, y, 2.6, this.qbuf2);
+    for (const n of this.qbuf2) {
+      if (n === src) continue;
+      if (Math.hypot(n.x - x, n.y - y) > 2.6) continue;
+      const m = n.kind === 'obj' ? n.mat : MATERIALS.flesh;
+      addEffect(n.fx, m, FIRE, 0.35);
+      addEffect(n.fx, m, FUNGUS, 0.2);
+    }
+    const c1 = color('#c9f27b'), c2 = color('#ff8c2a');
+    for (let i = 0; i < 22; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(1, 4);
+      this.particles.emit(P_SPORE, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 1, this.rng.range(0.8, 1.5), this.rng.range(0.05, 0.1), i % 2 ? c1 : c2, 0.5, 1);
+    }
+    this.sound('spore', x, 0.6);
+  }
+
+  /** Fungus rot: crumble into fragments and puff spores that infect neighbours. */
+  private rot(o: Obj): void {
+    const x = o.x, y = o.y;
+    this.qbuf2.length = 0;
+    this.hash.query(x, y, 2.2, this.qbuf2);
+    for (const n of this.qbuf2) {
+      if (n === o) continue;
+      if (Math.hypot(n.x - x, n.y - y) > 2.2) continue;
+      addEffect(n.fx, n.kind === 'obj' ? n.mat : MATERIALS.flesh, FUNGUS, 0.25);
+    }
+    const c1 = color('#b388eb'), c2 = color('#c9f27b');
+    for (let i = 0; i < 20; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(0.5, 2.5);
+      this.particles.emit(P_SPORE, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 0.8, this.rng.range(1, 2), this.rng.range(0.05, 0.1), i % 2 ? c1 : c2, 0.2, 0.8);
+    }
+    this.sound('spore', x, 0.5);
+    this.chaos.add(2);
+    o.fx.v[FUNGUS] = 0.05;
+    o.fx.sporeBurstDone = true;
+    this.breakObj(o, x, y + o.radius * 0.3, 2.5);
+  }
+
+  /** Fading of old debris near the body cap; kill plane and out-of-world cleanup. */
+  private cleanup(dt: number): void {
+    const cap = this.quality.q.bodyCap;
+    const soft = cap - 95;
+    let over = this.dynamicCount - soft;
+    if (over > 0) {
+      // fade oldest small pieces first
+      const cands: Obj[] = [];
+      for (const o of this.objs) if (o.alive && o.fade < 0 && o.tag !== 'statue' && !o.heldBy && (!o.structure || o.tag === 'piece') && o.area < 0.3) cands.push(o);
+      cands.sort((a, b) => a.born - b.born);
+      for (let i = 0; i < cands.length && over > 0; i++, over--) cands[i]!.fade = 0.6;
+    }
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      // tidy: tiny old asleep pieces fade out
+      if (o.fade < 0 && o.tag === 'piece' && o.area < 0.08 && this.time - o.born > 40 && o.sleeping) o.fade = 0.6;
+      if (o.fade >= 0) {
+        o.fade -= dt;
+        if (o.fade <= 0) this.removeObj(o);
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- step
+
+  sound(name: SoundName, x: number, vol = 1): void {
+    if (this.settling) return;
+    this.sounds.push(name, x, vol);
+  }
+
+  /** One fixed 60 Hz step. */
+  step(): void {
+    const dt = DT;
+    this.time += dt;
+    this.stepCount++;
+    if (this.cooldown > 0) this.cooldown -= dt;
+    this.flash = Math.max(0, this.flash - dt * 3);
+
+    this.player.preStep(dt);
+    this.creatures.preStep(dt);
+    this.stepGrab();
+    if (this.swing.active) {
+      this.swing.t += dt;
+      if (!this.swing.hit && this.swing.t >= 0.08) {
+        this.swing.hit = true;
+        this.hammerHit();
+      }
+      if (this.swing.t >= 0.3) this.swing.active = false;
+    }
+
+    this.world.step(this.events);
+    this.drainEvents();
+
+    // pending explosions
+    for (let i = this.pendingExplosions.length - 1; i >= 0; i--) {
+      const e = this.pendingExplosions[i]!;
+      e.t -= dt;
+      if (e.t <= 0) {
+        this.pendingExplosions.splice(i, 1);
+        this.explode(e.x, e.y, e.power, e.radius, e.depth, e.chain);
+      }
+    }
+    this.processBreaks();
+    this.syncAll();
+
+    // projectiles
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      p.age += dt;
+      if (p.type === 'bomb') {
+        p.fuse -= dt;
+        if (p.fuse <= 0) {
+          this.removeProj(p);
+          this.explode(p.x, p.y, 1, 4.2);
+        }
+      } else if (p.hit || p.age > 5) this.shatterPotion(p);
+    }
+    if (this.projs.some((p) => !p.alive)) this.projs = this.projs.filter((p) => p.alive);
+
+    this.player.postStep(dt);
+    this.creatures.postStep(dt);
+
+    if (this.stepCount % EFFECT_EVERY === 0) {
+      this.effectTick();
+      this.guardVelocities();
+    }
+    for (let i = this.bolts.length - 1; i >= 0; i--) {
+      const b = this.bolts[i]!;
+      b.life -= dt;
+      if (b.life <= 0) this.bolts.splice(i, 1);
+    }
+    this.particles.update(dt, this.terrain.groundAt);
+    this.shake.update(dt);
+    this.popups.update(dt);
+    this.combos.update(dt);
+    this.chaos.update(dt);
+    if (this.dynamicCount > this.stats.maxBodies) this.stats.maxBodies = this.dynamicCount;
+  }
+
+  private drainEvents(): void {
+    this.events.drainContactForceEvents((e) => {
+      const a = this.owner.get(e.collider1()), b = this.owner.get(e.collider2());
+      if (!a || !b) return;
+      const J = e.totalForceMagnitude() * DT;
+      this.onImpact(a, b, J);
+      this.onImpact(b, a, J);
+    });
+    this.events.drainCollisionEvents((h1, h2, started) => {
+      if (!started) return;
+      const a = this.owner.get(h1), b = this.owner.get(h2);
+      if (a && a.kind === 'proj' && a.type === 'potion') a.hit = true;
+      if (b && b.kind === 'proj' && b.type === 'potion') b.hit = true;
+    });
+  }
+
+  private onImpact(self: Ent, other: Ent, J: number): void {
+    if (self.kind === 'obj') {
+      if (!self.alive || self.breakCd > 0 || self.heldBy) return;
+      const m = Math.max(0.02, self.body.mass());
+      const dv = J / m;
+      const s = self.mat.strength * self.strengthMul;
+      if (dv > s) {
+        let ox = self.x, oy = self.y;
+        if (other.kind === 'obj') {
+          ox = other.x;
+          oy = other.y;
+        } else if (other.kind === 'cpart') {
+          ox = other.x;
+          oy = other.y;
+        } else if (other.kind === 'ground') oy = self.y - self.radius;
+        const dx = ox - self.x, dy = oy - self.y, l = Math.hypot(dx, dy) || 1;
+        const r = Math.min(self.radius * 0.6, l);
+        this.requestBreak(self, self.x + (dx / l) * r, self.y + (dy / l) * r, dv / s);
+      } else if (dv > 3 && J > 0.6 && this.rng.chance(0.3)) {
+        this.sound(self.mat.sound === 'glass' ? 'glass' : 'bounce', self.x, clamp(dv / 20, 0.08, 0.35));
+      }
+    } else if (self.kind === 'cpart') {
+      this.creatures.onImpact(self.creature, other, J);
+    }
+  }
+
+  private syncAll(): void {
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      if (!this.syncObj(o)) {
+        this.stats.nanRemoved++;
+        this.removeObj(o);
+        continue;
+      }
+      if (o.y < KILL_Y || o.x < -3 || o.x > ARENA_W + 3) {
+        this.stats.fellCleaned++;
+        this.removeObj(o);
+      }
+    }
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      const t = p.body.translation(SCRATCH);
+      const a = p.body.rotation();
+      if (!finite(t.x) || !finite(t.y) || !finite(a)) {
+        this.stats.nanRemoved++;
+        this.removeProj(p);
+        continue;
+      }
+      p.x = t.x;
+      p.y = t.y;
+      p.angle = a;
+      if (p.y < KILL_Y || p.x < -3 || p.x > ARENA_W + 3) {
+        this.stats.fellCleaned++;
+        this.removeProj(p);
+      }
+    }
+  }
+
+  /** Clamp velocities on awake bodies (10 Hz). */
+  private guardVelocities(): void {
+    const clampBody = (b: RAPIER.RigidBody) => {
+      if (b.isSleeping()) return;
+      const v = b.linvel(SCRATCH);
+      const s = Math.hypot(v.x, v.y);
+      if (s > MAX_LINVEL) b.setLinvel({ x: (v.x / s) * MAX_LINVEL, y: (v.y / s) * MAX_LINVEL }, false);
+      const w = b.angvel();
+      if (Math.abs(w) > MAX_ANGVEL) b.setAngvel(Math.sign(w) * MAX_ANGVEL, false);
+    };
+    for (const o of this.objs) if (o.alive) clampBody(o.body);
+    for (const p of this.projs) if (p.alive) clampBody(p.body);
+    for (const c of this.creatures.list) if (c.alive) for (const p of c.parts) clampBody(p.body);
+  }
+
+  // ---------------------------------------------------------------- queries for tests / diagnostics
+
+  /** Count of live dynamic bodies according to Rapier (ground body excluded). */
+  rapierDynamicBodies(): number {
+    let n = 0;
+    this.world.forEachRigidBody((b) => {
+      if (b.isDynamic()) n++;
+    });
+    return n;
+  }
+
+  kineticEnergy(filter?: (o: Obj) => boolean): number {
+    let e = 0;
+    for (const o of this.objs) {
+      if (!o.alive || (filter && !filter(o))) continue;
+      const v = o.body.linvel(SCRATCH);
+      const w = o.body.angvel();
+      const m = o.body.mass();
+      e += 0.5 * m * (v.x * v.x + v.y * v.y) + 0.5 * o.body.principalInertia() * w * w;
+    }
+    return e;
+  }
+
+  checkFinite(): string | null {
+    const bad = (b: RAPIER.RigidBody, what: string): string | null => {
+      const t = b.translation(SCRATCH);
+      if (!finite(t.x) || !finite(t.y)) return what + ' position';
+      const v = b.linvel(SCRATCH);
+      if (!finite(v.x) || !finite(v.y)) return what + ' velocity';
+      if (!finite(b.angvel()) || !finite(b.rotation())) return what + ' rotation';
+      return null;
+    };
+    for (const o of this.objs) if (o.alive) { const r = bad(o.body, 'obj'); if (r) return r; }
+    for (const p of this.projs) if (p.alive) { const r = bad(p.body, 'proj'); if (r) return r; }
+    for (const c of this.creatures.list) if (c.alive) for (const p of c.parts) { const r = bad(p.body, 'creature'); if (r) return r; }
+    return bad(this.player.body, 'player');
+  }
+
+  destroy(): void {
+    this.grab = null;
+    this.world.free();
+    this.events.free();
+  }
+}
+
+// silence unused-import lints for re-exported table access
+void POTIONS;
