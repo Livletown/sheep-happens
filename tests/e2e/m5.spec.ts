@@ -10,7 +10,8 @@ test('synthesised audio: every sound plays without errors; mute works', async ({
     const a = (window as any).__sheep.app.audio;
     a.start();
     const ctx = a.ctx as AudioContext | null;
-    if (ctx) await ctx.resume().catch(() => {});
+    // CI machines may have no audio device: resume() can stay pending forever there
+    if (ctx) await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 500))]);
     const before = a.played;
     for (const n of names) a.play(n, 0.3, 0);
     return { ok: !!ctx, failed: a.failed, played: a.played - before, state: ctx?.state };
