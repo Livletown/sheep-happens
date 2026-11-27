@@ -113,7 +113,7 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.lineWidth = 0.09;
   ctx.stroke();
   if (g.tool === 'hammer') {
-    const len = 0.95;
+    const len = 1.0;
     const ex = hx + ax * len, ey = hyy + ay * len;
     ctx.strokeStyle = '#7a4a26';
     ctx.lineWidth = 0.08;
@@ -127,10 +127,10 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
     ctx.strokeStyle = '#2b2622';
     ctx.lineWidth = 0.04;
     ctx.beginPath();
-    ctx.moveTo(ex + nx * 0.28 - ax * 0.12, ey + ny * 0.28 - ay * 0.12);
-    ctx.lineTo(ex + nx * 0.28 + ax * 0.14, ey + ny * 0.28 + ay * 0.14);
-    ctx.lineTo(ex - nx * 0.28 + ax * 0.14, ey - ny * 0.28 + ay * 0.14);
-    ctx.lineTo(ex - nx * 0.28 - ax * 0.12, ey - ny * 0.28 - ay * 0.12);
+    ctx.moveTo(ex + nx * 0.36 - ax * 0.17, ey + ny * 0.36 - ay * 0.17);
+    ctx.lineTo(ex + nx * 0.36 + ax * 0.19, ey + ny * 0.36 + ay * 0.19);
+    ctx.lineTo(ex - nx * 0.36 + ax * 0.19, ey - ny * 0.36 + ay * 0.19);
+    ctx.lineTo(ex - nx * 0.36 - ax * 0.17, ey - ny * 0.36 - ay * 0.17);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
