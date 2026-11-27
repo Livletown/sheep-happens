@@ -79,6 +79,14 @@ export interface Stats {
 }
 
 const SCRATCH: V2 = { x: 0, y: 0 };
+/** Maximum fungus a zone or ground patch can add directly (spores -> infected). */
+const SPORE_CAP = 0.35;
+/** Spreading fungus infects (up to SPORE_CAP) but never fast-forwards an existing infection. */
+function seedFungus(fx: EffectState, m: Material, amt: number): void {
+  const v = fx.v[FUNGUS]!;
+  if (v >= SPORE_CAP) return;
+  addEffect(fx, m, FUNGUS, Math.min(amt, SPORE_CAP - v));
+}
 const SCRATCH2: V2 = { x: 0, y: 0 };
 
 export class Game {
@@ -279,7 +287,7 @@ export class Game {
       kind: 'obj', id: this.nextId++, mat, body, col, poly: pf, area: a, baseArea: o.fx ? a / Math.max(0.05, fx.scale * fx.scale) : a,
       radius: polyRadius(poly), fx, physKey: -1, tintKey: -1, fill: mat.palette[pal]!, stroke: mat.outline, palette: pal,
       strengthMul: 1, builtScale: 1, tag, born: this.time, fade: -1, alive: true, hashStamp: 0, breakCd: o.breakCd ?? 0,
-      structure: !!o.structure, spots: null, x, y, angle, sleeping: false, elecStamp: 0, heldBy: 0, statue: o.statue ?? null,
+      structure: !!o.structure, spots: null, x, y, angle, sleeping: false, elecStamp: 0, heldBy: 0, statue: o.statue ?? null, pvx: 0, pvy: 0,
     };
     // poly passed in is already the physical shape; scale is carried in fx for pieces of shrunk objects
     obj.builtScale = fx.scale;
@@ -664,7 +672,7 @@ export class Game {
       .setCollisionGroups(groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ));
     if (type === 'potion') cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
     const col = this.world.createCollider(cd, body);
-    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: 0, hashStamp: 0, heldBy: 0 };
+    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: 0, hashStamp: 0, heldBy: 0, pvx: vx, pvy: vy };
     this.owner.set(col.handle, p);
     this.projs.push(p);
     this.dynamicCount++;
@@ -873,10 +881,12 @@ export class Game {
     const src = this.spreadSrc;
     if (e.kind === 'obj') {
       if (e === src) return;
-      addEffect(e.fx, e.mat, this.spreadEff, this.spreadAmt * (this.spreadEff === FIRE ? 1 : 1));
+      if (this.spreadEff === FUNGUS) seedFungus(e.fx, e.mat, this.spreadAmt);
+      else addEffect(e.fx, e.mat, this.spreadEff, this.spreadAmt);
     } else if (e.kind === 'cpart') {
       if (e.creature === src) return;
-      addEffect(e.creature.fx, MATERIALS.flesh, this.spreadEff, this.spreadAmt * 0.6);
+      if (this.spreadEff === FUNGUS) seedFungus(e.creature.fx, MATERIALS.flesh, this.spreadAmt * 0.6);
+      else addEffect(e.creature.fx, MATERIALS.flesh, this.spreadEff, this.spreadAmt * 0.6);
     } else if (e.kind === 'player' && this.spreadEff === FIRE && this.spreadAmt > 0.02) {
       this.player.ignite();
     }
@@ -930,6 +940,9 @@ export class Game {
           this.floodQ.push(h);
           this.floodV.push(1);
           if (h.kind === 'obj' && h.mat.id === 'hay') addEffect(fx, m, FIRE, 0.6);
+        } else if (z.eff === FUNGUS) {
+          // zones only seed spores; the fungus then grows through its stages on its own
+          if (fx.v[FUNGUS]! < SPORE_CAP) addEffect(fx, m, FUNGUS, Math.min(def.perTick, SPORE_CAP - fx.v[FUNGUS]!));
         } else addEffect(fx, m, z.eff, def.perTick);
         if (h.kind === 'obj') h.body.wakeUp();
       }
@@ -959,6 +972,7 @@ export class Game {
         const gy = this.terrain.groundAt(h.x);
         const bottom = h.kind === 'obj' ? h.y - h.radius : h.y - h.standH - 0.1;
         if (bottom - gy > 0.35) continue;
+        if (eff === FUNGUS && h.fx.v[FUNGUS]! >= SPORE_CAP) continue;
         addEffect(h.fx, h.kind === 'obj' ? h.mat : flesh, eff, amt);
       }
     }
@@ -1113,7 +1127,7 @@ export class Game {
       if (Math.hypot(n.x - x, n.y - y) > 2.6) continue;
       const m = n.kind === 'obj' ? n.mat : MATERIALS.flesh;
       addEffect(n.fx, m, FIRE, 0.35);
-      addEffect(n.fx, m, FUNGUS, 0.2);
+      seedFungus(n.fx, m, 0.2);
     }
     const c1 = color('#c9f27b'), c2 = color('#ff8c2a');
     for (let i = 0; i < 22; i++) {
@@ -1131,7 +1145,7 @@ export class Game {
     for (const n of this.qbuf2) {
       if (n === o) continue;
       if (Math.hypot(n.x - x, n.y - y) > 2.2) continue;
-      addEffect(n.fx, n.kind === 'obj' ? n.mat : MATERIALS.flesh, FUNGUS, 0.25);
+      seedFungus(n.fx, n.kind === 'obj' ? n.mat : MATERIALS.flesh, 0.25);
     }
     const c1 = color('#b388eb'), c2 = color('#c9f27b');
     for (let i = 0; i < 20; i++) {
@@ -1140,7 +1154,7 @@ export class Game {
     }
     this.sound('spore', x, 0.5);
     this.chaos.add(2);
-    o.fx.v[FUNGUS] = 0.05;
+    o.fx.v[FUNGUS] = 0; // fragments start clean (the spore puff spreads it to neighbours instead)
     o.fx.sporeBurstDone = true;
     this.breakObj(o, x, y + o.radius * 0.3, 2.5);
   }
@@ -1195,6 +1209,7 @@ export class Game {
       if (this.swing.t >= 0.3) this.swing.active = false;
     }
 
+    this.recordVelocities();
     this.world.step(this.events);
     this.drainEvents();
 
@@ -1248,7 +1263,11 @@ export class Game {
     this.events.drainContactForceEvents((e) => {
       const a = this.owner.get(e.collider1()), b = this.owner.get(e.collider2());
       if (!a || !b) return;
-      const J = e.totalForceMagnitude() * DT;
+      // Solver impulses alone are noisy for resting/side contacts (large opposing impulses that
+      // move nothing). Cap them by the momentum actually exchanged during this step.
+      const Jsolver = e.totalForceMagnitude() * DT;
+      const J = Math.min(Jsolver, this.momentumChange(a) + this.momentumChange(b));
+      if (J <= 0.01) return;
       this.onImpact(a, b, J);
       this.onImpact(b, a, J);
     });
@@ -1258,6 +1277,56 @@ export class Game {
       if (a && a.kind === 'proj' && a.type === 'potion') a.hit = true;
       if (b && b.kind === 'proj' && b.type === 'potion') b.hit = true;
     });
+  }
+
+  /** |m * (v_after - v_before)| for this step, minus the share due to gravity. */
+  private momentumChange(e: Ent): number {
+    let b: RAPIER.RigidBody, pvx: number, pvy: number;
+    if (e.kind === 'obj') {
+      if (!e.alive) return 0;
+      b = e.body; pvx = e.pvx; pvy = e.pvy;
+    } else if (e.kind === 'cpart') {
+      if (!e.creature.alive) return 0;
+      b = e.body; pvx = e.pvx; pvy = e.pvy;
+    } else if (e.kind === 'proj') {
+      if (!e.alive) return 0;
+      b = e.body; pvx = e.pvx; pvy = e.pvy;
+    } else return 0; // ground; and the player never breaks things by walking or landing on them
+    const v = b.linvel(SCRATCH2);
+    const dvx = v.x - pvx, dvy = v.y - (pvy + GRAVITY * DT);
+    return b.mass() * Math.hypot(dvx, dvy);
+  }
+
+  /** Remember velocities before the physics step (for impact gating). */
+  private recordVelocities(): void {
+    for (const o of this.objs) {
+      if (!o.alive) continue;
+      if (o.body.isSleeping()) {
+        o.pvx = 0;
+        o.pvy = -GRAVITY * DT; // so that "no change" reads as zero
+        continue;
+      }
+      const v = o.body.linvel(SCRATCH);
+      o.pvx = v.x;
+      o.pvy = v.y;
+    }
+    for (const p of this.projs) {
+      if (!p.alive) continue;
+      const v = p.body.linvel(SCRATCH);
+      p.pvx = v.x;
+      p.pvy = v.y;
+    }
+    for (const c of this.creatures.list) {
+      if (!c.alive) continue;
+      for (const p of c.parts) {
+        const v = p.body.linvel(SCRATCH);
+        p.pvx = v.x;
+        p.pvy = v.y;
+      }
+    }
+    const v = this.player.body.linvel(SCRATCH);
+    this.player.pvx = v.x;
+    this.player.pvy = v.y;
   }
 
   private onImpact(self: Ent, other: Ent, J: number): void {

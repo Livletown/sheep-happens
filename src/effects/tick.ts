@@ -33,7 +33,10 @@ export function tickEffects(s: EffectState, m: Material, area: number, dt: numbe
   let fire = v[FIRE]!;
   if (fire > 0) {
     const fl = flammability(s, m);
-    if (fl > 0.05 && m.burnTime > 0) {
+    if (fl > 0.05 && m.burnTime > 0 && fire < FX.fire.igniteAt) {
+      // not yet caught: needs sustained heat, otherwise cools down
+      fire -= FX.fire.cool * dt;
+    } else if (fl > 0.05 && m.burnTime > 0) {
       fire += FX.fire.growth * fl * dt;
       s.burnt += (dt / m.burnTime) * fire;
       if (s.burnt >= 1) {

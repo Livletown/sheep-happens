@@ -7,12 +7,14 @@ export type EffectName = (typeof EFFECT_NAMES)[number];
 
 export const FX = {
   fire: {
-    growth: 0.45, // * flammability
+    growth: 0.4, // * flammability (self-sustained once above igniteAt)
+    igniteAt: 0.15, // below this, flammable objects cool down instead of catching
+    cool: 0.06,
     decayNonFlammable: 0.7,
     decayCharred: 0.9,
     burningAt: 0.4, // "burning" stage (spreads)
-    contactSpread: 0.55, // per second to touching flammable objects
-    heatSpread: 0.22, // per second to nearby objects within heatRadius
+    contactSpread: 0.12, // per second to touching flammable objects
+    heatSpread: 0.06, // per second to nearby objects within heatRadius
     heatRadius: 0.9, // gap between bounding circles
     wetSuppress: 0.9, // flammability *= 1 - wet*wetSuppress
     charredStrength: 0.4,
@@ -24,7 +26,7 @@ export const FX = {
     growthInorganic: 0.035,
     capInorganic: 0.4,
     spreadAt: 0.3,
-    contactSpread: 0.05,
+    contactSpread: 0.03,
     massMul: 1.3,
     frictionMul: 1.6,
   },

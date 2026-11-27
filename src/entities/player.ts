@@ -28,6 +28,8 @@ export class Player {
   private wasGrounded = false;
   private rayFilter = groups(G_PLAYER, G_GROUND | G_OBJ | G_CREATURE);
   jumps = 0;
+  pvx = 0;
+  pvy = 0;
 
   constructor(private g: Game, x: number, y: number) {
     this.x = x;

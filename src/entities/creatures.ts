@@ -90,7 +90,7 @@ export class CreatureSystem {
       cd.setDensity(pd.role === 'torso' ? 1.6 : 1.0).setFriction(pd.role === 'leg' ? 0.25 : 0.5).setRestitution(0.1)
         .setCollisionGroups(grp).setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS);
       const col = g.world.createCollider(cd, body);
-      const part: CreaturePart = { kind: 'cpart', creature: c, body, col, role: pd.role, idx: idx++, w: pd.w, h: pd.h, r: pd.r, shape: pd.shape, joint: null, side: pd.side * f, x: px, y: py, angle: 0 };
+      const part: CreaturePart = { kind: 'cpart', creature: c, body, col, role: pd.role, idx: idx++, w: pd.w, h: pd.h, r: pd.r, shape: pd.shape, joint: null, side: pd.side * f, x: px, y: py, angle: 0, pvx: 0, pvy: 0 };
       g.owner.set(col.handle, part);
       g.dynamicCount++;
       c.parts.push(part);

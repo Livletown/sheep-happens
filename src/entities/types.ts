@@ -38,6 +38,7 @@ export interface Obj {
   structure: boolean;
   spots: Float32Array | null;
   x: number; y: number; angle: number; // cached each step for queries / render
+  pvx: number; pvy: number; // velocity before the current physics step (impact gating)
   sleeping: boolean;
   elecStamp: number;
   heldBy: number; // >0 while grabbed
@@ -69,6 +70,7 @@ export interface CreaturePart {
   joint: RAPIER.RevoluteImpulseJoint | null;
   side: number; // -1 / +1 for legs and arms
   x: number; y: number; angle: number;
+  pvx: number; pvy: number;
 }
 
 export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow';
@@ -129,6 +131,7 @@ export interface Projectile {
   alive: boolean;
   hit: boolean;
   x: number; y: number; angle: number;
+  pvx: number; pvy: number;
   hashStamp: number;
   heldBy: number;
 }

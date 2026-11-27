@@ -577,54 +577,97 @@ export class Renderer {
     }
   }
 
-  /** Flames, mushroom caps, icicles and drips are drawn upright in world space. */
+  /** World-space top (or bottom) of an object's outline at world x; also caches the world x-extent. */
+  private extMin = 0;
+  private extMax = 0;
+  private surfaceAt(o: Obj, wx: number, top: boolean): number {
+    const p = o.poly, s = o.fx.scale / o.builtScale;
+    const c = Math.cos(o.angle), sn = Math.sin(o.angle);
+    const n = p.length / 2;
+    let best = top ? -Infinity : Infinity;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = o.x + (p[i * 2]! * c - p[i * 2 + 1]! * sn) * s, ay = o.y + (p[i * 2]! * sn + p[i * 2 + 1]! * c) * s;
+      const bx = o.x + (p[j * 2]! * c - p[j * 2 + 1]! * sn) * s, by = o.y + (p[j * 2]! * sn + p[j * 2 + 1]! * c) * s;
+      if ((wx < ax && wx < bx) || (wx > ax && wx > bx) || ax === bx) continue;
+      const y = ay + ((by - ay) * (wx - ax)) / (bx - ax);
+      if (top ? y > best : y < best) best = y;
+    }
+    return Number.isFinite(best) ? best : o.y;
+  }
+  private atX(i: number, n: number): number {
+    return n === 1 ? (this.extMin + this.extMax) / 2 : this.extMin + ((this.extMax - this.extMin) * i) / (n - 1);
+  }
+  private extent(o: Obj): void {
+    const p = o.poly, s = o.fx.scale / o.builtScale;
+    const c = Math.cos(o.angle), sn = Math.sin(o.angle);
+    let mn = Infinity, mx = -Infinity;
+    for (let i = 0; i < p.length; i += 2) {
+      const x = o.x + (p[i]! * c - p[i + 1]! * sn) * s;
+      if (x < mn) mn = x;
+      if (x > mx) mx = x;
+    }
+    // keep effects off the very edges
+    const pad = (mx - mn) * 0.15;
+    this.extMin = mn + pad;
+    this.extMax = mx - pad;
+  }
+
+  /** Flames, mushroom caps, icicles and drips are drawn upright in world space, on the real outline. */
   private drawObjEffectsWorld(o: Obj): void {
     const v = o.fx.v;
     const ctx = this.ctx;
     const r = o.radius * (o.fx.scale / o.builtScale);
+    const needs = v[FIRE]! > 0.03 || (o.mat.organic && v[FUNGUS]! >= 0.6) || (v[FROZEN]! > 0.3 && r > 0.15);
+    if (needs) this.extent(o);
     if (v[FIRE]! > 0.03) {
-      const n = Math.max(1, Math.min(5, Math.round(r * 3.5)));
-      const top = o.y + r * 0.45;
+      const n = Math.max(1, Math.min(5, Math.round((this.extMax - this.extMin) * 2.2 + 1)));
       const f = v[FIRE]!;
       for (let i = 0; i < n; i++) {
-        const fx = o.x + (n === 1 ? 0 : (i / (n - 1) - 0.5) * r * 1.3);
+        const fx = this.atX(i, n);
         const fl = 0.75 + 0.25 * Math.sin(this.t * 17 + i * 2.1 + o.id);
         const h = (0.25 + 0.55 * f) * fl * Math.min(1.3, 0.5 + r);
         const w = 0.13 + 0.12 * f;
-        this.flame(fx, top - 0.1, w, h, i + o.id);
+        this.flame(fx, this.surfaceAt(o, fx, true) - 0.08, w, h, i + o.id);
       }
     }
     if (o.mat.organic && v[FUNGUS]! >= 0.6) {
-      const n = r > 0.5 ? 3 : r > 0.25 ? 2 : 1;
+      const n = Math.max(1, Math.min(3, Math.round((this.extMax - this.extMin) * 1.6 + 1)));
       const k = Math.min(1, (v[FUNGUS]! - 0.6) / 0.3);
       for (let i = 0; i < n; i++) {
-        const mx = o.x + (n === 1 ? 0 : (i / (n - 1) - 0.5) * r), my = o.y + r * 0.5;
-        const cs = (0.1 + 0.08 * hash01(o.id, i)) * k + 0.04;
+        const mx = this.atX(i, n);
+        const my = this.surfaceAt(o, mx, true) - 0.02;
+        const cs = (0.13 + 0.07 * hash01(o.id, i)) * (0.4 + 0.6 * k);
         ctx.fillStyle = '#efe3cf';
-        ctx.fillRect(mx - cs * 0.25, my - 0.02, cs * 0.5, cs * 1.2);
+        ctx.strokeStyle = '#6b5a4a';
+        ctx.lineWidth = 0.025;
+        ctx.fillRect(mx - cs * 0.22, my, cs * 0.44, cs * 1.1);
+        ctx.strokeRect(mx - cs * 0.22, my, cs * 0.44, cs * 1.1);
         ctx.fillStyle = i % 2 ? '#b35bd6' : '#d6453a';
         ctx.beginPath();
-        ctx.arc(mx, my + cs * 1.2, cs, 0, Math.PI);
+        ctx.arc(mx, my + cs * 1.1, cs, 0, Math.PI);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(mx - cs * 0.35, my + cs * 1.55, cs * 0.18, 0, Math.PI * 2);
-        ctx.arc(mx + cs * 0.3, my + cs * 1.7, cs * 0.14, 0, Math.PI * 2);
+        ctx.arc(mx - cs * 0.4, my + cs * 1.4, cs * 0.17, 0, Math.PI * 2);
+        ctx.arc(mx + cs * 0.3, my + cs * 1.6, cs * 0.14, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     if (v[FROZEN]! > 0.3 && r > 0.15) {
-      const n = Math.max(1, Math.min(4, Math.round(r * 3)));
-      const bot = o.y - r * 0.5;
+      const n = Math.max(1, Math.min(4, Math.round((this.extMax - this.extMin) * 2 + 1)));
       ctx.fillStyle = '#eaf8ff';
       ctx.strokeStyle = '#9fd4ee';
       ctx.lineWidth = 0.02;
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
-        const ix = o.x + (n === 1 ? 0 : (i / (n - 1) - 0.5) * r);
-        const len = (0.12 + 0.12 * hash01(o.id, i)) * v[FROZEN]!;
-        ctx.moveTo(ix - 0.04, bot);
-        ctx.lineTo(ix + 0.04, bot);
+        const ix = this.atX(i, n);
+        const bot = this.surfaceAt(o, ix, false) + 0.01;
+        const len = (0.14 + 0.14 * hash01(o.id, i)) * v[FROZEN]!;
+        ctx.moveTo(ix - 0.05, bot);
+        ctx.lineTo(ix + 0.05, bot);
         ctx.lineTo(ix, bot - len);
         ctx.closePath();
       }

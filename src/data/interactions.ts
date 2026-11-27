@@ -40,7 +40,7 @@ export const INTERACTIONS: readonly InteractionRule[] = [
     b: FROZEN,
     apply(s, _m, dt, ev) {
       const f = v(s, FIRE);
-      const melt = Math.min(v(s, FROZEN), 1.6 * f * dt + 0.05 * dt);
+      const melt = Math.min(v(s, FROZEN), 2.6 * f * dt + 0.05 * dt);
       set(s, FROZEN, v(s, FROZEN) - melt);
       set(s, WET, v(s, WET) + melt * 0.9);
       set(s, FIRE, f - 0.6 * melt);
@@ -74,8 +74,9 @@ export const INTERACTIONS: readonly InteractionRule[] = [
     id: 'wet+frozen',
     a: FROZEN,
     b: WET,
-    min: 0.05,
+    min: 0.3, // only already-frozen objects pull in water (meltwater from a fire does not refreeze)
     apply(s, _m, dt) {
+      if (v(s, FIRE) > 0.05) return; // meltwater on a burning object does not refreeze
       const x = Math.min(v(s, WET), 0.45 * dt);
       set(s, FROZEN, v(s, FROZEN) + x * 1.2);
       set(s, WET, v(s, WET) - x);
