@@ -119,7 +119,9 @@ export function makeTerrain(rng: Rng): Terrain {
         const a = b.a + pad, bb = b.b - pad;
         if (bb > a && xx > a && xx < bb) {
           const u = (xx - a) / (bb - a);
-          y += b.amp * Math.sin(Math.PI * u) ** 2;
+          // keep hills smooth: amplitude limited by the hill's width
+          const amp = Math.sign(b.amp) * Math.min(Math.abs(b.amp), (bb - a) * 0.12);
+          y += amp * Math.sin(Math.PI * u) ** 2;
         }
       }
     }

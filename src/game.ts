@@ -1015,9 +1015,9 @@ export class Game {
         this.rot(o);
         continue;
       }
-      if (o.tag === 'statue' && v[FROZEN]! < 0.25) {
+      if ((o.tag === 'statue' && v[FROZEN]! < 0.25) || (o.tag === 'cube' && v[FROZEN]! < 0.3)) {
         this.steam(o.x, o.y);
-        this.addDecal('puddle', o.x - 1, o.x + 1, 12);
+        if (o.tag === 'statue') this.addDecal('puddle', o.x - 1, o.x + 1, 12);
         this.sound('splash', o.x, 0.5);
         this.removeObj(o);
         continue;

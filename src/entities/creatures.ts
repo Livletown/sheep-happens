@@ -478,8 +478,17 @@ export class CreatureSystem {
 
   limp(c: Creature, t: number): void {
     if (c.state === 'burnRun' || c.state === 'acidPop' || c.state === 'held') return;
+    if (c.state !== 'limp') this.flop(c, 0.6);
     c.state = 'limp';
     c.limpT = Math.max(c.limpT, t);
+  }
+
+  /** A comic topple so a limp/dead ragdoll never stays balanced upright. */
+  private flop(c: Creature, k: number): void {
+    const t = c.torso.body;
+    const dir = this.g.rng.sign();
+    t.applyImpulse({ x: dir * c.mass * 1.2 * k, y: c.mass * 2.2 * k }, true);
+    t.applyTorqueImpulse(-dir * (t.principalInertia() + c.mass * 0.05) * 9 * k, true);
   }
 
   private visuals(c: Creature): void {
@@ -556,6 +565,7 @@ export class CreatureSystem {
     c.deathKind = kind;
     c.state = 'dead';
     c.deathT = 3;
+    this.flop(c, 1);
     if (kind === 'elec') c.skeletonT = 0.9;
     if (!counted) {
       g.stats.deaths++;

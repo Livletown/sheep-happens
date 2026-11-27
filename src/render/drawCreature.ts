@@ -389,7 +389,7 @@ export function drawCreature(R: Renderer, c: Creature, t: number): void {
 function drawBones(ctx: CanvasRenderingContext2D, p: PartLike): void {
   ctx.strokeStyle = '#fff7e0';
   ctx.fillStyle = '#fff7e0';
-  ctx.lineWidth = 0.05;
+  ctx.lineWidth = 0.075;
   ctx.beginPath();
   if (p.role === 'head') {
     const r = p.shape === 'ball' ? p.r : Math.min(p.w, p.h) / 2;
