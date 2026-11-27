@@ -442,6 +442,7 @@ export class Game {
     const poly: Poly = [];
     for (let i = 0; i < o.poly.length; i++) poly.push(o.poly[i]! * s);
     const myArea = polyArea(poly);
+    if (Math.abs(o.x - this.player.x) < 16) this.shake.add(clamp(myArea * 0.1 * power, 0.02, 0.14));
     if (myArea < MIN_PIECE_AREA * 2.2) {
       this.debrisFromObj(o, 6);
       this.removeObj(o);
@@ -551,7 +552,7 @@ export class Game {
     if (depth === 0) chain = ++this.combos.chainId;
     if (depth >= 2 && this.combos.chainShown !== chain) {
       this.combos.chainShown = chain;
-      this.popups.add('CHAIN REACTION!', x, y + 2, '#ffd166', 1.4, 1.6);
+      this.popups.add('CHAIN REACTION!', x, y + 2, '#ffd166', 1.4, 1.6, 'chain');
       this.chaos.add(15);
     }
     for (const o of this.objs) {
@@ -790,7 +791,7 @@ export class Game {
     hits += this.creatures.hammerHit(hx, hy, R, ux, uy);
     if (hits > 0) {
       this.shake.add(clamp(0.3 + hits * 0.05, 0.3, 0.6));
-      if (!this.quality.struggling) this.hitStop = Math.max(this.hitStop, 0.05);
+      if (!this.quality.struggling) this.hitStop = Math.max(this.hitStop, 0.04);
       this.sound('hammer', hx, 1);
       this.player.recoil(-dx * 1.5);
       if (hits >= 4) this.popups.add('SMASH!', hx, hy + 1.2, '#ffffff', 1, 0.9);

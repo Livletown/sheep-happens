@@ -26,15 +26,18 @@ export interface Popup {
   color: string;
   size: number;
   active: boolean;
+  key: string;
 }
 
 export class Popups {
   readonly list: Popup[] = [];
   constructor(cap = 10) {
-    for (let i = 0; i < cap; i++) this.list.push({ text: '', x: 0, y: 0, life: 0, max: 1, color: '#fff', size: 1, active: false });
+    for (let i = 0; i < cap; i++) this.list.push({ text: '', x: 0, y: 0, life: 0, max: 1, color: '#fff', size: 1, active: false, key: '' });
   }
-  add(text: string, x: number, y: number, color = '#ffffff', size = 1, life = 1.3): void {
-    let slot = this.list.find((p) => !p.active);
+  /** Add a pop-up; with a `key`, an active pop-up with the same key is updated in place (combos). */
+  add(text: string, x: number, y: number, color = '#ffffff', size = 1, life = 1.3, key = ''): void {
+    let slot = key ? this.list.find((p) => p.active && p.key === key) : undefined;
+    if (!slot) slot = this.list.find((p) => !p.active);
     if (!slot) {
       slot = this.list.reduce((a, b) => (a.life < b.life ? a : b));
     }
@@ -46,6 +49,7 @@ export class Popups {
     slot.color = color;
     slot.size = size;
     slot.active = true;
+    slot.key = key;
   }
   update(dt: number): void {
     for (const p of this.list) {

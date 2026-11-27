@@ -533,7 +533,7 @@ export class CreatureSystem {
     g.stats.deaths++;
     g.chaos.add(10);
     const combo = g.combos.kill(c.type);
-    if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2);
+    if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     if (kind === 'frozen') {
       c.dead = true;
       c.deathKind = 'frozen';
@@ -570,7 +570,7 @@ export class CreatureSystem {
     if (!counted) {
       g.stats.deaths++;
       const combo = g.combos.kill(c.type);
-      if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2);
+      if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
       g.chaos.add(10);
     }
     g.sound('toot', c.x, 0.9);
