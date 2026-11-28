@@ -6,7 +6,7 @@
 import { BUILDINGS, type BuildingId } from '../data/buildings';
 import { POTIONS, TOOLS, WEAPONS } from '../data/tools';
 import { strainDef } from '../data/fungi';
-import { ROOM_W, ROOM_H, ROOM_EXIT_DX, roomX0, roomAt } from '../core/world';
+import { ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, roomAt } from '../core/world';
 import type { Game } from '../game';
 import type { Renderer } from './renderer';
 import { mix } from './colors';
@@ -28,10 +28,11 @@ function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill:
 
 export function drawRoom(R: Renderer, g: Game, i: number): void {
   const ctx = R.ctx;
-  const door = g.backdrop.doors[i];
+  const door = g.rooms.building(i);
   const id: BuildingId = door?.bid ?? 'townhouse';
   const def = BUILDINGS[id];
-  const room = def.room;
+  const storey = g.rooms.storey(i);
+  const room = g.rooms.def(i);
   const x0 = roomX0(i), x1 = x0 + ROOM_W, f = g.rooms.floorY(i), top = f + ROOM_H;
   // what happened to the building outside shows inside too (soot, char, rot)
   const sc = (c: string): string => {
@@ -73,23 +74,30 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
     ctx.lineTo(wx + 0.9, f + 3.25);
     ctx.stroke();
   }
-  // the exit door
+  const here = roomAt(g.player.x) === i ? g.rooms.spotAt(g.player.x) : null;
   const ex = x0 + ROOM_EXIT_DX;
-  const atExit = roomAt(g.player.x) === i && g.rooms.atExit(g.player.x);
-  ctx.fillStyle = '#7a5634';
-  ctx.fillRect(ex - 0.65, f - 0.05, 1.3, 2.3);
-  ctx.strokeStyle = atExit ? '#ffe066' : '#3d2a1a';
-  ctx.lineWidth = atExit ? 0.14 : 0.08;
-  ctx.strokeRect(ex - 0.65, f - 0.05, 1.3, 2.3);
-  ctx.fillStyle = '#2f9e5a';
-  ctx.fillRect(ex - 0.45, f + 2.45, 0.9, 0.35);
-  text(R, 'EXIT', ex, f + 2.62, 0.25, '#ffffff');
-  R.xfWorld();
-  if (def.sign) {
+  if (storey === 0) {
+    // the street door
+    ctx.fillStyle = '#7a5634';
+    ctx.fillRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+    ctx.strokeStyle = here === 'exit' ? '#ffe066' : '#3d2a1a';
+    ctx.lineWidth = here === 'exit' ? 0.14 : 0.08;
+    ctx.strokeRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+    ctx.fillStyle = '#2f9e5a';
+    ctx.fillRect(ex - 0.45, f + 2.45, 0.9, 0.35);
+    text(R, 'EXIT', ex, f + 2.62, 0.25, '#ffffff');
+    R.xfWorld();
+  } else stairs(R, ex, f, false, here === 'down', door ? door.burnt : 0);
+  // the stairs up (gone once the building burnt)
+  if (door && storey + 1 < door.floors) stairs(R, x0 + ROOM_STAIRS_DX, f, true, here === 'up', door.burnt);
+  if (storey > 0) {
+    text(R, 'FLOOR ' + storey, x0 + ROOM_W * 0.52, f + 5.35, 0.5, sc('#6b5a44'));
+    R.xfWorld();
+  } else if (def.sign) {
     text(R, def.sign, x0 + ROOM_W * 0.52, f + 5.35, 0.75, sc(def.signColor));
     R.xfWorld();
   }
-  decor(R, id, x0, f, sc);
+  if (storey === 0) decor(R, id, x0, f, sc);
   if (door) buildingState(R, door, x0, f, top);
 }
 
@@ -194,6 +202,33 @@ function buildingState(R: Renderer, b: { seed: number; fire: number; burnt: numb
       R.flame(fx, fy, 0.35 + b.fire * 0.3, 0.9 + b.fire * 1.6 * (0.8 + 0.2 * Math.sin(t * 5 + k)), b.seed + k);
     }
   }
+  R.xfWorld();
+}
+
+/** A flight of stairs going up (right side) or coming down from above (left side). */
+function stairs(R: Renderer, x: number, f: number, up: boolean, lit: boolean, burnt: number): void {
+  const ctx = R.ctx;
+  const gone = up && burnt >= 0.5;
+  const n = 7, w = 1.6, h = 3.0;
+  ctx.fillStyle = gone ? '#2b2420' : '#7a5634';
+  ctx.strokeStyle = lit ? '#ffe066' : '#3d2a1a';
+  ctx.lineWidth = lit ? 0.12 : 0.05;
+  ctx.beginPath();
+  for (let k = 0; k < n; k++) {
+    if (gone && k % 2 === 1) continue; // burnt steps
+    const sx = up ? x - w / 2 + (k * w) / n : x + w / 2 - ((k + 1) * w) / n;
+    ctx.rect(sx, f + (k * h) / n, w / n + 0.02, 0.12);
+  }
+  ctx.fill();
+  ctx.stroke();
+  // the banister
+  ctx.strokeStyle = gone ? '#1d1714' : '#5a4030';
+  ctx.lineWidth = 0.07;
+  ctx.beginPath();
+  ctx.moveTo(up ? x - w / 2 : x + w / 2, f + 0.9);
+  ctx.lineTo(up ? x + w / 2 : x - w / 2, f + h + 0.9);
+  ctx.stroke();
+  text(R, gone ? 'BURNT' : up ? 'UP' : 'DOWN', x, f + h + 1.4, 0.28, gone ? '#8a3a2a' : '#fffaf0');
   R.xfWorld();
 }
 

@@ -14,7 +14,7 @@
 import { Rng } from '../core/rng';
 import { ARENA_W, TOWN_W } from '../core/config';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
-import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, type BackKind } from '../data/backdrop';
+import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, TOWN_SPREAD, FARM_SPREAD, FUNGUS_SPREAD_CHANCE, FUNGUS_SPREAD_RATE, type BackKind } from '../data/backdrop';
 import { BUILDINGS, ENTERABLE, FILLERS, FARM_BUILDINGS, type BuildingId } from '../data/buildings';
 import { MERULE, ARMILLAIRE, STRAIN_COUNT } from '../data/fungi';
 import { color, P_FLAME, P_SMOKE, P_SPARK, P_SHARD, P_CONFETTI, P_DOT } from '../fx/particles';
@@ -57,9 +57,14 @@ export interface BackItem {
   ruin: number;
   ruined: boolean;
   fallDir: number;
+  /** storeys you can go up to (enterable buildings) */
+  floors: number;
   /** rolled once when its fire started: will this fire pass to the neighbours? */
   spreads: boolean;
   lit: boolean;
+  /** like fire: rolled once when a fungus takes hold of it, does it creep to the neighbours? */
+  fungusTaken: boolean;
+  fungusSpreads: boolean;
 }
 
 /** Window grid of a building: columns and floors (the ground floor has the door / shop window). */
@@ -77,13 +82,16 @@ export function windowPos(it: BackItem, c: number, r: number, out: { x: number; 
 const blank = (kind: BackKind, layer: 'far' | 'mid', x: number, w: number, h: number, base: number, R: Rng): BackItem => ({
   kind, layer, bid: null, room: -1, doorX: x, x, w, h, base, seed: R.int(0, 1e6), variant: R.int(0, 2),
   fire: 0, burnt: 0, rot: 0, shroom: 0, strain: MERULE, frost: 0, wet: 0, acid: 0, etched: 0, damage: 0, soot: 0, elec: 0,
-  lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(), spreads: false, lit: false,
+  lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(), spreads: false, lit: false, floors: 0, fungusTaken: false, fungusSpreads: false,
 });
 
 export class Backdrop {
   readonly items: BackItem[] = [];
-  /** enterable buildings by room index */
+  /** the enterable buildings (one street door each) */
   readonly doors: BackItem[] = [];
+  /** for every room (storey): its building and which storey it is (0 = ground floor) */
+  readonly roomBuilding: BackItem[] = [];
+  readonly roomFloor: number[] = [];
   private buf: Hashed[] = [];
   private strainSum = new Float32Array(STRAIN_COUNT);
   private pos = { x: 0, y: 0 };
@@ -137,7 +145,14 @@ export class Backdrop {
         let dx = Math.max(2, Math.min(ARENA_W - 2, cx));
         for (let s = 0; s < 12 && this.inSite(dx, 0.6); s++) dx = cx + (s % 2 ? 1 : -1) * (1 + Math.floor(s / 2)) * 0.8;
         it.doorX = Math.max(x + 1.2, Math.min(x + w - 1.2, dx));
-        it.room = room++;
+        it.room = room;
+        const floors = def.floors ?? 1;
+        for (let k = 0; k < floors; k++) {
+          this.roomBuilding[room + k] = it;
+          this.roomFloor[room + k] = k;
+        }
+        it.floors = floors;
+        room += floors;
         this.doors.push(it);
       }
       this.items.push(it);
@@ -282,7 +297,7 @@ export class Backdrop {
           if (!it.lit) {
             // it just caught fire: decide once whether this fire will spread
             it.lit = true;
-            it.spreads = g.rng.chance(tu.spreadChance);
+            it.spreads = g.rng.chance(tu.spreadChance * (it.x < TOWN_W ? TOWN_SPREAD : FARM_SPREAD));
             this.ignitions++;
           }
           it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
@@ -319,6 +334,25 @@ export class Backdrop {
       if (rotIn > 0.1 && it.burnt < 1) {
         it.rot = Math.min(1, it.rot + rotIn * tu.rotGain * dt * (1 + it.wet));
         if (it.rot >= 1 && !it.ruined && tu.canRuin) this.ruin(it);
+      }
+      // a fungus that took hold rolls once (like a fire) whether it will creep to the neighbours
+      if (!it.fungusTaken && (it.rot > 0.5 || it.shroom > 0.5)) {
+        it.fungusTaken = true;
+        it.fungusSpreads = g.rng.chance(FUNGUS_SPREAD_CHANCE * (it.x < TOWN_W ? TOWN_SPREAD : FARM_SPREAD));
+      }
+      if (it.fungusSpreads) {
+        const rots = it.strain === MERULE || it.strain === ARMILLAIRE;
+        for (const o of this.items) {
+          if (o === it || Math.abs(o.x - it.x) - (o.w + it.w) / 2 > BACK_SPREAD_DIST) continue;
+          if (rots && it.rot > 0.5) {
+            o.rot = Math.min(1, o.rot + FUNGUS_SPREAD_RATE * dt);
+            if (o.rot >= 1 && !o.ruined && BACK_TUNING[o.kind].canRuin) this.ruin(o);
+          }
+          if (it.shroom > 0.5) {
+            o.shroom = Math.min(1, o.shroom + FUNGUS_SPREAD_RATE * dt);
+            o.strain = it.strain;
+          }
+        }
       }
       // ---- passing states
       it.frost = clamp01(it.frost + (frostIn * tu.frostGain - BACK_DECAY.frost - it.fire * 0.5) * dt);

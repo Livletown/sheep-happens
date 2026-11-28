@@ -1323,6 +1323,28 @@ export class Renderer {
     ctx.stroke();
   }
 
+  private wrapCache = new Map<string, string[]>();
+  /** Split a long text into lines of at most ~30 characters (cached). */
+  private wrapped(text: string): string[] {
+    let w = this.wrapCache.get(text);
+    if (w) return w;
+    w = [];
+    if (text.length <= 32) w.push(text);
+    else {
+      let line = '';
+      for (const word of text.split(' ')) {
+        if (line && line.length + word.length + 1 > 30) {
+          w.push(line);
+          line = word;
+        } else line = line ? line + ' ' + word : word;
+      }
+      if (line) w.push(line);
+    }
+    if (this.wrapCache.size > 200) this.wrapCache.clear();
+    this.wrapCache.set(text, w);
+    return w;
+  }
+
   private drawPopups(g: Game): void {
     const ctx = this.ctx, cam = this.cam;
     for (const p of g.popups.list) {
@@ -1333,14 +1355,22 @@ export class Renderer {
       ctx.font = `900 ${size}px system-ui, -apple-system, "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const x = cam.toScreenX(p.x), y = cam.toScreenY(p.y);
+      // long lines (villagers' gossip) are wrapped and kept on screen
+      const sx = cam.toScreenX(p.x);
+      if (sx < -cam.w * 0.2 || sx > cam.w * 1.2) continue; // somewhere else (another room...)
+      const lines = this.wrapped(p.text);
+      const x = lines.length > 1 ? Math.max(cam.w * 0.22, Math.min(cam.w * 0.78, sx)) : sx;
+      const y0 = cam.toScreenY(p.y) - ((lines.length - 1) * size * 1.15) / 2;
       ctx.globalAlpha = Math.min(1, u * 3);
       ctx.lineWidth = Math.max(3, size * 0.16);
       ctx.strokeStyle = '#2b2622';
       ctx.lineJoin = 'round';
-      ctx.strokeText(p.text, x, y);
       ctx.fillStyle = p.color;
-      ctx.fillText(p.text, x, y);
+      for (let k = 0; k < lines.length; k++) {
+        const y = y0 + k * size * 1.15;
+        ctx.strokeText(lines[k]!, x, y);
+        ctx.fillText(lines[k]!, x, y);
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -1371,7 +1401,7 @@ export class Renderer {
       ctx.textAlign = 'center';
       ctx.lineWidth = 3;
       ctx.strokeStyle = '#2b2622';
-      const label = roomAt(g.player.x) >= 0 ? 'EXIT' : 'ENTER';
+      const label = g.doorLabel();
       ctx.strokeText(label, L.doorX, L.doorY + dh * 0.58);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(label, L.doorX, L.doorY + dh * 0.58);

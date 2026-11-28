@@ -6,7 +6,7 @@
  */
 import type { MaterialId } from './materials';
 import type { CreatureType, ObjTag } from '../entities/types';
-import { type Item, FIRE_POTION, ACID_POTION, LIGHTNING_POTION, SWORD, PISTOL, AK47, ROCKET, LASER } from './items';
+import { type Item, FIRE_POTION, ACID_POTION, LIGHTNING_POTION, SWORD, PISTOL, AK47, LASER } from './items';
 
 export type BuildingId =
   | 'police' | 'bakery' | 'apothecary' | 'museum' | 'pawnshop' | 'fireworks' | 'lab' | 'powerhouse'
@@ -52,12 +52,56 @@ export interface BuildingDef {
   roof: 'flat' | 'gable' | 'spire' | 'sawtooth' | 'clock' | 'mill' | 'dome';
   roofColor: string;
   room?: RoomDef;
+  /** storeys you can go up to (the ground floor is `room`; the others are flats, offices, attics) */
+  floors?: number;
 }
+
+/** What the upper storeys look like (chosen by building and storey). */
+export const UPPER_FLOORS: readonly RoomDef[] = [
+  {
+    // a flat
+    wall: '#e9dccb', wainscot: '#8a6a4a', item: { kind: 'tool', id: 'hammer' },
+    furniture: [
+      { mat: 'wood', w: 2.2, h: 0.5, x: 5 }, // the bed
+      { mat: 'hay', w: 0.6, h: 0.2, x: 4.2, y: 0.5 }, // its pillow
+      { mat: 'wood', w: 1.1, h: 2.0, x: 8.6 }, // wardrobe
+      { mat: 'wood', w: 1.4, h: 0.8, x: 12.4 }, // table
+      { mat: 'wood', w: 0.5, h: 0.5, x: 11.2 }, // chair
+      { mat: 'glass', w: 0.3, h: 0.4, x: 12.4, y: 0.8 }, // a vase
+      { mat: 'wood', w: 1.2, h: 1.6, x: 14.6 }, // bookcase
+    ],
+    npcs: [{ type: 'villager', x: 10 }],
+  },
+  {
+    // an office
+    wall: '#dfe3e8', wainscot: '#5d6673', item: { kind: 'tool', id: 'hammer' },
+    furniture: [
+      { mat: 'wood', w: 1.8, h: 0.85, x: 5 },
+      { mat: 'wood', w: 1.8, h: 0.85, x: 9.6 },
+      { mat: 'metal', w: 0.6, h: 1.3, x: 12.6, n: 2, gap: 0.05 }, // filing cabinets
+      { mat: 'plastic', w: 0.45, h: 0.4, x: 14.8 }, // a pot...
+      { mat: 'leaves', w: 0.7, h: 0.7, x: 14.8, y: 0.4, tag: 'bush' }, // ...with its plant
+    ],
+    npcs: [{ type: 'villager', x: 7.2 }],
+  },
+  {
+    // an attic full of junk
+    wall: '#cbb894', wainscot: '#6b5a44', item: { kind: 'tool', id: 'hammer' },
+    furniture: [
+      { mat: 'wood', w: 0.8, h: 0.8, x: 5, n: 3, gap: 0.05, tag: 'crate' },
+      { mat: 'wood', w: 0.8, h: 0.8, x: 5.4, y: 0.81, tag: 'crate' },
+      { mat: 'hay', w: 1.2, h: 0.6, x: 9.5 }, // an old mattress
+      { mat: 'wood', w: 1.0, h: 1.7, x: 12.5 }, // an old wardrobe
+      { mat: 'glass', w: 0.6, h: 0.7, x: 14.8 }, // a broken mirror
+    ],
+    npcs: [],
+  },
+];
 
 
 export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   police: {
-    id: 'police', sign: 'POLICE', signColor: '#2b4c8c', w: [10, 11], h: [9, 10.5], wall: '#c9cfd8', trim: '#2b4c8c', roof: 'flat', roofColor: '#5d6673',
+    id: 'police', floors: 2, sign: 'POLICE', signColor: '#2b4c8c', w: [10, 11], h: [9, 10.5], wall: '#c9cfd8', trim: '#2b4c8c', roof: 'flat', roofColor: '#5d6673',
     room: {
       wall: '#d8dde6', wainscot: '#2b4c8c', item: { kind: 'weapon', i: PISTOL },
       furniture: [
@@ -70,7 +114,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   bakery: {
-    id: 'bakery', sign: 'BAKERY', signColor: '#b5651d', w: [8.5, 10], h: [8, 9.5], wall: '#f1dcc0', trim: '#b5651d', roof: 'gable', roofColor: '#a5523a',
+    id: 'bakery', floors: 2, sign: 'BAKERY', signColor: '#b5651d', w: [8.5, 10], h: [8, 9.5], wall: '#f1dcc0', trim: '#b5651d', roof: 'gable', roofColor: '#a5523a',
     room: {
       wall: '#f6e6cf', wainscot: '#c98b4f', item: { kind: 'potion', i: FIRE_POTION },
       furniture: [
@@ -84,7 +128,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   apothecary: {
-    id: 'apothecary', sign: 'APOTHECARY', signColor: '#3f7a4a', w: [8, 9.5], h: [8.5, 10], wall: '#dfe8d4', trim: '#3f7a4a', roof: 'gable', roofColor: '#5b6b4a',
+    id: 'apothecary', floors: 2, sign: 'APOTHECARY', signColor: '#3f7a4a', w: [8, 9.5], h: [8.5, 10], wall: '#dfe8d4', trim: '#3f7a4a', roof: 'gable', roofColor: '#5b6b4a',
     room: {
       wall: '#e7efdc', wainscot: '#3f7a4a', item: { kind: 'potion', i: ACID_POTION },
       furniture: [
@@ -98,7 +142,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   museum: {
-    id: 'museum', sign: 'MUSEUM', signColor: '#6b4a8c', w: [11, 12], h: [10, 11.5], wall: '#e8e2d6', trim: '#8a7a5a', roof: 'gable', roofColor: '#7d7468',
+    id: 'museum', floors: 2, sign: 'MUSEUM', signColor: '#6b4a8c', w: [11, 12], h: [10, 11.5], wall: '#e8e2d6', trim: '#8a7a5a', roof: 'gable', roofColor: '#7d7468',
     room: {
       wall: '#efe7d8', wainscot: '#6b4a8c', item: { kind: 'weapon', i: SWORD },
       furniture: [
@@ -116,7 +160,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   pawnshop: {
-    id: 'pawnshop', sign: 'PAWN SHOP', signColor: '#8c6a2b', w: [8, 9], h: [8, 9.5], wall: '#d9c7a6', trim: '#5a4a2a', roof: 'flat', roofColor: '#6b5a44',
+    id: 'pawnshop', floors: 2, sign: 'PAWN SHOP', signColor: '#8c6a2b', w: [8, 9], h: [8, 9.5], wall: '#d9c7a6', trim: '#5a4a2a', roof: 'flat', roofColor: '#6b5a44',
     room: {
       wall: '#cbb894', wainscot: '#5a4a2a', item: { kind: 'weapon', i: AK47 },
       furniture: [
@@ -130,11 +174,11 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   fireworks: {
-    id: 'fireworks', sign: 'FIREWORKS', signColor: '#c0392b', w: [8, 9], h: [8, 9], wall: '#f3d6d0', trim: '#c0392b', roof: 'gable', roofColor: '#7a2a22',
+    id: 'fireworks', floors: 1, sign: 'FIREWORKS', signColor: '#c0392b', w: [8, 9], h: [8, 9], wall: '#f3d6d0', trim: '#c0392b', roof: 'gable', roofColor: '#7a2a22',
     room: {
-      wall: '#fbe3dc', wainscot: '#c0392b', item: { kind: 'weapon', i: ROCKET },
+      wall: '#fbe3dc', wainscot: '#c0392b', item: { kind: 'weapon', i: 3 }, // (the heavy police squad has it; the shop only sells fireworks)
       furniture: [
-        { mat: 'tnt', w: 0.5, h: 0.5, x: 6, n: 4, gap: 0.05, holds: { kind: 'weapon', i: ROCKET } }, // boxes of fireworks: the launcher is among them
+        { mat: 'tnt', w: 0.5, h: 0.5, x: 6, n: 4, gap: 0.05 }, // boxes of fireworks (careful!)
         { mat: 'tnt', w: 0.5, h: 0.5, x: 6.3, y: 0.51, n: 3, gap: 0.05 },
         { mat: 'wood', w: 2, h: 0.85, x: 10.5 },
         { mat: 'wood', w: 1.6, h: 0.85, x: 14.5 }, // the rocket launcher's table
@@ -143,7 +187,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   lab: {
-    id: 'lab', sign: 'LABORATORY', signColor: '#2b7a8c', w: [10, 11], h: [10, 12], wall: '#d6e4e8', trim: '#2b7a8c', roof: 'flat', roofColor: '#4d5d63',
+    id: 'lab', floors: 3, sign: 'LABORATORY', signColor: '#2b7a8c', w: [10, 11], h: [10, 12], wall: '#d6e4e8', trim: '#2b7a8c', roof: 'flat', roofColor: '#4d5d63',
     room: {
       wall: '#e4eff2', wainscot: '#2b7a8c', item: { kind: 'weapon', i: LASER },
       furniture: [
@@ -157,14 +201,14 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
     },
   },
   powerhouse: {
-    id: 'powerhouse', sign: 'POWER', signColor: '#d4a800', w: [10, 12], h: [9, 11], wall: '#b9b2a6', trim: '#4a453e', roof: 'sawtooth', roofColor: '#5a554e',
+    id: 'powerhouse', floors: 1, sign: 'POWER STATION', signColor: '#d4a800', w: [10, 12], h: [9, 11], wall: '#b9b2a6', trim: '#4a453e', roof: 'sawtooth', roofColor: '#5a554e',
     room: {
       wall: '#c9c2b6', wainscot: '#d4a800', item: { kind: 'potion', i: LIGHTNING_POTION },
       furniture: [
         { mat: 'metal', w: 1.8, h: 1.9, x: 6 }, // generators
         { mat: 'metal', w: 1.8, h: 1.9, x: 9.5 },
         { mat: 'wood', w: 1.4, h: 0.8, x: 14.5 }, // the engineer's table...
-        { mat: 'glass', w: 0.5, h: 0.6, x: 14.5, y: 0.8, holds: { kind: 'potion', i: LIGHTNING_POTION }, payload: LIGHTNING_POTION }, // ...with the fuse box: smash it
+        { mat: 'castiron', w: 0.5, h: 0.6, x: 14.5, y: 0.8, holds: { kind: 'potion', i: LIGHTNING_POTION }, payload: LIGHTNING_POTION }, // ...with the cast-iron fuse box: smash it
       ],
       npcs: [{ type: 'villager', x: 12 }],
     },

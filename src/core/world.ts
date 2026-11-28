@@ -11,11 +11,14 @@ export const ROOMS_X0 = ARENA_W + 20;
 export const ROOM_W = 18;
 export const ROOM_H = 6.5;
 export const ROOM_PITCH = 24;
-export const MAX_ROOMS = 8;
+/** every storey of every enterable building is a room (8 buildings, up to 3 storeys) */
+export const MAX_ROOMS = 24;
 /** total width of the physics world */
 export const WORLD_W = ROOMS_X0 + MAX_ROOMS * ROOM_PITCH;
 /** where the room exit door is, from the room's left edge */
 export const ROOM_EXIT_DX = 1.4;
+/** the stairs up are at the right end of a room; the stairs down of the storey above are at its left (where the street door is downstairs) */
+export const ROOM_STAIRS_DX = ROOM_W - 1.6;
 
 export function roomX0(i: number): number {
   return ROOMS_X0 + i * ROOM_PITCH;

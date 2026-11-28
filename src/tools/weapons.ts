@@ -50,6 +50,12 @@ export class WeaponSystem {
   private gPlayerShot = groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ);
   private gPoliceShot = groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ | G_PLAYER);
 
+  /** police bullets pass through other policemen (they never shoot each other) */
+  private notPolice = (col: RAPIER.Collider): boolean => {
+    const e = this.g.owner.get(col.handle);
+    return !(e && e.kind === 'cpart' && e.creature.type === 'police');
+  };
+
   constructor(private g: Game) {
     this.ray = new RAPIER.Ray({ x: 0, y: 0 }, { x: 1, y: 0 });
   }
@@ -155,7 +161,7 @@ export class WeaponSystem {
     const pl = g.player;
     const hit = who === 'player'
       ? g.world.castRayAndGetNormal(ray, w.range, true, undefined, this.gPlayerShot, pl.col, pl.body)
-      : g.world.castRayAndGetNormal(ray, w.range, true, undefined, this.gPoliceShot, undefined, exclude ?? undefined);
+      : g.world.castRayAndGetNormal(ray, w.range, true, undefined, this.gPoliceShot, undefined, exclude ?? undefined, this.notPolice);
     const toi = hit ? hit.timeOfImpact : w.range;
     const hx = x + dx * toi, hy = y + dy * toi;
     if (this.tracers.length < 40) this.tracers.push({ x0: x, y0: y, x1: hx, y1: hy, life: taser ? 0.12 : 0.06, kind: taser ? 2 : who === 'police' ? 1 : 0 });

@@ -35,7 +35,7 @@ const T = (o: Partial<BackTuning>): BackTuning => ({
 export const BACK_TUNING: Record<BackKind, BackTuning> = {
   // buildings are tough: it takes a real blaze in front of them (a burning hut, a grass fire), not
   // one fire potion, to set them alight; several bombs to gut them; lots of mérule to rot them
-  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false, spreadChance: 0.1 }),
+  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false, spreadChance: 0.2 }),
   tree: T({ igniteAt: 0.4, burnTime: 30, heatGain: 0.22, rotGain: 0.025, shroomGain: 0.05, frostGain: 0.15, wetGain: 0.2, acidGain: 0.1, blastDamage: 0.2, blastStrip: 0.45 }),
   bench: T({ igniteAt: 0.35, burnTime: 15, heatGain: 0.3, rotGain: 0.03, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.35 }),
   lamp: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.3 }),
@@ -49,6 +49,11 @@ export const BACK_TUNING: Record<BackKind, BackTuning> = {
 
 /** Decay of the passing states (per second). */
 export const BACK_DECAY = { frost: 0.012, wet: 0.02, acid: 0.04, elec: 3, fireOut: 0.05, soot: 0.004 };
+/** Fire and fungi spread more in the crowded town than in the countryside (x the spread chance). */
+export const TOWN_SPREAD = 1, FARM_SPREAD = 0.2;
+/** A fungus that has taken hold of a piece of scenery rolls once whether it creeps to the neighbours. */
+export const FUNGUS_SPREAD_CHANCE = 0.12;
+export const FUNGUS_SPREAD_RATE = 0.015;
 /** Fire jumps from one piece of scenery to the next within this distance (m)... */
 export const BACK_SPREAD_DIST = 2.5;
 /** ...only from a big fire (above this), and slowly: a neighbour takes about a minute to catch */

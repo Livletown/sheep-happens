@@ -19,7 +19,9 @@ import type { Obj } from './types';
 import type { Game } from '../game';
 
 /** seconds a wooden thing must stay wet before mérule shows */
-export const DAMP_TIME = 5;
+export const DAMP_TIME = 15;
+/** even then it only shows now and then (it was showing up every single time) */
+export const MERULE_CHANCE = 0.08;
 
 export class WildMushrooms {
   private damp = new WeakMap<Obj, number>();
@@ -45,7 +47,7 @@ export class WildMushrooms {
     if (!spot) return;
     if (g.pickups.add({ kind: 'potion', i: potion }, spot[0], spot[1], s)) {
       this.grown++;
-      g.sporeBurst(spot[0], spot[1], null);
+      g.sporePuff(spot[0], spot[1], s);
     }
   }
 
@@ -54,9 +56,10 @@ export class WildMushrooms {
     const g = this.g, gr = g.ground, t = g.terrain;
     switch (s) {
       case MERULE: {
+        if (!g.rng.chance(MERULE_CHANCE)) return null;
         for (const o of g.objs) if (o.alive && (this.damp.get(o) ?? 0) >= DAMP_TIME) return [o.x, o.y + o.radius * 0.7 + 0.15];
         for (const it of g.backdrop.items) {
-          if ((it.kind === 'bench' || it.kind === 'haycart') && it.wet > 0.4 && it.burnt < 0.8) return [it.x, t.groundAt(it.x) + 0.35];
+          if ((it.kind === 'bench' || it.kind === 'haycart') && it.wet > 0.6 && it.burnt < 0.8) return [it.x, t.groundAt(it.x) + 0.35];
         }
         return null;
       }

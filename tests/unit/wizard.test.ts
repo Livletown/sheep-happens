@@ -333,7 +333,7 @@ describe('mushroom potions: six species', () => {
     expect(results[MERULE]).toBe('statue:crust');
     expect(results[CORDYCEPS]).toBe('statue:husk');
     expect(results[ARMILLAIRE]).toBe('statue:husk');
-    expect(results[COPRIN]).toBe('gone'); // an ink puddle
+    expect(results[COPRIN]).toBe('statue:corpse'); // an ink puddle and the bones (bodies never vanish)
     expect(results[PUFFBALL]).toBe('alive'); // pops, survives
     expect(results[AMADOU]).toBe('alive'); // brackets fall off
   });

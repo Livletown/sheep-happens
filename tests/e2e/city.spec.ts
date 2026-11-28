@@ -94,8 +94,8 @@ test('rooms of every shop (screenshots)', async ({ page }, info) => {
     await shot(page, info, 'city-room-' + id);
     await page.evaluate(() => {
       const s = (window as any).__sheep, g = s.game;
-      const r = Math.floor((g.player.x - 120 + 3) / 24);
-      g.teleportPlayer(120 + r * 24 + 1.4, g.rooms.floorY(r) + 1);
+      const d = g.backdrop.doors.find((k: any) => g.rooms.building(k.room) === k && Math.abs(g.player.x - g.rooms.arrival(k.room, 'street')) < 20);
+      g.teleportPlayer(g.rooms.arrival(d.room, 'street') - 0.6, g.rooms.floorY(d.room) + 1);
     });
     await step(page, 10);
     await page.evaluate(() => (window as any).__sheep.game.useDoor());
@@ -163,8 +163,9 @@ test('fire looks like fire; a burning building burns inside too; police follow y
   await shot(page, info, 'fire-inside-cop');
   const r = await page.evaluate(() => {
     const g = (window as any).__sheep.game;
-    const room = Math.floor((g.player.x - 120 + 3) / 24);
-    return { copsIn: g.creatures.list.filter((k: any) => k.type === 'police' && k.x > 110 && Math.floor((k.x - 120 + 3) / 24) === room).length };
+    const d = g.backdrop.doors.find((k: any) => k.bid === 'bakery');
+    const x0 = g.rooms.arrival(d.room, 'street') - 2;
+    return { copsIn: g.creatures.list.filter((k: any) => k.type === 'police' && k.x > x0 && k.x < x0 + 18).length };
   });
   expect(r.copsIn).toBeGreaterThanOrEqual(1);
   await noErrors(page, c);
@@ -205,5 +206,56 @@ test('mérule looks like dry rot; a grenade blasts without fire (screenshots)', 
   await shot(page, info, 'grenade-blast');
   const fire = await page.evaluate(() => (window as any).__sheep.game.objs.some((o: any) => o.alive && o.fx.v[0] > 0.1));
   expect(fire).toBe(false);
+  await noErrors(page, c);
+});
+
+test('the potion / weapon you see selected is the one you use, even after a reset', async ({ page }) => {
+  const c = await openGame(page, 'seed=12345&manual=1');
+  await start(page);
+  await page.evaluate(() => {
+    const tap = (sel: string) => document.querySelector(sel)!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, pointerType: 'touch', pointerId: 60 }));
+    tap('[data-potion="3"]'); // water
+    tap('[data-weapon="1"]'); // pistol
+  });
+  const before = await page.evaluate(() => ({ p: (window as any).__sheep.game.potion, w: (window as any).__sheep.game.weapons.weapon }));
+  expect(before).toEqual({ p: 3, w: 1 });
+  // reset the world (pause panel)
+  await page.evaluate(() => (document.querySelector('[data-action="reset"]') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await step(page, 5);
+  const after = await page.evaluate(() => ({ p: (window as any).__sheep.game.potion, w: (window as any).__sheep.game.weapons.weapon }));
+  expect(after).toEqual({ p: 3, w: 1 });
+  await noErrors(page, c);
+});
+
+test('upper storeys and a villager gossiping (screenshots)', async ({ page }, info) => {
+  const c = await openGame(page, 'seed=12345&manual=1&explore=1');
+  await start(page);
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    s.clearCreatures();
+    const d = g.backdrop.doors.find((k: any) => k.bid === 'lab');
+    s.teleportPlayer(d.doorX);
+    g.useDoor();
+    g.teleportPlayer(g.rooms.arrival(d.room, 'above'), g.rooms.floorY(d.room) + 1);
+  });
+  await step(page, 20);
+  await page.waitForTimeout(600);
+  await shot(page, info, 'storey-ground');
+  await page.evaluate(() => (window as any).__sheep.game.useDoor());
+  await step(page, 40);
+  await page.waitForTimeout(600);
+  await shot(page, info, 'storey-1');
+  expect(await page.evaluate(() => (window as any).__sheep.game.doorLabel())).toBe('DOWN');
+  // back to the street: a villager has something to say
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    s.teleportPlayer(30);
+    const v = g.creatures.spawn('villager', 32, 0);
+    v.enteringFrom = 0;
+    (g.creatures as any).gossipT = 0;
+  });
+  await step(page, 12);
+  await page.waitForTimeout(500);
+  await shot(page, info, 'gossip');
   await noErrors(page, c);
 });

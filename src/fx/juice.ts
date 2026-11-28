@@ -66,7 +66,7 @@ export class Popups {
   }
 }
 
-const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW', police: 'COP' };
+const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW', police: 'POLICEMAN' };
 
 export class Combos {
   private counts: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0 };

@@ -153,11 +153,12 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
   quarry: {
     width: 3.4,
     build(cx, gy, _rng, out) {
-      // a little stone quarry with the demolition crew's dynamite crate (the bombs are inside)
+      // a little stone quarry with the demolition crew's steel explosives locker (the bombs are
+      // inside: it takes an explosion to crack it)
       box(out, 'stone', cx - 1.0, gy, 1.2, 0.8);
       box(out, 'stone', cx - 1.0, gy + 0.8 + GAP, 0.9, 0.6);
       box(out, 'stone', cx + 1.2, gy, 0.8, 0.6);
-      box(out, 'wood', cx + 0.25, gy, 0.75, 0.55, 'crate');
+      box(out, 'metal', cx + 0.25, gy, 0.8, 0.7, 'crate');
       out[out.length - 1]!.holds = { kind: 'tool', id: 'bomb' };
     },
   },

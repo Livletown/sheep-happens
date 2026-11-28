@@ -7,7 +7,9 @@ import { BUILDINGS, ENTERABLE } from '../../src/data/buildings';
 import { strainPotion, itemKey } from '../../src/data/items';
 import { HOW, hintFor } from '../../src/data/discover';
 import { TOWN_W } from '../../src/core/config';
-import { roomAt, roomX0, ROOM_W, ROOM_EXIT_DX } from '../../src/core/world';
+import { roomAt, roomX0, ROOM_W, ROOM_EXIT_DX, ROOM_STAIRS_DX } from '../../src/core/world';
+import { WEAPONS } from '../../src/data/tools';
+import { BACK_TUNING } from '../../src/data/backdrop';
 import { CRIME } from '../../src/entities/police';
 import type { Obj } from '../../src/entities/types';
 
@@ -264,7 +266,8 @@ describe('mushroom potions grow wild where you make them grow', () => {
   it('mérule on wood that stays wet', () => {
     const g = town();
     const o = crate(g, 30);
-    expect(growAndPick(g, MERULE, () => (o.fx.v[WET] = 0.8))).toBe(true);
+    // it takes a while (15 s of damp) and some luck: not every soaked crate grows it at once
+    expect(growAndPick(g, MERULE, () => (o.fx.v[WET] = 0.8), 120)).toBe(true);
     g.destroy();
   });
 
@@ -441,6 +444,161 @@ describe('grenades, police shouts, bodies that stay', () => {
     steps(g, 12);
     expect(statue.alive).toBe(false);
     expect(g.objs.some((o) => o.alive && o.statue?.kind === 'corpse')).toBe(true);
+    g.destroy();
+  });
+});
+
+describe('bodies never vanish', () => {
+  it('acid leaves a skeleton; a shattered ice statue leaves its body; even in a crowded world', () => {
+    const g = town(6, false);
+    const a = g.creatures.spawn('villager', 30, 0)!;
+    a.enteringFrom = 0;
+    steps(g, 10);
+    g.creatures.forceKill(a, 'acid');
+    steps(g, 90);
+    expect(g.objs.some((o) => o.alive && o.statue?.kind === 'corpse' && o.statue.bones)).toBe(true);
+    const b = g.creatures.spawn('villager', 40, 0)!;
+    b.enteringFrom = 0;
+    steps(g, 10);
+    g.creatures.forceKill(b, 'frozen');
+    steps(g, 5);
+    const ice = g.objs.find((o) => o.alive && o.statue?.kind === 'ice')!;
+    g.breakObj(ice, ice.x, ice.y, 3);
+    expect(g.objs.filter((o) => o.alive && o.statue?.kind === 'corpse').length).toBe(2);
+    // crowded: the body is still made
+    const c = g.creatures.spawn('cow', 50, 0)!;
+    c.enteringFrom = 0;
+    steps(g, 10);
+    const budget = g.objectBudget;
+    g.objectBudget = () => 0;
+    g.creatures.forceKill(c, 'impact');
+    steps(g, 60 * 4);
+    g.objectBudget = budget;
+    expect(g.objs.filter((o) => o.alive && o.statue?.kind === 'corpse').length).toBe(3);
+    g.destroy();
+  });
+
+  it('a wild mushroom growing on a corpse sets nothing on fire', () => {
+    const g = town();
+    const c = g.creatures.spawn('cow', 120, 0)!;
+    c.enteringFrom = 0;
+    steps(g, 10);
+    g.creatures.forceKill(c, 'impact');
+    steps(g, 60 * 4);
+    const corpse = g.objs.find((o) => o.alive && o.statue?.kind === 'corpse')!;
+    corpse.statue!.decay = 0.5;
+    for (let i = 0; i < 60 * 5 && !g.pickups.hasWild(CORDYCEPS); i++) g.step();
+    expect(g.pickups.hasWild(CORDYCEPS)).toBe(true);
+    steps(g, 30);
+    expect(corpse.fx.v[FIRE]).toBe(0);
+    expect(g.objs.some((o) => o.alive && o.fx.v[FIRE]! > 0.05)).toBe(false);
+    g.destroy();
+  });
+});
+
+describe('police never shoot each other', () => {
+  it('a police bullet passes through another policeman', () => {
+    const g = town(6, false);
+    standAt(g, 40);
+    const a = g.creatures.spawn('police', 30, 0)!, b = g.creatures.spawn('police', 35, 0)!;
+    a.enteringFrom = b.enteringFrom = 0;
+    steps(g, 20);
+    const hp = b.hp;
+    for (let k = 0; k < 10; k++) g.weapons.fire(a.torso.x + 0.5, b.torso.y, 1, 0, { ...WEAPONS[1]!, spread: 0 }, 'police', a.torso.body);
+    expect(b.hp).toBe(hp);
+    g.destroy();
+  });
+});
+
+describe('storeys', () => {
+  it('go up and down the stairs of the laboratory (3 storeys), then out', () => {
+    const g = town();
+    const d = g.backdrop.doors.find((k) => k.bid === 'lab')!;
+    expect(d.floors).toBe(3);
+    standAt(g, d.doorX);
+    g.useDoor();
+    expect(g.doorLabel()).toBe('EXIT');
+    for (let k = 1; k <= 2; k++) {
+      standAt(g, roomX0(d.room + k - 1) + ROOM_STAIRS_DX);
+      expect(g.doorLabel()).toBe('UP');
+      expect(g.useDoor()).toBe(true);
+      expect(roomAt(g.player.x)).toBe(d.room + k);
+      steps(g, 20);
+      expect(g.player.y).toBeGreaterThan(g.rooms.floorY(d.room + k));
+    }
+    // the top storey has no stairs up
+    standAt(g, roomX0(d.room + 2) + ROOM_STAIRS_DX);
+    expect(g.doorLabel()).toBe('');
+    // down, down, out
+    for (let k = 2; k >= 1; k--) {
+      standAt(g, roomX0(d.room + k) + ROOM_EXIT_DX);
+      expect(g.doorLabel()).toBe('DOWN');
+      g.useDoor();
+      expect(roomAt(g.player.x)).toBe(d.room + k - 1);
+    }
+    standAt(g, roomX0(d.room) + ROOM_EXIT_DX);
+    g.useDoor();
+    expect(roomAt(g.player.x)).toBe(-1);
+    g.destroy();
+  });
+
+  it('once the building has burnt, its upper storeys are out of reach', () => {
+    const g = town();
+    const d = g.backdrop.doors.find((k) => k.floors >= 2)!;
+    standAt(g, d.doorX);
+    g.useDoor();
+    d.burnt = 0.8;
+    standAt(g, roomX0(d.room) + ROOM_STAIRS_DX);
+    expect(g.doorLabel()).toBe('');
+    expect(g.useDoor()).toBe(false);
+    g.destroy();
+  });
+});
+
+describe('spreading in town and countryside, gossip', () => {
+  it('fires spread more often in the town than on the farm; fungi rarely spread', () => {
+    const g = town(6, false);
+    const town_ = g.backdrop.items.filter((i) => i.layer === 'far' && i.x < TOWN_W);
+    const farm = g.backdrop.items.filter((i) => i.x > TOWN_W && i.kind !== 'building' && BACK_TUNING[i.kind].burnTime > 0);
+    const roll = (list: typeof town_, kind: 'fire' | 'fungus') => {
+      let n = 0;
+      for (let k = 0; k < 400; k++) {
+        const it = list[k % list.length]!;
+        if (kind === 'fire') {
+          it.lit = false;
+          it.burnt = 0;
+          it.fire = BACK_TUNING[it.kind].igniteAt;
+        } else {
+          it.fungusTaken = false;
+          it.rot = 0.6;
+        }
+        g.backdrop.tick(0.1);
+        if (kind === 'fire' ? it.spreads : it.fungusSpreads) n++;
+        it.fire = 0;
+        it.rot = 0;
+      }
+      return n / 400;
+    };
+    const tf = roll(town_, 'fire'), ff = roll(farm, 'fire'), tg = roll(town_, 'fungus');
+    expect(tf).toBeGreaterThan(ff * 2);
+    expect(tf).toBeLessThan(0.4);
+    expect(tg).toBeLessThan(0.25);
+    g.destroy();
+  });
+
+  it('now and then a villager near the wizard gossips a hint', () => {
+    const g = town();
+    standAt(g, 30);
+    const v = g.creatures.spawn('villager', 33, 0)!;
+    v.enteringFrom = 0;
+    let said = false;
+    for (let i = 0; i < 60 * 70 && !said; i++) {
+      v.state = 'wander';
+      if (i % 120 === 0 && v.alive) g.creatures.teleport(v, 33);
+      g.step();
+      said = g.creatures.gossips > 0;
+    }
+    expect(said).toBe(true);
     g.destroy();
   });
 });

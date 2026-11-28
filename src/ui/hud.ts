@@ -62,11 +62,15 @@ export class Hud {
     for (const [id, b] of this.toolBtns) b.classList.toggle('unavailable', !inv.toolAvailable(id));
     for (const [i, b] of this.potionBtns) b.classList.toggle('locked', !inv.potions.has(i));
     for (const [i, b] of this.weaponBtns) b.classList.toggle('locked', !inv.weapons.has(i));
-    if (!inv.potions.has(this.state.potion)) {
+    // the game must always use what the HUD shows (after a reset the game had gone back to its
+    // defaults while the HUD still showed the old choice: water threw fire, the pistol slashed)
+    if (inv.potions.has(this.state.potion)) this.selectPotion(this.state.potion, false);
+    else {
       const first = [...inv.potions][0];
       if (first !== undefined) this.selectPotion(first, false);
     }
-    if (!inv.weapons.has(this.state.weapon)) {
+    if (inv.weapons.has(this.state.weapon)) this.selectWeapon(this.state.weapon, false);
+    else {
       const first = [...inv.weapons][0];
       if (first !== undefined) this.selectWeapon(first, false);
     }

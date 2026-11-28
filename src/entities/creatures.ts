@@ -9,8 +9,11 @@ import { clamp, finite, wrapAngle } from '../core/math';
 import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
 import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
 import { weaponDef } from '../data/tools';
-import { PISTOL as PISTOL_I, AK47 as AK_I } from '../data/items';
+import { PISTOL as PISTOL_I, AK47 as AK_I, ROCKET as ROCKET_I } from '../data/items';
 import { CRIME } from './police';
+import { HOW, GOSSIP, WILD_GOSSIP } from '../data/discover';
+import { itemKey, strainPotion } from '../data/items';
+import { STRAINS } from '../data/fungi';
 import { WORLD_W, regionX0, regionX1, sameRegion, roomAt, roomX0, ROOM_EXIT_DX } from '../core/world';
 import { L_CONFETTI, L_CHIP } from './ground';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
@@ -397,8 +400,9 @@ export class CreatureSystem {
       } else if (c.state === 'acidPop') {
         c.stateT -= dt;
         if (c.stateT <= 0) {
+          // eaten down to the bones: the skeleton stays (and some bone meal)
           this.puff(c, 'acid');
-          this.remove(c);
+          this.makeCorpse(c, true);
           anyRemoved = true;
           continue;
         }
@@ -409,10 +413,7 @@ export class CreatureSystem {
         if ((c.deathKind === 'shot' || c.deathKind === 'impact') && !c.fx.charred && g.rng.chance(dt * 6)) this.blood(c.x, c.y, 0, -0.5, 1, 1);
         if (c.deathT <= 0) {
           // the body stays as a corpse that decomposes (nothing just vanishes)
-          if (!this.makeCorpse(c)) {
-            this.puff(c, c.deathKind);
-            this.remove(c);
-          }
+          this.makeCorpse(c);
           anyRemoved = true;
           continue;
         }
@@ -496,6 +497,7 @@ export class CreatureSystem {
         }
       }
     }
+    this.gossip(dt);
     // reinforcements walk in from the edges
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -520,6 +522,31 @@ export class CreatureSystem {
         }
       }
     }
+  }
+
+  private gossipT = 25;
+  gossips = 0;
+
+  /**
+   * Once in a while (every 30-55 s) a calm villager near the wizard says something that is really
+   * a hint about a thing he hasn't got yet.
+   */
+  private gossip(dt: number): void {
+    const g = this.g;
+    this.gossipT -= dt;
+    if (this.gossipT > 0) return;
+    this.gossipT = g.rng.range(30, 55);
+    const p = g.player;
+    if (p.dead || g.wanted.stars > 1) return;
+    const who = this.list.find((c) => c.alive && !c.dead && c.type === 'villager' && c.state === 'wander' && c.zombie <= 0 && Math.abs(c.x - p.x) < 9 && sameRegion(c.x, p.x));
+    if (!who) return;
+    const lines: string[] = [];
+    for (const h of HOW) if (!g.inv.has(h.item)) lines.push(...(GOSSIP[itemKey(h.item)] ?? []));
+    for (const st of STRAINS) if (!g.inv.potions.has(strainPotion(st.id))) lines.push(WILD_GOSSIP[st.id]!);
+    if (lines.length === 0) return;
+    g.popups.add(g.rng.pick(lines), who.x, who.y + 1.5, '#fffaf0', 0.5, 4.5, 'gossip');
+    g.sound('waaah', who.x, 0.25);
+    this.gossips++;
   }
 
   get civilians(): number {
@@ -710,8 +737,12 @@ export class CreatureSystem {
         const ex = roomX0(r) + ROOM_EXIT_DX;
         c.state = 'wander';
         c.dir = Math.abs(ex - c.x) < 0.8 ? 0 : Math.sign(ex - c.x);
-        const d = g.backdrop.doors[r];
-        if (c.dir === 0 && d) this.teleport(c, d.doorX);
+        const d = g.rooms.building(r);
+        if (c.dir === 0 && d) {
+          // down the stairs storey by storey, then out of the door
+          if (g.rooms.storey(r) > 0) this.teleport(c, g.rooms.arrival(r - 1, 'above'));
+          else this.teleport(c, d.doorX);
+        }
         return true;
       }
       // off duty: walk out and leave
@@ -732,12 +763,25 @@ export class CreatureSystem {
       c.enteringFrom = 0;
       c.dir = Math.abs(ddx) < 1.2 ? 0 : Math.sign(ddx);
       if (c.dir !== 0 && c.dir !== c.facing && g.time - c.lastTurn > 0.5) this.turn(c);
-      if (c.dir === 0 && roomAt(c.x) < 0) {
+      if (c.dir === 0) {
         c.doorT += dt;
-        const r = roomAt(p.x);
+        const r = roomAt(p.x), cr = roomAt(c.x);
+        if (c.doorT > 1.2 && r < 0 && cr >= 0) {
+          // the wizard went back out: down the stairs, then out through the street door
+          c.doorT = 0;
+          const b = g.rooms.building(cr);
+          if (g.rooms.storey(cr) > 0) this.teleport(c, g.rooms.arrival(cr - 1, 'above'));
+          else if (b) this.teleport(c, b.doorX + 0.8);
+          return true;
+        }
         if (c.doorT > 1.2 && r >= 0) {
           c.doorT = 0;
-          this.teleport(c, roomX0(r) + ROOM_EXIT_DX + 1.2);
+          // through the street door into the ground floor, or up / down one storey
+          const b = g.rooms.building(r);
+          const to = cr < 0 ? (b ? b.room : r) : r > cr ? cr + 1 : cr - 1;
+          if (cr >= 0 && to > cr && b && b.burnt >= 0.5) return true; // the stairs have burnt
+          g.rooms.build(to);
+          this.teleport(c, g.rooms.arrival(to, cr < 0 ? 'street' : to > cr ? 'below' : 'above') + 0.6);
           g.sound('wood', c.x, 0.7);
           g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
         }
@@ -992,7 +1036,10 @@ export class CreatureSystem {
     let it = c.carries ?? null;
     if (c.type === 'police') {
       const stars = Math.max(g.wanted.stars, c.armedAt);
+      // the more destructive, the harder: pistol from any cop, grenades from armed police (2 stars),
+      // the AK-47 from SWAT (3 stars), the rocket launcher only from the heavy squad (4 stars)
       if (!inv.weapons.has(PISTOL_I)) it = { kind: 'weapon', i: PISTOL_I };
+      else if (stars >= 4 && !inv.weapons.has(ROCKET_I)) it = { kind: 'weapon', i: ROCKET_I };
       else if (stars >= 3 && !inv.weapons.has(AK_I)) it = { kind: 'weapon', i: AK_I };
       else if (stars >= 2 && !inv.tools.has('grenade')) it = { kind: 'tool', id: 'grenade' };
       else if (!it) return;
@@ -1059,7 +1106,7 @@ export class CreatureSystem {
   }
 
   /** One ragdoll -> one corpse object (a single body) that decomposes into bones and humus. */
-  private makeCorpse(c: Creature): boolean {
+  private makeCorpse(c: Creature, bones = false): boolean {
     const g = this.g;
     if (!c.alive) return true;
     const snap = this.snapshotHull(c);
@@ -1067,12 +1114,15 @@ export class CreatureSystem {
     const fx = new EffectState();
     fx.copyFrom(c.fx);
     fx.v[FIRE] = Math.min(fx.v[FIRE]!, 0.2);
-    const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts, kind: 'corpse', strain: c.fx.strain, sporeT: 2, decay: 0, bleed: 0 };
+    if (bones) {
+      fx.reset();
+      fx.charred = false;
+    }
+    const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts, kind: 'corpse', strain: c.fx.strain, sporeT: 2, decay: bones ? 1 : 0, bleed: 0, bones };
     const lv = c.torso.body.linvel();
-    const room = g.dynamicCount + 1 - c.parts.length < g.objectBudget();
-    if (!room) return false;
     this.remove(c);
-    return !!g.createObj('flesh', poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue });
+    // a body never vanishes: it is created even when the world is crowded (it replaces 4-6 bodies with one)
+    return !!g.createObj('flesh', poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue, structure: true });
   }
 
   /**
@@ -1127,7 +1177,7 @@ export class CreatureSystem {
     for (const d of descs) {
       const fx = new EffectState();
       fx.copyFrom(fxSrc);
-      if (g.createObj('flesh', d.poly, d.cx, d.cy, 0, 'statue', { vx: d.vx, vy: d.vy, w: d.sign * 3, fx, breakCd: 0.6, statue: d.statue })) made++;
+      if (g.createObj('flesh', d.poly, d.cx, d.cy, 0, 'statue', { vx: d.vx, vy: d.vy, w: d.sign * 3, fx, breakCd: 0.6, statue: d.statue, structure: true })) made++;
     }
     this.blood(tx, ty, dx, dy + 0.5, 22, 5);
     g.ground.add('blood', tx - 0.6, tx + 0.6, made === 0 ? 0.5 : 0.25);
@@ -1161,7 +1211,7 @@ export class CreatureSystem {
       fx.v[FUNGUS] = kind === 'husk' ? 0.5 : 0.45;
     }
     const mat = kind === 'ice' ? 'ice' : kind === 'crust' ? 'rotwood' : 'husk';
-    const o = g.createObj(mat, poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue });
+    const o = g.createObj(mat, poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue, structure: true });
     if (kind === 'ice') {
       g.iceBurst(snap.cx, snap.cy, 12);
       g.sound('freeze', snap.cx, 1);
@@ -1191,7 +1241,7 @@ export class CreatureSystem {
     g.ground.add('ink', x - 1, x + 1, 0.6);
     g.popups.add('BLUB', x, y + 1, '#f4f1ea', 0.8, 1);
     g.sound('blub', x, 0.9);
-    this.remove(c);
+    this.makeCorpse(c, true);
   }
 
   /** Despawn puff: wool, feathers, confetti, smoke, bubbles... */

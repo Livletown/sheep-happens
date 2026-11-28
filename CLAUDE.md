@@ -76,6 +76,17 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Fire should not spread between buildings in general: a small chance, rolled once when the fire starts.
 - [MY REQUIREMENT] A more realistic mérule look.
 
+## 2g. Requirements from the "storeys" session (2026-11-28, sixth request)
+- [MY REQUIREMENT] Dead entities must never disappear. Nothing should catch fire when an entity dies / rots.
+- [MY REQUIREMENT] Deeper voices for police and villagers ("they sound like mice").
+- [MY REQUIREMENT] Bug: selected items got mixed (water threw fire, the pistol slashed).
+- [MY REQUIREMENT] "The more destructive an object is, the harder it should be to get."
+- [MY REQUIREMENT] Several storeys in the enterable buildings, not accessible once the building has burnt.
+- [MY REQUIREMENT] Fire spreads more in town than in the countryside. Fungi spreading between buildings follow the fire rule (rare, rolled once). Wild mérule must spawn more rarely.
+- [MY REQUIREMENT] Police must never shoot each other.
+- [MY REQUIREMENT] Villagers now and then say funny lines that hint at how to get an item.
+- [MY REQUIREMENT] "Rename several objects properly, so that it is cleaner" (interpreted as player-facing names; see decisions).
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -146,6 +157,17 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Scenery fire spread: when a piece catches fire it rolls once (`spreads`, BackTuning.spreadChance: buildings 0.1, props 0.3); only then does it pass fire to neighbours.
 - [DECISION] Mérule look: render/drawFungi.ts drawMerule (creeping strands + cottony sheet, then flat irregular rust-brown fruiting bodies with white margin, honeycomb wrinkles, droplets, spore dust) used on objects, creatures, building walls and room walls.
 
+- [DECISION] Bodies never vanish: corpses / halves / statues / thawed bodies are created with `structure: true` (createObj never refuses them near the body cap); acid and ink-cap deaths leave a skeleton corpse (StatueData.bones, 'bones' palette); a shattered ice statue leaves its body among the ice cubes. Only falling out of the world removes one.
+- [DECISION] A wild mushroom appearing uses Game.sporePuff (no fire, no infection). (sporeBurst set rotting corpses alight.)
+- [DECISION] HUD.sync always pushes the shown potion / weapon to the game (after a reset the game had its defaults while the HUD showed the old choice).
+- [DECISION] Police bullets use a ray predicate that ignores policemen (WeaponSystem.notPolice).
+- [DECISION] Voices: 'waaah' 150-190 Hz, 'scream' 240-300 Hz, 'shriek' 230-340 Hz with formants 650-800 / 1700-2100, 'hey' 95-135 Hz.
+- [DECISION] Difficulty tiers: easy (telekinesis can do it): pistol (any cop), sword (museum glass), hammer (farm toolbox), water (hydrant), acid (apothecary jar); medium: fire (baker), grenades (cop at 2 stars), frost (hot / smashed ice-cream cart), lightning (cast-iron fuse box); hard: bombs (steel explosives locker at the quarry: needs a blast), AK-47 (cop at 3 stars or the pawn-shop safe), laser (tesla coil + lightning), rocket launcher (cop at 4 stars only).
+- [DECISION] Storeys: BuildingDef.floors (police, bakery, apothecary, museum, pawn shop 2; lab 3; fireworks, power station 1); every storey is its own room (MAX_ROOMS 24, Backdrop.roomBuilding / roomFloor); upper storeys use UPPER_FLOORS (flat, office, attic). Stairs up at ROOM_STAIRS_DX (right), stairs down at ROOM_EXIT_DX on upper storeys (left); door button label from Game.doorLabel (ENTER / EXIT / UP / DOWN); no stairs up once building.burnt ≥ STAIRS_BURNT (0.5). Police follow storey by storey (Game.chaseX → stairs / exit) and come back down and out.
+- [DECISION] Spread: fire spreadChance × TOWN_SPREAD (1) in town, × FARM_SPREAD (0.2) on the farm (buildings 0.2 base, props 0.3); fungus on scenery rolls once when rot or shroom passes 0.5 (FUNGUS_SPREAD_CHANCE 0.12 × the same factor), then creeps to neighbours within 2.5 m at 0.015/s. Wild mérule: DAMP_TIME 15 s and MERULE_CHANCE 0.08 per check.
+- [DECISION] Gossip: CreatureSystem.gossip every 30-55 s, a calm villager within 9 m (same room / street, ≤ 1 star) says a line from data/discover.ts GOSSIP / WILD_GOSSIP about something not yet found. Popups wrap long text and are kept on screen only when near the view.
+- [DECISION] Names: tools "Bombs", "Potions", "Sledgehammer", "Telekinesis", "Weapons", "Grenades"; sign "POWER STATION"; combo "POLICEMAN"; package "the-mushroomer". (`window.__sheep` kept: the tests use it.)
+
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
 - `src/game.ts` — Game: Rapier world, objects, fracture, explosions, tools, zones, decals, 10 Hz effect system, guards, cleanup.
@@ -181,6 +203,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Storeys update (2026-11-28, branch feature/storeys): see 2g. Tests: 225 unit, 46 e2e x 2 browsers (soak in final report). Perf not re-run.
 - Farm update (2026-11-28, branch feature/farm): see 2f. Tests: 218 unit, 44 e2e x 2 browsers (soak in final report). Perf not re-run (the street is 60 % longer and has more objects).
 - Town update (2026-11-28, branch feature/city): city, interiors, exploration, wild mushrooms. Tests: 207 unit, 42 e2e × 2 browsers (see final report for soak). Perf not re-run.
 - The Mushroomer update (2026-11-28): see 2c. Tests: 188 unit, 37 e2e × 2 browsers. Soak and perf not re-run in this session unless noted in the final report.

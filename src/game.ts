@@ -37,7 +37,7 @@ import { Pickups } from './entities/pickups';
 import { RoomSystem } from './entities/rooms';
 import { WildMushrooms } from './entities/wild';
 import { roomAt } from './core/world';
-import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, roomX0, regionX0, regionX1 } from './core/world';
+import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
 import { tintColor } from './render/colors';
 
@@ -244,11 +244,27 @@ export class Game {
     if (this.grab) this.grabEnd(0, 0);
     return this.rooms.use();
   }
-  /** Where enemies chasing the wizard should go: him, or the door of the building he is in. */
+  /** What the door button does here ('ENTER', 'EXIT', 'UP', 'DOWN'), or '' if nothing. */
+  doorLabel(): string {
+    if (this.player.dead) return '';
+    if (roomAt(this.player.x) < 0) return this.doorHere() ? 'ENTER' : '';
+    const s = this.rooms.spotAt(this.player.x);
+    return s === 'exit' ? 'EXIT' : s === 'up' ? 'UP' : s === 'down' ? 'DOWN' : '';
+  }
+
+  /**
+   * Where someone chasing the wizard should go: to him; to the street door of the building he is
+   * in; inside that building, to the stairs towards his storey (or to its exit if he left).
+   */
   chaseX(fromX: number): number {
-    const r = roomAt(this.player.x);
-    if (r < 0) return this.player.x;
-    const d = this.backdrop.doors[r];
+    const pr = roomAt(this.player.x), fr = roomAt(fromX);
+    if (fr >= 0) {
+      const sameBuilding = pr >= 0 && this.rooms.building(pr) === this.rooms.building(fr);
+      if (sameBuilding && pr > fr) return roomX0(fr) + ROOM_STAIRS_DX;
+      return roomX0(fr) + ROOM_EXIT_DX;
+    }
+    if (pr < 0) return this.player.x;
+    const d = this.rooms.building(pr);
     return d ? d.doorX : fromX;
   }
   teleportPlayer(x: number, y: number): void {
@@ -619,6 +635,7 @@ export class Game {
     this.removeObj(o);
     this.iceBurst(x, y, 24);
     this.sound('glass', x, 1);
+    if (o.tag === 'statue' && o.statue) this.thawCorpse(o);
     if (o.tag === 'statue') {
       this.ground.add('ice', x - 0.6, x + 0.6, 0.2);
       const n = this.rng.int(4, 6);
@@ -723,7 +740,7 @@ export class Game {
     fx.v[WET] = 0.8;
     const statue: StatueData = { ...st, kind: 'corpse', decay: 0, bleed: 0 };
     const poly: number[] = Array.from(o.poly);
-    this.createObj('flesh', poly, o.x, o.y, o.angle, 'statue', { fx, breakCd: 0.5, statue });
+    this.createObj('flesh', poly, o.x, o.y, o.angle, 'statue', { fx, breakCd: 0.5, statue, structure: true });
   }
 
   /** A corpse is gone: bones on the ground, humus that greens the grass (or ash if it was burnt). */
@@ -769,7 +786,7 @@ export class Game {
       }
       for (const it of this.backdrop.items) if (it.fire > 0.3 && Math.abs(it.x - px) < 20) fire += it.fire * (it.layer === 'far' ? 0.5 : 0.25);
     } else {
-      const b = this.backdrop.doors[room];
+      const b = this.rooms.building(room);
       if (b && b.fire > 0.3) fire += b.fire * 0.8;
     }
     this.amb.fire = Math.min(1, fire);
@@ -1720,6 +1737,16 @@ export class Game {
       const a = this.rng.range(0, Math.PI * 2);
       this.particles.emit(P_BUBBLE, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, Math.cos(a) * 1.5, Math.sin(a) * 1.5 + 1, this.rng.range(0.5, 1.1), this.rng.range(0.06, 0.18), i % 2 ? c1 : c2, 0.5, 0.8);
     }
+  }
+
+  /** A harmless puff of spores (a wild mushroom just came up): no fire, no infection. */
+  sporePuff(x: number, y: number, strain: number): void {
+    const sd = strainDef(strain), c1 = color(sd.cap), c2 = color(sd.light);
+    for (let i = 0; i < 16; i++) {
+      const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(0.5, 2);
+      this.particles.emit(P_SPORE, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 0.8, this.rng.range(0.8, 1.5), this.rng.range(0.04, 0.08), i % 2 ? c1 : c2, 0.3, 1);
+    }
+    this.sound('spore', x, 0.5);
   }
 
   sporeBurst(x: number, y: number, src: Hashed | null): void {

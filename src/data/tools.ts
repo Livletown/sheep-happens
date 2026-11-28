@@ -13,13 +13,13 @@ export interface ToolDef {
 }
 
 export const TOOLS: readonly ToolDef[] = [
-  { id: 'bomb', label: 'Bomb', icon: '💣', mode: 'throw', cooldown: 0.4 },
-  { id: 'potion', label: 'Potion', icon: '🧪', mode: 'throw', cooldown: 0.35 },
-  { id: 'hammer', label: 'Hammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
+  { id: 'bomb', label: 'Bombs', icon: '💣', mode: 'throw', cooldown: 0.4 },
+  { id: 'potion', label: 'Potions', icon: '🧪', mode: 'throw', cooldown: 0.35 },
+  { id: 'hammer', label: 'Sledgehammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
   { id: 'hand', label: 'Telekinesis', icon: '✋', mode: 'grab', cooldown: 0 },
   { id: 'weapon', label: 'Weapons', icon: '⚔️', mode: 'shoot', cooldown: 0 },
   // a little grenade: a sharp blast that breaks and throws things, but starts no fire
-  { id: 'grenade', label: 'Grenade', icon: '🍍', mode: 'throw', cooldown: 0.35 },
+  { id: 'grenade', label: 'Grenades', icon: '🍍', mode: 'throw', cooldown: 0.35 },
 ];
 
 export function toolDef(id: ToolId): ToolDef {

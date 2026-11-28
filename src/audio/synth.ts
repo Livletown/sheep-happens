@@ -350,11 +350,12 @@ export class Audio {
       case 'waaah':
       case 'scream': {
         const out = this.out(vol * 0.35, pan, 1);
-        const bp = this.filt('bandpass', 1400, 1.2);
+        const bp = this.filt('bandpass', name === 'scream' ? 850 : 650, 1.4);
         bp.connect(out);
         const g = ctx.createGain();
         g.connect(bp);
-        const f0 = name === 'scream' ? r(600, 700) : r(420, 480);
+        // a grown-up voice (they used to squeak like mice)
+        const f0 = name === 'scream' ? r(240, 300) : r(150, 190);
         const o = this.osc('sawtooth', f0, g, t, 0.85);
         o.frequency.linearRampToValueAtTime(f0 * 0.6, t + 0.8);
         const lfo = ctx.createOscillator();
@@ -523,28 +524,28 @@ export class Audio {
       case 'hey': {
         // a policeman's gruff shout ("HEY!"): low buzzy voice through two vowel formants
         const out = this.out(vol * 0.5, pan, 0.5);
-        const f1 = this.filt('bandpass', 650, 5), f2 = this.filt('bandpass', 1500, 6);
+        const f1 = this.filt('bandpass', 500, 5), f2 = this.filt('bandpass', 1150, 6);
         f1.connect(out);
         f2.connect(out);
         const g = ctx.createGain();
         g.connect(f1);
         g.connect(f2);
-        const o = this.osc('sawtooth', r(150, 175), g, t, 0.4);
-        o.frequency.linearRampToValueAtTime(r(190, 210), t + 0.08);
-        o.frequency.linearRampToValueAtTime(r(120, 135), t + 0.38);
+        const o = this.osc('sawtooth', r(95, 110), g, t, 0.4);
+        o.frequency.linearRampToValueAtTime(r(120, 135), t + 0.08);
+        o.frequency.linearRampToValueAtTime(r(78, 88), t + 0.38);
         this.env(g.gain, t, 0.02, 1, 0.35);
         break;
       }
       case 'shriek': {
         // a human scream: a high wavering voice with a breathy edge
         const out = this.out(vol * 0.3, pan, 1.3);
-        const f1 = this.filt('bandpass', r(900, 1100), 3), f2 = this.filt('bandpass', r(2600, 3000), 4);
+        const f1 = this.filt('bandpass', r(650, 800), 3), f2 = this.filt('bandpass', r(1700, 2100), 4);
         f1.connect(out);
         f2.connect(out);
         const g = ctx.createGain();
         g.connect(f1);
         g.connect(f2);
-        const f0 = r(520, 760);
+        const f0 = r(230, 340);
         const o = this.osc('sawtooth', f0 * 0.8, g, t, 1.2);
         o.frequency.linearRampToValueAtTime(f0 * 1.15, t + 0.15);
         o.frequency.linearRampToValueAtTime(f0, t + 0.7);

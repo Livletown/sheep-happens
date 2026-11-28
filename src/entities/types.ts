@@ -72,8 +72,10 @@ export interface StatueData {
   strain: number;
   /** next spore puff (husks) */
   sporeT: number;
-  /** corpses: decomposition 0..1 (then bones and humus) */
+  /** corpses: decomposition 0..1 (it dries out; corpses never vanish) */
   decay?: number;
+  /** only the bones are left (acid, ink caps) */
+  bones?: boolean;
   /** corpses: seconds of bleeding left, and where the cut is (statue-local) */
   bleed?: number;
   cutX?: number;

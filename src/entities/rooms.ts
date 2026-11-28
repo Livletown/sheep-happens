@@ -4,14 +4,18 @@
  * never visit cost nothing) and stays as you left it: what you burnt stays burnt.
  * The door is a button: stand at a building's door in the street, or at a room's exit.
  */
-import { BUILDINGS } from '../data/buildings';
+import { BUILDINGS, UPPER_FLOORS, type RoomDef } from '../data/buildings';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MERULE, ARMILLAIRE } from '../data/fungi';
 import { MATERIALS } from '../data/materials';
 import { addEffect } from '../effects/tick';
 import { ROOM_W, ROOM_H } from '../core/world';
 import { color, P_SPARK, P_SMOKE, P_DOT } from '../fx/particles';
-import { ROOM_EXIT_DX, roomAt, roomX0 } from '../core/world';
+import { ROOM_EXIT_DX, ROOM_STAIRS_DX, roomAt, roomX0 } from '../core/world';
+
+/** A building whose fire has gone this far has no stairs left: its upper storeys are out of reach. */
+export const STAIRS_BURNT = 0.5;
+export type Spot = 'exit' | 'up' | 'down';
 import { rectPoly } from '../fracture/geometry';
 import type { BackItem } from './backdrop';
 import type { Game } from '../game';
@@ -26,12 +30,27 @@ export class RoomSystem {
     return this.g.terrain.groundAt(roomX0(i) + 1);
   }
 
+  /** The building a room belongs to, and its storey (0 = ground floor). */
+  building(i: number): BackItem | undefined {
+    return this.g.backdrop.roomBuilding[i];
+  }
+  storey(i: number): number {
+    return this.g.backdrop.roomFloor[i] ?? 0;
+  }
+  /** What the room is like: the shop downstairs, a flat / office / attic upstairs. */
+  def(i: number): RoomDef | undefined {
+    const b = this.building(i);
+    if (!b || !b.bid) return undefined;
+    const k = this.storey(i);
+    if (k === 0) return BUILDINGS[b.bid].room;
+    return UPPER_FLOORS[(b.room + k * 2) % UPPER_FLOORS.length];
+  }
+
   /** Furnish a room and put its people and its find in it (once). */
   build(i: number): void {
     if (this.built.has(i)) return;
     const g = this.g;
-    const door = g.backdrop.doors[i];
-    const def = door && door.bid ? BUILDINGS[door.bid].room : undefined;
+    const def = this.def(i);
     this.built.add(i);
     if (!def) return;
     const x0 = roomX0(i), floor = this.floorY(i);
@@ -113,8 +132,26 @@ export class RoomSystem {
 
   /** Standing at the exit inside room i? */
   atExit(x: number): boolean {
+    return this.spotAt(x) !== null;
+  }
+
+  /**
+   * Where the wizard stands inside: at the street door (ground floor, left), the stairs down
+   * (upper storeys, left) or the stairs up (right, if there is a storey above and the stairs have
+   * not burnt). Null elsewhere.
+   */
+  spotAt(x: number): Spot | null {
     const i = roomAt(x);
-    return i >= 0 && Math.abs(x - (roomX0(i) + ROOM_EXIT_DX)) < 1.0;
+    if (i < 0) return null;
+    const b = this.building(i), k = this.storey(i);
+    if (Math.abs(x - (roomX0(i) + ROOM_EXIT_DX)) < 1.0) return k === 0 ? 'exit' : 'down';
+    if (b && k + 1 < b.floors && Math.abs(x - (roomX0(i) + ROOM_STAIRS_DX)) < 1.0) return b.burnt < STAIRS_BURNT ? 'up' : null;
+    return null;
+  }
+
+  /** Where someone arriving in room i by this way stands. */
+  arrival(i: number, from: 'street' | 'below' | 'above'): number {
+    return roomX0(i) + (from === 'below' ? ROOM_EXIT_DX + 0.6 : from === 'above' ? ROOM_STAIRS_DX - 0.6 : ROOM_EXIT_DX + 0.6);
   }
 
   /** Go in / come out. Returns true if the wizard moved. */
@@ -123,11 +160,21 @@ export class RoomSystem {
     if (p.dead) return false;
     const inside = roomAt(p.x);
     if (inside >= 0) {
-      if (!this.atExit(p.x)) return false;
-      const d = g.backdrop.doors[inside];
-      if (!d) return false;
-      g.teleportPlayer(d.doorX, g.terrain.groundAt(d.doorX) + 1.0);
-      g.sound('wood', d.doorX, 0.8);
+      const spot = this.spotAt(p.x);
+      const d = this.building(inside);
+      if (!spot || !d) return false;
+      if (spot === 'exit') {
+        g.teleportPlayer(d.doorX, g.terrain.groundAt(d.doorX) + 1.0);
+        g.sound('wood', d.doorX, 0.8);
+        return true;
+      }
+      // up the stairs: arrive at the stairs down of the storey above; down: at the stairs up below
+      const to = spot === 'up' ? inside + 1 : inside - 1;
+      this.build(to);
+      const x = this.arrival(to, spot === 'up' ? 'below' : 'above');
+      g.teleportPlayer(x, this.floorY(to) + 1.0);
+      g.sound('wood', x, 0.6);
+      g.popups.add(this.storey(to) === 0 ? 'GROUND FLOOR' : 'FLOOR ' + this.storey(to), x, this.floorY(to) + 2.6, '#fffaf0', 0.8, 1, 'storey');
       return true;
     }
     const d = this.doorAt(p.x, p.y);
@@ -148,7 +195,7 @@ export class RoomSystem {
     const g = this.g;
     if (this.built.size === 0) return;
     for (const i of this.built) {
-      const b = g.backdrop.doors[i];
+      const b = this.building(i);
       if (!b) continue;
       let fire = 0, rot = 0, acid = 0, frost = 0, elec = 0;
       for (const o of g.objs) {

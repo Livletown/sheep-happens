@@ -9,7 +9,7 @@ import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } fr
 import { drawMiniShroom } from './drawGround';
 import { drawMerule } from './drawFungi';
 
-type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie' | 'pale' | 'rotten';
+type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie' | 'pale' | 'rotten' | 'bones';
 
 interface Pal {
   body: string; dark: string; head: string; legs: string; accent: string; outline: string;
@@ -32,6 +32,7 @@ function palette(type: CreatureType, mode: Mode): Pal {
   else if (mode === 'inked') p = map((s) => mix(s, '#1b1b22', 0.7));
   else if (mode === 'zombie') p = map((s) => mix(s, '#8f9a5a', 0.35));
   else if (mode === 'pale') p = map((s) => mix(s, '#a9ad8c', 0.35));
+  else if (mode === 'bones') p = { body: '#ece3cf', dark: '#d6ccb4', head: '#f2eadb', legs: '#e6dcc6', accent: '#ece3cf', outline: '#8a8070' };
   else if (mode === 'rotten') p = { ...map((s) => mix(s, '#6b5a3a', 0.6)), outline: '#3d3020' };
   palCache.set(key, p);
   return p;
@@ -594,7 +595,7 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
   if (!st) return;
   const ctx = R.ctx;
   const decay = st.decay ?? 0;
-  const mode: Mode = st.kind === 'corpse' ? (o.fx.charred ? 'charred' : decay > 0.6 ? 'rotten' : decay > 0.3 ? 'pale' : 'normal') : st.kind;
+  const mode: Mode = st.kind === 'corpse' ? (st.bones ? 'bones' : o.fx.charred ? 'charred' : decay > 0.6 ? 'rotten' : decay > 0.3 ? 'pale' : 'normal') : st.kind;
   const pal = palette(st.type, mode);
   const face = st.kind === 'corpse' ? CORPSE_FACE : STATUE_FACE;
   const co = Math.cos(o.angle), si = Math.sin(o.angle);
