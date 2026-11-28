@@ -12,7 +12,8 @@ export type BuildingId =
   | 'police' | 'bakery' | 'apothecary' | 'museum' | 'pawnshop' | 'fireworks' | 'lab' | 'powerhouse'
   | 'townhouse' | 'tenement' | 'church' | 'warehouse' | 'clocktower'
   | 'barn' | 'farmhouse' | 'windmill' | 'silo'
-  | 'cabin' | 'cave' | 'cliff' | 'minehead' | 'warehouse2' | 'crane' | 'house' | 'bungalow' | 'skyscraper' | 'office' | 'bank' | 'cafe';
+  | 'cabin' | 'cave' | 'cliff' | 'minehead' | 'warehouse2' | 'crane' | 'house' | 'bungalow' | 'skyscraper' | 'office' | 'bank' | 'cafe'
+  | 'townhall' | 'library' | 'arcade' | 'haunted' | 'lighthouse' | 'outfall' | 'bunker';
 
 /** A piece of furniture: x from the room's left wall (m), `y` = height of its bottom above the floor. */
 export interface Furn {
@@ -36,7 +37,7 @@ export interface RoomDef {
   wall: string;
   wainscot: string;
   furniture: Furn[];
-  npcs: { type: CreatureType; x: number; carries?: Item }[];
+  npcs: { type: CreatureType; x: number; carries?: Item; name?: string; lines?: string[] }[];
   /** what can be got here (how: see the furniture's `holds` and the people's `carries`) */
   item: Item;
 }
@@ -52,11 +53,18 @@ export interface BuildingDef {
   trim: string;
   roof: 'flat' | 'gable' | 'spire' | 'sawtooth' | 'clock' | 'mill' | 'dome' | 'rock' | 'crane';
   /** inside: a shop / house, or a cave (rock walls, darkness, deeper chambers instead of storeys) */
-  interior?: 'room' | 'cave';
+  interior?: 'room' | 'cave' | 'sewer' | 'bunker';
   roofColor: string;
   room?: RoomDef;
   /** storeys you can go up to (the ground floor is `room`; the others are flats, offices, attics) */
   floors?: number;
+  /** the rooms of the storeys above (or the levels below, underground): levels[k - 1] is storey k */
+  levels?: RoomDef[];
+}
+
+/** Underground places: the door button says DEEPER / BACK UP, no windows. */
+export function underground(def: BuildingDef): boolean {
+  return def.interior === 'cave' || def.interior === 'sewer' || def.interior === 'bunker';
 }
 
 /** What the upper storeys look like (chosen by building and storey). */
@@ -152,8 +160,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
         { mat: 'stone', w: 0.8, h: 1.0, x: 5 }, // pedestals
         { mat: 'glass', w: 0.5, h: 0.6, x: 5, y: 1.0 }, // a precious vase
         { mat: 'stone', w: 0.8, h: 1.0, x: 9 }, // the sword's pedestal
-        { mat: 'glass', w: 0.08, h: 1.0, x: 8.66, y: 1.0, holds: { kind: 'weapon', i: SWORD } }, // the sword's display case
-        { mat: 'glass', w: 0.08, h: 1.0, x: 9.34, y: 1.0, holds: { kind: 'weapon', i: SWORD } },
+        { mat: 'glass', w: 0.08, h: 1.0, x: 8.66, y: 1.0, tag: 'replica' }, // the sword's display case (a replica: the real one is in a stone in the woods)
+        { mat: 'glass', w: 0.08, h: 1.0, x: 9.34, y: 1.0, tag: 'replica' },
         { mat: 'metal', w: 0.55, h: 1.5, x: 12.5 }, // a suit of armour
         { mat: 'metal', w: 0.4, h: 0.4, x: 12.5, y: 1.5 },
         { mat: 'stone', w: 0.5, h: 0.5, x: 15, n: 3, gap: 0.1 }, // a dinosaur's vertebrae
@@ -293,6 +301,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
         { mat: 'wood', w: 1.6, h: 0.8, x: 13 }, // dining table
         { mat: 'fruit', w: 0.42, h: 0.34, x: 13, y: 0.8, tag: 'melon' },
         { mat: 'porcelain', w: 0.5, h: 0.45, x: 16, tag: 'toilet' },
+        { mat: 'rubber', w: 0.35, h: 0.32, x: 16, y: 0.45, tag: 'duck' }, // the bath duck, on the cistern
+        { mat: 'wood', w: 0.35, h: 0.55, x: 11, y: 1.6, tag: 'cuckoo' },
       ],
       npcs: [{ type: 'villager', x: 7 }, { type: 'villager', x: 11.5 }],
     },
@@ -308,6 +318,8 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
         { mat: 'glass', w: 0.5, h: 0.9, x: 11, payload: 3 }, // the water cooler
         { mat: 'plastic', w: 0.45, h: 0.4, x: 14 },
         { mat: 'leaves', w: 0.8, h: 0.8, x: 14, y: 0.4, tag: 'bush' },
+        { mat: 'metal', w: 0.95, h: 1.85, x: 16.4, tag: 'vending' },
+        { mat: 'metal', w: 0.3, h: 0.7, x: 4.4, tag: 'extinguisher' },
       ],
       npcs: [{ type: 'villager', x: 8.6 }, { type: 'police', x: 12.5 }],
     },
@@ -334,23 +346,232 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
         { mat: 'porcelain', w: 0.25, h: 0.25, x: 5, y: 0.8, n: 3, gap: 2.15 }, // cups
         { mat: 'metal', w: 1.2, h: 1.3, x: 14.5 }, // the coffee machine
         { mat: 'fruit', w: 0.5, h: 0.3, x: 14.5, y: 1.3, tag: 'melon' }, // a cake
+        { mat: 'wood', w: 1.0, h: 1.5, x: 16.6, tag: 'jukebox' },
       ],
       npcs: [{ type: 'villager', x: 7 }, { type: 'villager', x: 11 }],
     },
+  },
+  // ---- more places
+  townhall: {
+    id: 'townhall', floors: 2, sign: 'TOWN HALL', signColor: '#2b4a7a', w: [10, 11], h: [11, 12.5], wall: '#e6dcc6', trim: '#2b4a7a', roof: 'clock', roofColor: '#4a5a6a',
+    room: {
+      wall: '#efe5cf', wainscot: '#2b4a7a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 2.6, h: 1.0, x: 7 }, // the mayor's desk
+        { mat: 'paper', w: 0.5, h: 0.2, x: 6.5, y: 1.0, tag: 'book' }, // speeches
+        { mat: 'wood', w: 0.35, h: 0.55, x: 9.4, y: 1.4, tag: 'cuckoo' }, // a cuckoo clock (on a shelf)
+        { mat: 'wood', w: 0.9, h: 1.4, x: 9.4 },
+        { mat: 'stone', w: 0.7, h: 1.2, x: 13 }, // the founder's bust
+        { mat: 'stone', w: 0.5, h: 0.5, x: 13, y: 1.2 },
+        { mat: 'metal', w: 0.3, h: 0.7, x: 15.8, tag: 'extinguisher' },
+      ],
+      npcs: [{ type: 'villager', x: 5, name: 'Mayor Bumble', lines: [
+        'Ah, a tourist! Welcome to our lovely town. Please do not set it on fire.',
+        'Our town was built on an ancient mushroom forest. Paved it all. Progress!',
+        'Sometimes I hear whispering under the floor. The plumbers say it is just the sewers.',
+        'You again? Off you go, the elections are coming. Here: a commemorative coin.',
+      ] }],
+    },
+    levels: [{
+      // the council chamber
+      wall: '#e4dccb', wainscot: '#2b4a7a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 5, h: 0.9, x: 8 }, // the long council table
+        { mat: 'wood', w: 0.5, h: 0.5, x: 5.6, n: 5, gap: 0.7 },
+        { mat: 'glass', w: 0.3, h: 0.4, x: 7, y: 0.9, n: 3, gap: 0.8, payload: 3 },
+        { mat: 'paper', w: 0.8, h: 0.6, x: 15.5, tag: 'pinata' }, // the mayor's birthday
+      ],
+      npcs: [{ type: 'villager', x: 6.8 }, { type: 'villager', x: 10.4 }],
+    }],
+  },
+  library: {
+    id: 'library', floors: 1, sign: 'LIBRARY', signColor: '#5a3a6a', w: [9, 10], h: [9, 10], wall: '#d8cbb4', trim: '#5a3a6a', roof: 'gable', roofColor: '#6b4a5a',
+    room: {
+      wall: '#e8dcc4', wainscot: '#5a3a6a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 2.2, h: 1.9, x: 4.5 }, // bookcases...
+        { mat: 'paper', w: 0.18, h: 0.4, x: 3.6, y: 1.9, n: 7, gap: 0.08, tag: 'book' }, // ...with books
+        { mat: 'wood', w: 2.2, h: 1.9, x: 8.2 },
+        { mat: 'paper', w: 0.18, h: 0.4, x: 7.3, y: 1.9, n: 3, gap: 0.08, tag: 'book' },
+        { mat: 'paper', w: 0.18, h: 0.4, x: 8.08, y: 1.9, tag: 'redbook' }, // a red one that sticks out...
+        { mat: 'paper', w: 0.18, h: 0.4, x: 8.34, y: 1.9, n: 3, gap: 0.08, tag: 'book' },
+        { mat: 'wood', w: 2.0, h: 0.8, x: 12.5 }, // reading table
+        { mat: 'paper', w: 0.5, h: 0.12, x: 12.2, y: 0.8, tag: 'book' },
+        { mat: 'wood', w: 0.5, h: 0.5, x: 14.2 },
+      ],
+      npcs: [{ type: 'villager', x: 11, name: 'Librarian Quill', lines: [
+        'SHHHH! ...Sorry. Welcome. Please do not burn the books. Or the librarian.',
+        'We have a book on everything. Mushrooms, wizards, gnomes... especially gnomes.',
+        'One book in this library is not like the others. I would not touch it. Probably.',
+      ] }],
+    },
+  },
+  arcade: {
+    id: 'arcade', floors: 1, sign: 'ARCADE', signColor: '#c2185b', w: [9, 10], h: [9, 11], wall: '#3a2a5a', trim: '#ff4fa3', roof: 'flat', roofColor: '#2a1f40',
+    room: {
+      wall: '#2a2040', wainscot: '#ff4fa3', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 0.9, h: 1.8, x: 4.5, n: 3, gap: 0.6, tag: 'arcade' }, // the cabinets
+        { mat: 'wood', w: 1.0, h: 1.5, x: 10.5, tag: 'jukebox' },
+        { mat: 'metal', w: 0.95, h: 1.85, x: 13, tag: 'vending' },
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 15, n: 2, gap: 0.2, tag: 'duck' }, // prizes
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 15.3, y: 0.41, tag: 'duck' },
+      ],
+      npcs: [{ type: 'villager', x: 8, name: 'Pixel Pete', lines: [
+        'Hi-score: 9,999,990. Mine. Do not touch my cabinet.',
+        'They say if every machine in here goes GAME OVER at once, something happens.',
+        'Insert coin. ...You do not have a coin? Then shoo.',
+      ] }],
+    },
+  },
+  haunted: {
+    id: 'haunted', floors: 2, sign: '', signColor: '', w: [8, 9], h: [9, 10.5], wall: '#7a7480', trim: '#3a3440', roof: 'gable', roofColor: '#3a3440',
+    room: {
+      wall: '#5a5460', wainscot: '#2a2430', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 1.8, h: 0.8, x: 6 }, // a dusty table
+        { mat: 'glass', w: 0.25, h: 0.5, x: 6, y: 0.8, payload: 1 }, // a jar of something growing
+        { mat: 'wood', w: 1.1, h: 2.1, x: 10 }, // a coffin? a wardrobe. probably.
+        { mat: 'wood', w: 0.35, h: 0.55, x: 13.5, y: 1.6, tag: 'cuckoo' },
+        { mat: 'wood', w: 0.7, h: 1.6, x: 13.5 },
+        { mat: 'paper', w: 0.18, h: 0.4, x: 15.5, n: 3, gap: 0.08, tag: 'book' },
+      ],
+      npcs: [],
+    },
+    levels: [{
+      // the attic (someone lives here... at night)
+      wall: '#4a4450', wainscot: '#2a2430', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 1.6, h: 0.5, x: 6 }, // an old bed
+        { mat: 'glass', w: 0.6, h: 0.9, x: 10 }, // a mirror
+        { mat: 'wood', w: 0.8, h: 0.8, x: 14, tag: 'crate' },
+      ],
+      npcs: [],
+    }],
+  },
+  lighthouse: {
+    id: 'lighthouse', floors: 3, sign: 'LIGHTHOUSE', signColor: '#b03a2e', w: [4.2, 4.8], h: [17, 19], wall: '#f2efe8', trim: '#b03a2e', roof: 'dome', roofColor: '#b03a2e',
+    room: {
+      wall: '#e8e4da', wainscot: '#b03a2e', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 1.4, h: 0.8, x: 6 }, // the captain's table
+        { mat: 'glass', w: 0.25, h: 0.45, x: 6.2, y: 0.8 }, // a ship in a bottle
+        { mat: 'hay', w: 0.9, h: 0.5, x: 9 }, // a coil of rope
+        { mat: 'wood', w: 0.6, h: 0.6, x: 12, n: 2, gap: 0.05, tag: 'crate' },
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 14.5, tag: 'duck' },
+      ],
+      npcs: [{ type: 'villager', x: 8, name: 'Captain Brine', lines: [
+        'Arr. Forty years I kept this light. Never saw a wizard. Until now.',
+        'Down at the outfall, the sewers run under the whole town. Things live down there. BIG things.',
+        'At the top of my tower there is something golden. Been there since my grandfather. Never dared to touch it.',
+      ] }],
+    },
+    levels: [
+      {
+        // the keeper's quarters
+        wall: '#e4dfd4', wainscot: '#7a8a9a', item: { kind: 'tool', id: 'hammer' },
+        furniture: [
+          { mat: 'wood', w: 1.8, h: 0.5, x: 6 }, // a hammock-ish bed
+          { mat: 'wood', w: 0.35, h: 0.55, x: 10, y: 1.4, tag: 'cuckoo' },
+          { mat: 'wood', w: 0.9, h: 1.4, x: 10 },
+          { mat: 'metal', w: 0.3, h: 0.7, x: 14, tag: 'extinguisher' },
+        ],
+        npcs: [],
+      },
+      {
+        // the lamp room: the golden mushroom
+        wall: '#f4f0e0', wainscot: '#b03a2e', item: { kind: 'tool', id: 'hammer' },
+        furniture: [
+          { mat: 'glass', w: 1.6, h: 1.6, x: 8 }, // the great lens
+          { mat: 'metal', w: 0.8, h: 0.6, x: 13 },
+          { mat: 'mushroom', w: 0.5, h: 0.5, x: 13, y: 0.6, tag: 'golden' }, // ✨
+        ],
+        npcs: [],
+      },
+    ],
+  },
+  outfall: {
+    id: 'outfall', floors: 2, interior: 'sewer', sign: 'SEWER OUTFALL', signColor: '#4a6a4a', w: [7, 8], h: [5, 6], wall: '#8a8d86', trim: '#4a4d46', roof: 'flat', roofColor: '#6a6d66',
+    room: {
+      wall: '#4a4d3e', wainscot: '#2a2d22', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'metal', w: 0.6, h: 0.9, x: 5, tag: 'fuel' }, // a drum someone dumped
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 7, tag: 'duck' }, // lost bath toys
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 7.8, tag: 'duck' },
+        { mat: 'wood', w: 0.75, h: 0.75, x: 11, tag: 'crate' },
+        { mat: 'plastic', w: 0.6, h: 0.9, x: 14, tag: 'bin' },
+      ],
+      npcs: [{ type: 'villager', x: 9, name: 'Sewer Sid', lines: [
+        'Mind the smell. You get used to it. No you do not.',
+        'Deeper down... do not go deeper down. Something bit my mop in half.',
+        'Gators? In the sewers? Ha! ...Ha. Ha.',
+      ] }],
+    },
+    levels: [{
+      // the deep sewer: the legend is real
+      wall: '#3a3d30', wainscot: '#1e2118', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'rubber', w: 2.4, h: 0.55, x: 11, tag: 'gator' },
+        { mat: 'rubber', w: 0.4, h: 0.4, x: 5, n: 3, gap: 0.3, tag: 'duck' },
+        { mat: 'metal', w: 0.5, h: 0.5, x: 15.5, n: 2, gap: 0.05, tag: 'can' },
+      ],
+      npcs: [],
+    }],
+  },
+  bunker: {
+    id: 'bunker', floors: 3, interior: 'bunker', sign: 'KEEP OUT', signColor: '#8a7a1a', w: [6, 7], h: [4.5, 5.5], wall: '#7a7d72', trim: '#3a3d32', roof: 'rock', roofColor: '#5a6a4a',
+    room: {
+      wall: '#5a5d52', wainscot: '#3a3d32', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'metal', w: 0.9, h: 1.8, x: 5, n: 2, gap: 0.1 }, // lockers
+        { mat: 'wood', w: 0.75, h: 0.75, x: 9, n: 3, gap: 0.05, tag: 'crate' }, // rations
+        { mat: 'wood', w: 0.75, h: 0.75, x: 9.4, y: 0.76, tag: 'crate' },
+        { mat: 'metal', w: 0.3, h: 0.7, x: 13, tag: 'extinguisher' },
+        { mat: 'metal', w: 0.42, h: 1.1, x: 15, tag: 'gas' },
+      ],
+      npcs: [{ type: 'villager', x: 11.5, name: 'Old Hermit Fen', lines: [
+        'Who goes there! Oh. A wizard. Fine. They built this in case of "the big one".',
+        'Three levels down there is a big red button. NOBODY presses the big red button.',
+        'Mushrooms are smarter than people, you know. They talk to each other under the ground. They are talking about YOU.',
+      ] }],
+    },
+    levels: [
+      {
+        // the dormitory
+        wall: '#55584c', wainscot: '#3a3d32', item: { kind: 'tool', id: 'hammer' },
+        furniture: [
+          { mat: 'metal', w: 1.8, h: 0.5, x: 5, n: 3, gap: 1.2 }, // bunk beds
+          { mat: 'metal', w: 1.8, h: 0.1, x: 5, y: 1.2, n: 3, gap: 1.2 },
+          { mat: 'metal', w: 0.95, h: 1.85, x: 15.5, tag: 'vending' },
+        ],
+        npcs: [],
+      },
+      {
+        // the control room
+        wall: '#4a4d42', wainscot: '#8a7a1a', item: { kind: 'tool', id: 'hammer' },
+        furniture: [
+          { mat: 'metal', w: 3.4, h: 1.0, x: 9 }, // the console...
+          { mat: 'glass', w: 0.5, h: 0.3, x: 9, y: 1.0, tag: 'button' }, // ...and its big red button under glass
+          { mat: 'metal', w: 0.7, h: 1.9, x: 5, n: 2, gap: 0.1 }, // computers
+          { mat: 'metal', w: 0.7, h: 1.9, x: 13.5, n: 2, gap: 0.1 },
+        ],
+        npcs: [],
+      },
+    ],
   },
   clocktower: { id: 'clocktower', sign: '', signColor: '', w: [5, 6], h: [13, 15], wall: '#d2c4a8', trim: '#7a6a4a', roof: 'clock', roofColor: '#5a4a3a' },
 };
 
 /** The buildings you can enter (one room each). */
-export const ENTERABLE: readonly BuildingId[] = ['police', 'bakery', 'apothecary', 'museum', 'pawnshop', 'fireworks', 'lab', 'powerhouse'];
+export const ENTERABLE: readonly BuildingId[] = ['police', 'bakery', 'apothecary', 'museum', 'townhall'];
 export const FILLERS: readonly BuildingId[] = ['townhouse', 'tenement', 'church', 'warehouse', 'clocktower'];
 /** What the far layer of each new place is made of: [enterable buildings], [fillers], gap between buildings (m) */
 export const SECTION_SKYLINE: Record<string, { enter: BuildingId[]; fill: BuildingId[]; gap: [number, number] }> = {
-  forest: { enter: ['cabin', 'cave'], fill: ['cliff'], gap: [8, 16] },
+  forest: { enter: ['cabin', 'cave', 'bunker'], fill: ['cliff'], gap: [6, 12] },
   mine: { enter: ['minehead'], fill: ['cliff', 'cliff'], gap: [0, 2] },
-  harbour: { enter: ['warehouse2'], fill: ['crane', 'warehouse', 'warehouse'], gap: [0, 4] },
-  suburbs: { enter: ['house', 'house'], fill: ['bungalow', 'bungalow'], gap: [3, 6] },
-  downtown: { enter: ['office', 'bank', 'cafe'], fill: ['skyscraper', 'skyscraper', 'tenement'], gap: [0, 0] },
+  harbour: { enter: ['warehouse2', 'powerhouse', 'lighthouse', 'lab', 'outfall'], fill: ['crane', 'warehouse', 'warehouse'], gap: [0, 4] },
+  suburbs: { enter: ['house', 'library', 'pawnshop', 'house', 'haunted'], fill: ['bungalow', 'bungalow'], gap: [2, 4] },
+  downtown: { enter: ['office', 'bank', 'fireworks', 'arcade', 'cafe'], fill: ['skyscraper', 'skyscraper', 'tenement'], gap: [0, 0] },
 };
 /** the farm's buildings, standing apart (the countryside shows between them) */
 export const FARM_BUILDINGS: readonly BuildingId[] = ['barn', 'farmhouse', 'windmill', 'silo', 'barn'];

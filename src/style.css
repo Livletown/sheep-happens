@@ -119,3 +119,9 @@ body.portrait .rotate {
 .stbl { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; font-size: 14px; }
 .sk { color: #6b5f57; }
 .sv { font-weight: 900; text-align: right; }
+
+.jentry { border: 2px solid #2b2622; border-radius: 10px; padding: 6px 9px; background: #f6efff; }
+.jentry.locked { background: #ece6dc; border-color: #b9ad9a; color: #8a7f70; }
+.jtitle { font-weight: 900; font-size: 14px; }
+.jtext { font-size: 13px; line-height: 1.35; margin-top: 2px; }
+.jsub { font-weight: 900; margin-top: 6px; }

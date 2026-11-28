@@ -79,6 +79,8 @@ export class Vehicle {
     if (onGround && Math.abs(o.angle) < 1.2) {
       const target = g.input.moveX * CAR_SPEED;
       vx += clamp(target - vx, -CAR_ACCEL * dt, CAR_ACCEL * dt);
+      // caught on a seam between two pieces of the road: a tiny hop frees it
+      if (Math.abs(target) > 1 && Math.abs(v.x) < 0.3 && Math.abs(vy) < 0.3) vy = 1.2;
       if (g.input.jump && Math.abs(vy) < 0.5) vy = 6; // a hop
     }
     o.body.setLinvel({ x: vx, y: vy }, true);

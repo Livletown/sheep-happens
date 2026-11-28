@@ -42,7 +42,10 @@ import { Jobs } from './entities/jobs';
 import { Vehicle } from './entities/vehicle';
 import { Stealth } from './entities/stealth';
 import { Prison, PRISON_ROOM } from './entities/prison';
-import { BUILDINGS } from './data/buildings';
+import { Fun } from './entities/fun';
+import { Story } from './entities/story';
+import { Weather } from './entities/weather';
+import { BUILDINGS, underground } from './data/buildings';
 import { roomAt, sameRegion } from './core/world';
 import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
@@ -74,6 +77,8 @@ export interface GameOptions {
   structures?: boolean;
   /** exploration mode: start with telekinesis only and find the rest (the app); tests get everything */
   explore?: boolean;
+  /** showers and storms come on their own (the app, the soak test); off by default for tests */
+  weather?: boolean;
 }
 
 interface BreakReq {
@@ -158,6 +163,12 @@ export class Game {
   readonly stealth: Stealth;
   /** arrests, the cell, bear traps */
   readonly prison: Prison;
+  /** funny objects and secrets */
+  readonly fun: Fun;
+  /** the Mycelium's story and the talking characters */
+  readonly story: Story;
+  /** rain and storms */
+  readonly weather: Weather;
   private policeBlastT = -9;
   buildsStructures = true;
   groundBody!: RAPIER.RigidBody;
@@ -253,6 +264,10 @@ export class Game {
     this.vehicle = new Vehicle(this);
     this.stealth = new Stealth(this);
     this.prison = new Prison(this);
+    this.fun = new Fun(this);
+    this.story = new Story(this);
+    this.weather = new Weather(this);
+    this.weather.auto = opts.weather === true;
     this.particles.collect = () => this.things.collect();
     this.buildGround();
     this.gases = new GasSystem(this);
@@ -343,7 +358,7 @@ export class Game {
     const s = this.rooms.spotAt(this.player.x);
     // in a cave or a mine, "up" goes deeper underground
     const b = this.rooms.building(roomAt(this.player.x));
-    const cave = !!b && !!b.bid && BUILDINGS[b.bid].interior === 'cave';
+    const cave = !!b && !!b.bid && underground(BUILDINGS[b.bid]);
     return s === 'exit' ? 'EXIT' : s === 'up' ? (cave ? 'DEEPER' : 'UP') : s === 'down' ? (cave ? 'BACK UP' : 'DOWN') : '';
   }
 
@@ -1633,6 +1648,9 @@ export class Game {
     // out of sight of the police, the alert drains faster (entities/stealth.ts); bear traps
     this.stealth.tick(dt);
     this.prison.tick(dt);
+    this.fun.tick(dt);
+    this.story.tick(dt);
+    this.weather.tick(dt);
     this.rooms.tick(dt);
     this.ambience();
     this.ground.tick(dt);
@@ -2030,6 +2048,7 @@ export class Game {
     else if (this.stealth.bin) this.stealth.step();
     else this.player.preStep(dt);
     this.prison.step(dt);
+    this.fun.step(dt);
     this.creatures.preStep(dt);
     this.stepGrab();
     this.weapons.step(dt);

@@ -12,7 +12,7 @@ export const ROOM_W = 18;
 export const ROOM_H = 6.5;
 export const ROOM_PITCH = 24;
 /** every storey of every enterable building is a room, plus the prison (the last one) */
-export const MAX_ROOMS = 37;
+export const MAX_ROOMS = 48;
 /** total width of the physics world */
 export const WORLD_W = ROOMS_X0 + MAX_ROOMS * ROOM_PITCH;
 /** where the room exit door is, from the room's left edge */

@@ -120,6 +120,7 @@ export class SectionSystem {
       const o = g.createObj(p.mat, p.poly, p.x, p.y, 0, p.tag, { structure: true });
       if (!o) continue;
       if (p.holds) o.holds = p.holds;
+      if (p.releaseOn) o.releaseOn = p.releaseOn;
       if (p.payload !== undefined) o.payload = p.payload;
       if (asleep) o.body.sleep();
     }
@@ -164,6 +165,12 @@ export function scatterThing(kind: string, x: number, gy: number): PieceSpec | n
     case 'fuel': return { mat: 'metal', poly: regularPoly(8, 0.32, 0.45, Math.PI / 8), x, y: gy + 0.46, tag: 'fuel' };
     case 'toilet': return { mat: 'porcelain', poly: rectPoly(0.5, 0.45), x, y: gy + 0.23, tag: 'toilet' };
     case 'atm': return { mat: 'metal', poly: rectPoly(0.8, 1.6), x, y: gy + 0.81, tag: 'atm' };
+    case 'duck': return { mat: 'rubber', poly: regularPoly(8, 0.22, 0.2, 0), x, y: gy + 0.21, tag: 'duck' };
+    case 'flamingo': return { mat: 'rubber', poly: rectPoly(0.5, 1.1), x, y: gy + 0.56, tag: 'flamingo' };
+    case 'cone': return { mat: 'rubber', poly: [-0.24, -0.3, 0.24, -0.3, 0.06, 0.3, -0.06, 0.3], x, y: gy + 0.31, tag: 'cone' };
+    case 'vending': return { mat: 'metal', poly: rectPoly(0.95, 1.85), x, y: gy + 0.93, tag: 'vending' };
+    case 'pinata': return { mat: 'paper', poly: regularPoly(7, 0.34, 0.3, 0), x, y: gy + 0.31, tag: 'pinata' };
+    case 'extinguisher': return { mat: 'metal', poly: rectPoly(0.3, 0.7), x, y: gy + 0.36, tag: 'extinguisher' };
   }
   return null;
 }

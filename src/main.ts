@@ -27,6 +27,9 @@ import { VIEW_H } from './core/config';
 installErrorCapture();
 
 /** Everything the menu shows (built only when it opens). */
+import { CHAPTERS } from './entities/story';
+import { SECRETS } from './entities/fun';
+
 function menuInfo(g: Game): MenuInfo {
   const items: MenuInfo['items'] = [];
   for (const h of HOW) items.push({ name: itemName(h.item), icon: itemIcon(h.item), found: g.inv.has(h.item), hint: h.hint });
@@ -43,8 +46,12 @@ function menuInfo(g: Game): MenuInfo {
     stars: g.wanted.stars,
     bribeCost: g.jobs.bribeCost,
     items,
+    journal: CHAPTERS.map((c) => ({ title: c.title, text: c.text, unlocked: g.story.isUnlocked(c.id), hint: c.hint || '...' })),
+    secrets: SECRETS.map((x) => ({ name: x.name, found: g.fun.secrets.has(x.id), hint: x.hint })),
     stats: [
       ['Money', '$ ' + g.things.money],
+      ['Secrets found', g.fun.secrets.size + ' / ' + SECRETS.length],
+      ['Lightning strikes', String(g.weather.strikes)],
       ['Odd jobs done', String(g.jobs.done)],
       ['Rampages won', String(g.jobs.rampages)],
       ['Things broken', String(g.stats.breaks)],
@@ -148,7 +155,7 @@ export class App {
   newGame(seed: number): void {
     const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion, weapon: this.game.weapons.weapon } : null;
     if (this.game) this.game.destroy();
-    this.game = new Game({ seed, quality: this.quality, explore: !unlockAll });
+    this.game = new Game({ seed, quality: this.quality, explore: !unlockAll, weather: true });
     if (keepTool && this.game.inv.toolAvailable(keepTool.tool)) {
       this.game.tool = keepTool.tool;
       if (this.game.inv.potions.has(keepTool.potion)) this.game.potion = keepTool.potion;
@@ -347,7 +354,7 @@ export class App {
     this.lastRenderMs = performance.now() - tr;
     this.audio.flush(g.sounds, cam.x, cam.halfW);
     this.audio.ambience(running ? g.amb.fire : 0, running ? g.amb.acid : 0, dt);
-    if (running) this.audio.music(g.prison.inside ? 2 : g.wanted.stars > 0 ? 1 : 0);
+    if (running) this.audio.music(g.prison.inside ? 2 : g.fun.discoT > 0 ? 3 : g.wanted.stars > 0 ? 1 : 0);
     this.diag.tick(dt);
   }
 

@@ -66,13 +66,15 @@ describe('exploration: you start with telekinesis only', () => {
     g.destroy();
   });
 
-  it('the dynamite crate at the quarry holds the bombs; a fire hydrant holds water (and gushes)', () => {
+  it('the dynamite locker at the mine quarry holds the bombs; a fire hydrant holds water (and gushes)', () => {
     const g = town();
-    g.sections.loadAt(130);
+    g.sections.loadAt(340);
     const crate = g.objs.find((o) => o.alive && o.holds?.kind === 'tool' && o.holds.id === 'bomb')!;
     expect(crate).toBeDefined();
     g.breakObj(crate, crate.x, crate.y, 3);
     expect(g.pickups.list.some((k) => k.item.kind === 'tool' && k.item.id === 'bomb')).toBe(true);
+    expect(crate.x).toBeGreaterThan(290);
+    g.sections.loadAt(40);
     const hyd = g.objs.find((o) => o.alive && o.tag === 'hydrant')!;
     expect(hyd).toBeDefined();
     expect(hyd.x).toBeLessThan(TOWN_W);
@@ -102,12 +104,25 @@ describe('exploration: you start with telekinesis only', () => {
     g.destroy();
   });
 
-  it('the ice-cream cart lets its frost potion out when it gets hot', () => {
+  it('the farm freezer lets its frost potion out when it gets hot; the sword sits in a stone in the woods', () => {
     const g = town();
-    const cart = g.backdrop.find('icecart')!;
-    cart.fire = 0.5;
-    g.backdrop.tick(0.1);
+    g.sections.loadAt(130);
+    const fr = g.objs.find((o) => o.alive && o.holds?.kind === 'potion' && o.holds.i === 4)!;
+    expect(fr).toBeDefined();
+    expect(fr.x > 100 && fr.x < 160).toBe(true);
+    for (let i = 0; i < 30 && !g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 4); i++) {
+      if (fr.alive) fr.fx.v[0] = 1;
+      g.step();
+    }
     expect(g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 4)).toBe(true);
+    g.sections.loadAt(225);
+    const st = g.objs.find((o) => o.alive && o.tag === 'swordstone')!;
+    expect(st).toBeDefined();
+    expect(st.holds).toEqual({ kind: 'weapon', i: 0 });
+    // a sledgehammer blow (17) beats the stone (13)
+    expect(st.mat.strength).toBeLessThan(17);
+    g.breakObj(st, st.x, st.y, 3);
+    expect(g.pickups.list.some((k) => k.item.kind === 'weapon' && k.item.i === 0)).toBe(true);
     g.destroy();
   });
 
@@ -133,8 +148,11 @@ describe('doors and rooms', () => {
     const x0 = roomX0(d.room);
     expect(g.objs.filter((o) => o.alive && o.x > x0 && o.x < x0 + ROOM_W).length).toBeGreaterThan(5);
     expect(g.pickups.list.length).toBe(0); // nothing lying around
-    const pane = g.objs.find((o) => o.alive && o.holds?.kind === 'weapon' && o.holds.i === 0)!;
+    // the museum's sword is a replica now: breaking its case gives nothing (but a hint)
+    const pane = g.objs.find((o) => o.alive && o.tag === 'replica')!;
     g.breakObj(pane, pane.x, pane.y, 3);
+    expect(g.pickups.list.some((k) => k.item.kind === 'weapon' && k.item.i === 0)).toBe(false);
+    g.pickups.add({ kind: 'weapon', i: 0 }, pane.x, g.rooms.floorY(d.room) + 0.5);
     const p = g.pickups.list.find((k) => k.item.kind === 'weapon' && k.item.i === 0)!;
     expect(p).toBeDefined();
     g.teleportPlayer(p.x, p.y + 0.2);
@@ -222,6 +240,7 @@ describe('doors and rooms', () => {
     standAt(g, d.doorX);
     g.useDoor();
     g.wanted.add(40);
+    g.stealth.seen(d.doorX); // they saw him go in
     const cop = g.creatures.spawn('police', Math.min(95, d.doorX + 12), 0)!;
     cop.enteringFrom = 0;
     let inside = false;

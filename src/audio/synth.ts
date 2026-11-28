@@ -14,6 +14,7 @@ const MUSIC_PROG: readonly (readonly (readonly number[])[])[] = [
   [D, G, Bm, A, D, G, A, D],
   [Dm, Bb, C, A, Dm, Bb, C, A],
   [Am, Em, Am, E],
+  [D, Bm, G, A],
 ];
 /**
  * The tunes, written out: 8 steps per bar (MIDI note, 0 = the previous note keeps ringing / rest).
@@ -29,6 +30,8 @@ const MELODY: readonly (readonly number[])[][] = [
     [81, 0, 79, 77, 76, 0, 74, 0], [77, 0, 76, 74, 72, 0, 74, 0], [76, 0, 77, 79, 81, 0, 79, 76], [73, 0, 0, 76, 73, 0, 69, 0],
   ],
   [[69, 0, 72, 0, 76, 0, 74, 72], [71, 0, 0, 67, 64, 0, 0, 0], [72, 0, 71, 69, 71, 0, 72, 0], [68, 0, 0, 0, 64, 0, 0, 0]],
+  // disco (jukebox): octave-jumping bass under a bright hook
+  [[78, 0, 78, 81, 0, 78, 76, 0], [74, 0, 74, 78, 0, 74, 71, 0], [71, 0, 74, 0, 79, 0, 78, 76], [76, 0, 73, 0, 69, 0, 0, 0]],
 ];
 
 export class Audio {
@@ -123,7 +126,7 @@ export class Audio {
       this.mMood = mood;
       this.mStep = 0;
     }
-    const beat = mood === 1 ? 0.15 : mood === 2 ? 0.45 : 0.27;
+    const beat = mood === 1 ? 0.15 : mood === 2 ? 0.45 : mood === 3 ? 0.13 : 0.27;
     if (this.mNext < ctx.currentTime) this.mNext = ctx.currentTime + 0.05;
     while (this.mNext < ctx.currentTime + 0.25) {
       this.musicStep(this.mNext, mood, beat, this.mStep);
@@ -139,7 +142,14 @@ export class Audio {
     const dest = this.musicGain!;
     const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
     // bass on the beat
-    if (k === 0 || (k === 4 && mood !== 2) || (mood === 1 && k % 2 === 0)) {
+    if (mood === 3) {
+      // disco bass: octave jumps on every step
+      const g = this.ctx!.createGain();
+      g.connect(dest);
+      this.env(g.gain, t, 0.005, 0.4, beat * 0.9);
+      const o = this.osc('triangle', hz(chord[0]! - 24 + (k % 2 ? 12 : 0)), g, t, beat);
+      o.onended = () => g.disconnect();
+    } else if (k === 0 || (k === 4 && mood !== 2) || (mood === 1 && k % 2 === 0)) {
       const g = this.ctx!.createGain();
       g.connect(dest);
       this.env(g.gain, t, 0.01, mood === 1 ? 0.5 : 0.4, beat * (mood === 1 ? 1.6 : 3.2));
@@ -184,8 +194,8 @@ export class Audio {
       }
     }
     // drums when chased: kick on the beat, hats in between
-    if (mood === 1 && this.noise) {
-      if (k % 4 === 0) {
+    if ((mood === 1 || mood === 3) && this.noise) {
+      if (mood === 3 ? k % 2 === 0 : k % 4 === 0) {
         const g = this.ctx!.createGain();
         g.connect(dest);
         this.env(g.gain, t, 0.003, 0.7, 0.18);

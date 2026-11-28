@@ -97,7 +97,7 @@ export class Things {
         g.popups.add(o.area > 3 ? 'THE VAULT!' : 'JACKPOT!', o.x, o.y + 1.4, '#ffd166', 1.2, 1.3);
         return false;
     }
-    return false;
+    return g.fun.onBreak(o);
   }
 
   /** A shower of coins (each is worth 5). */

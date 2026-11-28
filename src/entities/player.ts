@@ -10,7 +10,7 @@ import { FIRE, ACID, WET, FROZEN, ELEC } from '../data/effects';
 
 const HALF = 0.42, RADIUS = 0.33;
 
-export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung' | 'shot';
+export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung' | 'shot' | 'eaten';
 export const PLAYER_HP = 100;
 /** seconds lying there before a mushroom grows him back */
 export const RESPAWN_T = 3;
@@ -21,7 +21,7 @@ export const FIRE_T = 3;
 export const CUFF_SLOW = 0.4;
 /** a police bullet (they shoot to kill now; he sprouts back) */
 export const POLICE_BULLET = 7;
-const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!', stung: 'STUNG TO DEATH!', shot: 'SHOT DOWN!' };
+const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!', stung: 'STUNG TO DEATH!', shot: 'SHOT DOWN!', eaten: 'EATEN BY THE SEWER GATOR!' };
 
 /**
  * The mushroom wizard: rotation-locked capsule with coyote time and jump buffering. He is hurt by
@@ -40,6 +40,8 @@ export class Player {
   grounded = false;
   fireT = 0;
   stunT = 0;
+  /** found the golden mushroom (a golden hat) */
+  golden = false;
   /** handcuffed by a policeman: slow, no jumping, no tools */
   cuffT = 0;
   /** caught in a bear trap: can't move */

@@ -29,6 +29,8 @@ function town(seed = 77): Game {
 }
 function put(g: Game, x: number): void {
   g.sections.loadAt(x);
+  // keep the test spot clear of shop doors (the door button would say ENTER)
+  for (const d of g.backdrop.doors) if (Math.abs(d.doorX - x) < 4) d.doorX = x + (d.doorX < x ? -4 : 4);
   g.teleportPlayer(x, g.terrain.groundAt(x) + 1.2);
   steps(g, 20);
 }

@@ -29,9 +29,11 @@ export interface MenuInfo {
   bribeCost: number;
   items: { name: string; icon: string; found: boolean; hint: string }[];
   stats: [string, string][];
+  journal: { title: string; text: string; unlocked: boolean; hint: string }[];
+  secrets: { name: string; found: boolean; hint: string }[];
 }
 
-type Tab = 'map' | 'collection' | 'stats' | 'settings';
+type Tab = 'map' | 'journal' | 'collection' | 'stats' | 'settings';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement, text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -242,13 +244,14 @@ export class Hud {
       if (this.h.bribe()) this.refreshMenu();
     });
     const tabs = el('div', 'tabs', card);
-    for (const [id, label] of [['map', '🗺 Map'], ['collection', '🎒 Collection'], ['stats', '📊 Stats'], ['settings', '⚙ Settings']] as const) {
+    for (const [id, label] of [['map', '🗺 Map'], ['journal', '📜 Journal'], ['collection', '🎒 Items'], ['stats', '📊 Stats'], ['settings', '⚙']] as const) {
       const b = el('button', 'tab', tabs, label);
       b.dataset.tab = id;
       onTap(b, () => this.showTab(id));
       this.tabBtns.set(id, b);
     }
     this.mapPane = el('div', 'pane map', card);
+    this.journalPane = el('div', 'pane journal hidden', card);
     this.collectionPane = el('div', 'pane collection hidden', card);
     this.statsPane = el('div', 'pane stats hidden', card);
     const settings = el('div', 'pane settings hidden', card);
@@ -387,6 +390,7 @@ export class Hud {
   private tabBtns = new Map<Tab, HTMLButtonElement>();
   private mapPane!: HTMLElement;
   private collectionPane!: HTMLElement;
+  private journalPane!: HTMLElement;
   private statsPane!: HTMLElement;
   private settingsPane!: HTMLElement;
   private moneyEl!: HTMLElement;
@@ -398,6 +402,7 @@ export class Hud {
     for (const [id, b] of this.tabBtns) b.classList.toggle('active', id === t);
     this.mapPane.classList.toggle('hidden', t !== 'map');
     this.collectionPane.classList.toggle('hidden', t !== 'collection');
+    this.journalPane.classList.toggle('hidden', t !== 'journal');
     this.statsPane.classList.toggle('hidden', t !== 'stats');
     this.settingsPane.classList.toggle('hidden', t !== 'settings');
     if (this.state.paused) this.refreshMenu();
@@ -421,6 +426,23 @@ export class Hud {
       const me = el('div', 'mme', strip, '🧙');
       me.style.left = (100 * info.playerX) / info.worldW + '%';
       el('div', 'hint', this.mapPane, 'The street goes on for 800 m. Places you have not visited yet are marked ???');
+    } else if (this.tab === 'journal') {
+      this.journalPane.textContent = '';
+      const n = info.journal.filter((c) => c.unlocked).length;
+      el('div', 'hint', this.journalPane, 'The Mycelium speaks. ' + n + ' / ' + info.journal.length + ' chapters');
+      for (const c of info.journal) {
+        const e = el('div', 'jentry' + (c.unlocked ? '' : ' locked'), this.journalPane);
+        el('div', 'jtitle', e, c.unlocked ? '📜 ' + c.title : '🔒 ???');
+        el('div', 'jtext', e, c.unlocked ? c.text : c.hint);
+      }
+      const k = info.secrets.filter((x) => x.found).length;
+      el('div', 'jsub', this.journalPane, '★ Secrets: ' + k + ' / ' + info.secrets.length);
+      const grid = el('div', 'cgrid', this.journalPane);
+      for (const x of info.secrets) {
+        const c = el('div', 'citem' + (x.found ? ' found' : ''), grid);
+        el('div', 'cicon', c, x.found ? '★' : '?');
+        el('div', 'cname', c, x.found ? x.name : x.hint);
+      }
     } else if (this.tab === 'collection') {
       this.collectionPane.textContent = '';
       const n = info.items.filter((i) => i.found).length;

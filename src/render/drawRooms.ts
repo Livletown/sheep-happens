@@ -3,7 +3,7 @@
  * things lying around to be found (tools, weapons, potions, wild mushrooms). The furniture and the
  * people in a room are real objects / creatures drawn by the normal renderer.
  */
-import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { BUILDINGS, underground, type BuildingId } from '../data/buildings';
 import { POTIONS, TOOLS, WEAPONS } from '../data/tools';
 import { strainDef } from '../data/fungi';
 import { ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, roomAt } from '../core/world';
@@ -56,8 +56,10 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
   // thick walls around, then the wallpaper
   ctx.fillStyle = sc('#5a4638');
   ctx.fillRect(x0 - 3, f - 2, ROOM_W + 6, ROOM_H + 5);
-  const cave = def.interior === 'cave';
-  if (cave) caveWalls(R, x0, f, top, storey, door ? door.seed : 0, R.time);
+  const cave = underground(def);
+  if (def.interior === 'cave') caveWalls(R, x0, f, top, storey, door ? door.seed : 0, R.time);
+  else if (def.interior === 'sewer') sewerWalls(R, x0, f, top, storey, R.time);
+  else if (def.interior === 'bunker') bunkerWalls(R, x0, f, top, storey, R.time);
   else {
     ctx.fillStyle = sc(room?.wall ?? '#e6d3b8');
     ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
@@ -101,7 +103,7 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
   } else stairs(R, ex, f, false, here === 'down', door ? door.burnt : 0, cave);
   // the stairs up (gone once the building burnt)
   if (door && storey + 1 < door.floors) stairs(R, x0 + ROOM_STAIRS_DX, f, true, here === 'up', door.burnt, cave);
-  if (storey > 0) {
+  if (storey > 0 && !cave) {
     text(R, 'FLOOR ' + storey, x0 + ROOM_W * 0.52, f + 5.35, 0.5, sc('#6b5a44'));
     R.xfWorld();
   } else if (def.sign) {
@@ -109,6 +111,7 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
     R.xfWorld();
   }
   if (storey === 0) decor(R, id, x0, f, sc);
+  decor2(R, id, storey, x0, f, sc);
   if (door) buildingState(R, door, x0, f, top);
 }
 
@@ -578,4 +581,220 @@ function drawPrison(R: Renderer, g: Game): void {
   ctx.beginPath();
   ctx.arc(x0 + 11, top - 0.5, 0.18, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/** A brick sewer tunnel: arches, pipes, a channel of murky water, drips. */
+function sewerWalls(R: Renderer, x0: number, f: number, top: number, depth: number, t: number): void {
+  const ctx = R.ctx;
+  ctx.fillStyle = depth > 0 ? '#3a3d30' : '#4a4d3e';
+  ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
+  // bricks
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 0.03;
+  ctx.beginPath();
+  for (let y = f, r = 0; y < top; y += 0.4, r++) {
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x0 + ROOM_W, y);
+    for (let x = x0 + (r % 2) * 0.4; x < x0 + ROOM_W; x += 0.8) {
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 0.4);
+    }
+  }
+  ctx.stroke();
+  // arches
+  ctx.strokeStyle = '#2a2d22';
+  ctx.lineWidth = 0.35;
+  for (let k = 0; k < 3; k++) {
+    const cx = x0 + 3 + k * 6;
+    ctx.beginPath();
+    ctx.arc(cx, top - 2.2, 2.6, Math.PI, 0);
+    ctx.stroke();
+  }
+  // pipes
+  ctx.strokeStyle = '#6a5a3a';
+  ctx.lineWidth = 0.22;
+  ctx.beginPath();
+  ctx.moveTo(x0, top - 0.6);
+  ctx.lineTo(x0 + ROOM_W, top - 0.6);
+  ctx.moveTo(x0 + 5, top - 0.6);
+  ctx.lineTo(x0 + 5, f + 2.5);
+  ctx.stroke();
+  // the green channel along the floor
+  ctx.fillStyle = 'rgba(90,120,60,0.55)';
+  ctx.fillRect(x0, f - 0.1, ROOM_W, 0.25);
+  // drips
+  ctx.fillStyle = 'rgba(160,200,140,0.7)';
+  for (let k = 0; k < 5; k++) {
+    const dx = x0 + 1.5 + hash01(k, 41 + depth) * (ROOM_W - 3);
+    const u = (t * 0.7 + hash01(k, 42)) % 1;
+    ctx.beginPath();
+    ctx.arc(dx, top - 0.7 - u * (ROOM_H - 1), 0.05, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+/** A concrete bunker: grey panels, warning stripes, a caged lamp, a blinking light. */
+function bunkerWalls(R: Renderer, x0: number, f: number, top: number, depth: number, t: number): void {
+  const ctx = R.ctx;
+  ctx.fillStyle = depth === 2 ? '#454840' : '#5a5d52';
+  ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
+  ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  for (let x = x0 + 2; x < x0 + ROOM_W; x += 2) {
+    ctx.moveTo(x, f);
+    ctx.lineTo(x, top);
+  }
+  ctx.stroke();
+  // hazard stripes
+  for (let x = x0; x < x0 + ROOM_W; x += 0.6) {
+    ctx.fillStyle = Math.round((x - x0) / 0.6) % 2 ? '#2b2622' : '#e8b923';
+    ctx.fillRect(x, f + 0.9, 0.6, 0.25);
+  }
+  // caged lamps
+  for (const u of [0.3, 0.7]) {
+    const lx = x0 + ROOM_W * u;
+    ctx.fillStyle = '#fff2b3';
+    ctx.beginPath();
+    ctx.arc(lx, top - 0.5, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#2b2622';
+    ctx.lineWidth = 0.03;
+    ctx.stroke();
+  }
+  // a red light blinking
+  if (Math.floor(t * 2) % 2 === 0) {
+    ctx.fillStyle = '#ff3b30';
+    ctx.beginPath();
+    ctx.arc(x0 + ROOM_W - 1.2, top - 1.2, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  text(R, 'LEVEL -' + (depth + 1), x0 + ROOM_W * 0.5, f + 5.2, 0.5, '#e8b923');
+  R.xfWorld();
+}
+
+/** Painted decor of the new places (storey by storey). */
+function decor2(R: Renderer, id: BuildingId, storey: number, x0: number, f: number, sc: (c: string) => string): void {
+  const ctx = R.ctx, t = R.time;
+  switch (id) {
+    case 'townhall':
+      if (storey === 0) {
+        // the founder's portrait and two flags
+        ctx.fillStyle = sc('#8a6a1a');
+        ctx.fillRect(x0 + 11.6, f + 2.4, 1.6, 2);
+        ctx.fillStyle = sc('#d9c79a');
+        ctx.fillRect(x0 + 11.75, f + 2.55, 1.3, 1.7);
+        ctx.fillStyle = '#6e5a43';
+        ctx.beginPath();
+        ctx.arc(x0 + 12.4, f + 3.6, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillRect(x0 + 12.0, f + 2.6, 0.8, 0.7);
+      }
+      for (const u of [3, 15.5]) {
+        ctx.strokeStyle = '#8a7a5a';
+        ctx.lineWidth = 0.06;
+        ctx.beginPath();
+        ctx.moveTo(x0 + u, f);
+        ctx.lineTo(x0 + u, f + 3.4);
+        ctx.stroke();
+        ctx.fillStyle = sc('#2b4a7a');
+        ctx.beginPath();
+        ctx.moveTo(x0 + u, f + 3.3);
+        ctx.quadraticCurveTo(x0 + u + 0.5, f + 3.1 + Math.sin(t * 2) * 0.1, x0 + u + 1, f + 3.3);
+        ctx.lineTo(x0 + u + 1, f + 2.6);
+        ctx.lineTo(x0 + u, f + 2.6);
+        ctx.fill();
+      }
+      break;
+    case 'library':
+      // painted shelves of books up the walls
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 40; k++) {
+        const bx = x0 + 0.4 + k * 0.43;
+        if (bx > x0 + 16.8) break;
+        ctx.fillStyle = sc(['#3b6ea5', '#7a3a8a', '#2e7d32', '#8a5a2a', '#b05a2a'][Math.floor(hash01(k, r) * 5)]!);
+        ctx.fillRect(bx, f + 2.6 + r * 1.1, 0.3, 0.75 + hash01(k, r + 9) * 0.2);
+      }
+      ctx.fillStyle = sc('#5a3a22');
+      for (let r = 0; r < 3; r++) ctx.fillRect(x0 + 0.2, f + 2.5 + r * 1.1, ROOM_W - 0.4, 0.1);
+      break;
+    case 'arcade': {
+      // neon stripes, a disco ball
+      const cols = ['#ff4fa3', '#4fc3f7', '#ffd166'];
+      for (let k = 0; k < 3; k++) {
+        ctx.fillStyle = cols[(k + Math.floor(t * 2)) % 3]!;
+        ctx.fillRect(x0, f + 4.6 + k * 0.25, ROOM_W, 0.08);
+      }
+      ctx.fillStyle = '#c0c8d0';
+      ctx.beginPath();
+      ctx.arc(x0 + 9, f + 5.6, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 6; k++) ctx.fillRect(x0 + 8.75 + hash01(k, Math.floor(t * 4)) * 0.4, f + 5.35 + hash01(k + 3, Math.floor(t * 4)) * 0.4, 0.08, 0.08);
+      break;
+    }
+    case 'haunted': {
+      // cobwebs in the corners, a crooked portrait whose eyes follow you
+      ctx.strokeStyle = 'rgba(230,230,240,0.5)';
+      ctx.lineWidth = 0.03;
+      for (const [cx, dir] of [[x0, 1], [x0 + ROOM_W, -1]] as const) {
+        ctx.beginPath();
+        for (let k = 0; k < 5; k++) {
+          ctx.moveTo(cx, f + ROOM_H);
+          ctx.lineTo(cx + dir * 1.6 * Math.cos((k * Math.PI) / 8), f + ROOM_H - 1.6 * Math.sin((k * Math.PI) / 8));
+        }
+        for (let r = 1; r <= 3; r++) {
+          ctx.moveTo(cx + dir * 0.5 * r, f + ROOM_H);
+          ctx.quadraticCurveTo(cx + dir * 0.4 * r, f + ROOM_H - 0.4 * r, cx, f + ROOM_H - 0.5 * r);
+        }
+        ctx.stroke();
+      }
+      if (storey === 0) {
+        ctx.save();
+        ctx.translate(x0 + 8, f + 3.6);
+        ctx.rotate(0.08);
+        ctx.fillStyle = '#3a2a1a';
+        ctx.fillRect(-0.7, -0.9, 1.4, 1.8);
+        ctx.fillStyle = '#6a6070';
+        ctx.fillRect(-0.55, -0.75, 1.1, 1.5);
+        const look = Math.max(-0.08, Math.min(0.08, (R.cam.x - (x0 + 8)) * 0.02));
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(-0.25, 0.15, 0.18, 0.1);
+        ctx.fillRect(0.07, 0.15, 0.18, 0.1);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(-0.19 + look, 0.16, 0.06, 0.08);
+        ctx.fillRect(0.13 + look, 0.16, 0.06, 0.08);
+        ctx.restore();
+      }
+      break;
+    }
+    case 'lighthouse':
+      // portholes, a life ring, and up top the light turning
+      ctx.fillStyle = '#9fd3ea';
+      for (const u of [0.3, 0.7]) {
+        ctx.beginPath();
+        ctx.arc(x0 + ROOM_W * u, f + 3.4, 0.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#7a8a9a';
+        ctx.lineWidth = 0.12;
+        ctx.stroke();
+      }
+      if (storey === 0) {
+        ctx.strokeStyle = '#e53935';
+        ctx.lineWidth = 0.18;
+        ctx.beginPath();
+        ctx.arc(x0 + 15.5, f + 3, 0.45, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (storey === 2) {
+        const a = t * 1.5;
+        ctx.fillStyle = 'rgba(255,240,170,0.18)';
+        ctx.beginPath();
+        ctx.moveTo(x0 + 8, f + 1.6);
+        ctx.lineTo(x0 + 8 + Math.cos(a) * 9, f + 1.6 + Math.sin(a) * 2 + 1);
+        ctx.lineTo(x0 + 8 + Math.cos(a) * 9, f + 1.6 + Math.sin(a) * 2 - 1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+  }
 }

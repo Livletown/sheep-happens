@@ -1,4 +1,5 @@
 /** window.__sheep: hooks used by the Playwright tests (and handy for debugging). */
+import { scatterThing } from '../entities/sections';
 import type { App } from '../main';
 import type { CreatureType, DeathKind } from '../entities/types';
 import { EFFECT_NAMES, type EffectId } from '../data/effects';
@@ -73,6 +74,10 @@ export function installTestApi(app: App): void {
     camera() {
       const c = app.renderer.cam;
       return { x: c.x, y: c.y, ppm: c.ppm, w: c.w, h: c.h };
+    },
+    /** one of the street's scattered things (a spec to give to createObj) */
+    scatterThing(kind: string, x: number, gy: number) {
+      return scatterThing(kind, x, gy);
     },
     teleportPlayer(x: number) {
       const g = app.game;

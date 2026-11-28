@@ -18,6 +18,7 @@ import { drawBackdrop } from './drawBackdrop';
 import { Textures, texFor } from './textures';
 import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
+import { drawFunny, drawGhost, drawOverlays, FUNNY_TAGS } from './drawThings';
 import { roomAt } from '../core/world';
 import { pavedAt } from '../data/sections';
 import type { Layout } from '../input/gestures';
@@ -253,6 +254,8 @@ export class Renderer {
 
     // creatures
     for (const c of g.creatures.list) if (c.alive) drawCreature(this, c, this.t);
+    this.worldXf();
+    drawGhost(this, g);
     // player
     this.worldXf();
     drawPlayer(this, g, this.t);
@@ -282,6 +285,7 @@ export class Renderer {
     this.lighting(g);
     // flash
     this.screenXf();
+    drawOverlays(this, g, cam.w, cam.h);
     if (g.flash > 0.01) {
       ctx.globalAlpha = Math.min(0.75, g.flash);
       ctx.fillStyle = '#fffbe8';
@@ -394,6 +398,12 @@ export class Renderer {
     if (o.tag === 'mushroom') {
       this.drawMushroomObj(o, s);
       ctx.globalAlpha = 1;
+      return;
+    }
+    if (FUNNY_TAGS.has(o.tag)) {
+      drawFunny(this, o, s, this.t);
+      if (v[FUNGUS]! > 0.02) this.fungusSpots(g, o, s);
+      if (fade < 1) ctx.globalAlpha = 1;
       return;
     }
     this.path(o.poly, s);

@@ -197,7 +197,7 @@ export function texFor(mat: string): TexName | null {
     case 'wood': case 'rotwood': case 'charcoal': return 'wood';
     case 'stone': return 'stone';
     case 'metal': case 'carbody': case 'castiron': return 'metal';
-    case 'plastic': case 'porcelain': case 'glass': case 'ice': return 'plastic';
+    case 'plastic': case 'porcelain': case 'glass': case 'ice': case 'rubber': return 'plastic';
     case 'leaves': case 'fruit': return 'leaves';
     case 'hay': case 'amadou': case 'husk': return 'hay';
     default: return null;

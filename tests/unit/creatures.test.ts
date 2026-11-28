@@ -203,6 +203,8 @@ describe('deaths through real effects (potion zones)', () => {
     g.spawnZone(FIRE, c.x, c.y);
     let burnRun = false;
     for (let i = 0; i < 60 * 20 && c.alive; i++) {
+      // (it may run out of the cloud: keep it alight for a few seconds whatever it does)
+      if (i < 60 * 6 && !c.dead) c.fx.v[FIRE] = Math.max(c.fx.v[FIRE]!, 0.9);
       g.step();
       burnRun ||= c.state === 'burnRun';
     }

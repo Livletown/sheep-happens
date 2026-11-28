@@ -43,6 +43,7 @@ export class RoomSystem {
     if (!b || !b.bid) return undefined;
     const k = this.storey(i);
     const def = BUILDINGS[b.bid];
+    if (k > 0 && def.levels?.[k - 1]) return def.levels[k - 1];
     if (k === 0 || def.interior === 'cave') return def.room; // deeper chambers of a cave / mine look alike
     if (b.bid === 'office') return UPPER_FLOORS[1]; // offices all the way up
     return UPPER_FLOORS[(b.room + k * 2) % UPPER_FLOORS.length];
@@ -76,6 +77,7 @@ export class RoomSystem {
         c.enteringFrom = 0;
         c.stationed = true;
         if (n.carries) c.carries = n.carries;
+        if (n.name && n.lines) c.talk = { name: n.name, lines: n.lines, i: 0, cd: 0 };
       }
     }
   }

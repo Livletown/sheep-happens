@@ -36,18 +36,18 @@ export const SECTIONS: readonly SectionDef[] = [
   {
     id: 'town', name: 'Old Town', x0: 0, x1: 100, ground: 'asphalt', hills: 0.35, ledges: 0,
     sites: ['car', 'bins', 'bushes', 'booth', 'car'], extras: ['car', 'bins', 'bushes'], nExtras: 1,
-    scatter: ['hydrant', 'hydrant', 'bin', 'bin', 'gnome'], nScatter: 5,
+    scatter: ['hydrant', 'hydrant', 'bin', 'bin', 'gnome', 'cone', 'cone', 'vending'], nScatter: 7,
     people: ['villager', 'villager', 'villager', 'chicken'], nPeople: 6,
   },
   {
     id: 'farm', name: 'The Farm', x0: 100, x1: 160, ground: 'grass', hills: 1, ledges: 2,
-    sites: ['hut', 'tower', 'greenhouse', 'shed', 'hay', 'quarry'], extras: ['fence', 'crates', 'melons'], nExtras: 1,
+    sites: ['hut', 'tower', 'greenhouse', 'shed', 'hay', 'freezer'], extras: ['fence', 'crates', 'melons'], nExtras: 1,
     scatter: ['crate', 'melon'], nScatter: 2,
     people: ['sheep', 'sheep', 'cow', 'chicken'], nPeople: 6,
   },
   {
     id: 'forest', name: 'Whispering Woods', x0: 160, x1: 290, ground: 'forest', hills: 1.2, ledges: 1,
-    sites: ['hut', 'logpile', 'hive', 'boulders', 'logpile', 'hive'], extras: ['boulders', 'logpile', 'crates'], nExtras: 2,
+    sites: ['hut', 'logpile', 'hive', 'swordstone', 'boulders', 'logpile', 'hive'], extras: ['boulders', 'logpile', 'crates'], nExtras: 2,
     scatter: ['log', 'boulder', 'hive'], nScatter: 4,
     people: ['sheep', 'chicken', 'villager', 'cow'], nPeople: 5,
   },
@@ -60,19 +60,19 @@ export const SECTIONS: readonly SectionDef[] = [
   {
     id: 'harbour', name: 'Rusty Harbour', x0: 390, x1: 520, ground: 'concrete', hills: 0.15, ledges: 0,
     sites: ['containers', 'gastanks', 'fuel', 'containers', 'toilets', 'crates'], extras: ['containers', 'fuel', 'gastanks'], nExtras: 2,
-    scatter: ['fuel', 'gas', 'crate', 'toilet'], nScatter: 4,
+    scatter: ['fuel', 'gas', 'crate', 'toilet', 'duck', 'duck', 'vending', 'extinguisher'], nScatter: 7,
     people: ['villager', 'villager', 'villager'], nPeople: 5,
   },
   {
     id: 'suburbs', name: 'Sleepy Suburbs', x0: 520, x1: 650, ground: 'lawn', hills: 0.4, ledges: 0,
     sites: ['garden', 'car', 'garden', 'piano', 'bins', 'garden'], extras: ['car', 'bushes', 'melons'], nExtras: 2,
-    scatter: ['gnome', 'gnome', 'bin', 'hydrant', 'melon'], nScatter: 5,
+    scatter: ['gnome', 'gnome', 'bin', 'hydrant', 'melon', 'flamingo', 'flamingo', 'pinata', 'gnome'], nScatter: 8,
     people: ['villager', 'villager', 'chicken', 'villager'], nPeople: 6,
   },
   {
     id: 'downtown', name: 'Downtown', x0: 650, x1: 800, ground: 'asphalt', hills: 0.2, ledges: 0,
     sites: ['car', 'atms', 'booth', 'statue', 'car', 'bins', 'melons'], extras: ['car', 'atms', 'bushes'], nExtras: 2,
-    scatter: ['hydrant', 'atm', 'bin', 'hydrant'], nScatter: 4,
+    scatter: ['hydrant', 'atm', 'bin', 'hydrant', 'cone', 'vending', 'extinguisher'], nScatter: 6,
     people: ['villager', 'villager', 'villager', 'villager'], nPeople: 7,
   },
 ];

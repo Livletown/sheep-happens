@@ -7,7 +7,8 @@ export type RB = RAPIER.RigidBody;
 export type Col = RAPIER.Collider;
 
 export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket' | 'car' | 'bin' | 'bush' | 'booth' | 'hydrant'
-  | 'gas' | 'fuel' | 'gnome' | 'piano' | 'melon' | 'hive' | 'toilet' | 'atm' | 'bbq' | 'container' | 'log' | 'boulder' | 'minecart' | 'statue2';
+  | 'gas' | 'fuel' | 'gnome' | 'piano' | 'melon' | 'hive' | 'toilet' | 'atm' | 'bbq' | 'container' | 'log' | 'boulder' | 'minecart' | 'statue2'
+  | 'duck' | 'flamingo' | 'cone' | 'vending' | 'jukebox' | 'extinguisher' | 'pinata' | 'cuckoo' | 'arcade' | 'gator' | 'button' | 'book' | 'redbook' | 'golden' | 'can' | 'gnomeking' | 'swordstone' | 'replica';
 
 export interface Obj {
   kind: 'obj';
@@ -173,6 +174,8 @@ export interface Creature {
   lastScream: number;
   /** something it carries (the baker's fire potion); police carry their weapons */
   carries?: import('../data/items').Item;
+  /** a character with a name and things to say (story NPCs) */
+  talk?: { name: string; lines: readonly string[]; i: number; cd: number };
   /** it has dropped what it carried */
   looted: boolean;
   /** police: the wanted level when he was sent (decides his kit) */

@@ -13,18 +13,20 @@ export interface PieceSpec {
   tag: ObjTag;
   /** something to find inside (released when it breaks) */
   holds?: Item;
+  /** it also lets the find out when it burns / is electrified */
+  releaseOn?: 'elec' | 'fire';
   /** potion that spills out when it breaks (fire hydrant: water) */
   payload?: number;
 }
 
 export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt' | 'quarry' | 'car' | 'bins' | 'bushes' | 'booth'
   | 'logpile' | 'hive' | 'boulders' | 'minecart' | 'explosives' | 'gastanks' | 'fuel' | 'containers' | 'toilets'
-  | 'garden' | 'piano' | 'melons' | 'atms' | 'statue';
+  | 'garden' | 'piano' | 'melons' | 'atms' | 'statue' | 'swordstone' | 'freezer';
 
 /** what stands in the town's street / in the farmland */
 export const TOWN_KINDS: readonly StructureKind[] = ['car', 'bins', 'bushes', 'booth'];
 export const FARM_KINDS: readonly StructureKind[] = ['hut', 'tower', 'greenhouse', 'shed', 'hay'];
-export const FARM_EXTRAS: readonly StructureKind[] = ['fence', 'crates', 'hay', 'quarry'];
+export const FARM_EXTRAS: readonly StructureKind[] = ['fence', 'crates', 'hay'];
 
 export interface StructureDef {
   width: number;
@@ -150,6 +152,25 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       const t = crate(out, cx, gy);
       crate(out, cx - 0.42, t);
       crate(out, cx + 0.9, gy, 0.6);
+    },
+  },
+  // the sword in the stone (forest): only a sledgehammer (or a blast) cracks it
+  swordstone: {
+    width: 2.2,
+    build(cx, gy, _rng, out) {
+      box(out, 'stone', cx, gy, 1.5, 0.95, 'swordstone');
+      out[out.length - 1]!.holds = { kind: 'weapon', i: 0 };
+    },
+  },
+  // the dairy's chest freezer (farm): the frost potion keeps cold in it. Melt it or smash it.
+  freezer: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      box(out, 'plastic', cx - 0.3, gy, 1.3, 0.8, 'crate');
+      const fr = out[out.length - 1]!;
+      fr.holds = { kind: 'potion', i: 4 };
+      fr.releaseOn = 'fire';
+      box(out, 'metal', cx + 0.75, gy, 0.42, 0.8, 'block'); // a milk churn
     },
   },
   quarry: {

@@ -2,7 +2,7 @@
  * Material table. `strength` is the velocity change (m/s) a single impulse must
  * cause in the body to break it (scale-independent).
  */
-export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom' | 'rotwood' | 'amadou' | 'husk' | 'charcoal' | 'carbody' | 'plastic' | 'leaves' | 'castiron' | 'porcelain' | 'fruit';
+export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom' | 'rotwood' | 'amadou' | 'husk' | 'charcoal' | 'carbody' | 'plastic' | 'leaves' | 'castiron' | 'porcelain' | 'fruit' | 'rubber' | 'paper';
 
 export interface Material {
   id: MaterialId;
@@ -47,6 +47,9 @@ export const MATERIALS: Record<MaterialId, Material> = {
   castiron: { id: 'castiron', density: 3.2, strength: 7, friction: 0.6, restitution: 0.1, flammability: 0, organic: false, conductive: true, acidResist: 0.2, burnTime: 0, minPieces: 2, maxPieces: 3, palette: ['#c0392b'], outline: '#5a1a14', debris: '#7a2a22', powder: '#a0522d', sound: 'metal' },
   porcelain: { id: 'porcelain', density: 2.0, strength: 5, friction: 0.4, restitution: 0.1, flammability: 0, organic: false, conductive: false, acidResist: 0.8, burnTime: 0, minPieces: 3, maxPieces: 4, palette: ['#f4f4f0'], outline: '#8a8f96', debris: '#ffffff', powder: '#f4f4f0', sound: 'glass' },
   fruit: { id: 'fruit', density: 0.9, strength: 4, friction: 0.7, restitution: 0.15, flammability: 0.1, organic: true, conductive: true, acidResist: 0, burnTime: 2, minPieces: 2, maxPieces: 3, palette: ['#3f8a3a', '#4c9a40'], outline: '#1f4a1c', debris: '#e2483c', powder: '#b8423a', sound: 'soft' },
+  // toys and junk: bouncy rubber, flimsy paper
+  rubber: { id: 'rubber', density: 0.3, strength: 6, friction: 0.8, restitution: 0.65, flammability: 0.6, organic: false, conductive: false, acidResist: 0.3, burnTime: 4, minPieces: 2, maxPieces: 3, palette: ['#ffd84a'], outline: '#6b4a1a', debris: '#ffd84a', powder: '#e8d28a', sound: 'soft' },
+  paper: { id: 'paper', density: 0.4, strength: 3, friction: 0.7, restitution: 0.05, flammability: 1, organic: true, conductive: false, acidResist: 0, burnTime: 2, minPieces: 2, maxPieces: 3, palette: ['#e9dcc0', '#c9a15a', '#7a3a8a', '#3b6ea5'], outline: '#4a3a2a', debris: '#efe6d0', powder: '#d8ccb0', sound: 'soft' },
   husk: { id: 'husk', density: 0.4, strength: 3, friction: 0.7, restitution: 0.05, flammability: 0.8, organic: true, conductive: false, acidResist: 0, burnTime: 3, minPieces: 3, maxPieces: 4, palette: ['#d9c79a', '#cdb98a'], outline: '#6b5a3a', debris: '#c2ad7c', powder: '#d9c79a', sound: 'soft' },
 };
 

@@ -245,7 +245,7 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   const hs = p.hatSwing;
   const bx = hx, by = hy + 0.13;
   {
-  ctx.fillStyle = HAT;
+  ctx.fillStyle = p.golden ? '#e8b923' : HAT;
   ctx.strokeStyle = OUT;
   ctx.lineWidth = 0.04;
   // brim (wide, droopy)
@@ -264,7 +264,7 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.fill();
   ctx.stroke();
   // band + patch on the hat
-  ctx.fillStyle = HAT_DARK;
+  ctx.fillStyle = p.golden ? '#b8860b' : HAT_DARK;
   ctx.fillRect(bx - 0.21, by + 0.02, 0.42, 0.06);
   ctx.fillStyle = PATCH2;
   ctx.fillRect(bx + f * 0.02, by + 0.14, 0.08, 0.07);

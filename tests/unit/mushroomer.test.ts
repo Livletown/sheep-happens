@@ -212,14 +212,14 @@ describe('police alert decays slowly when nothing chaotic happens', () => {
 describe('the town reacts to the world in front of it', () => {
   it('a row of buildings hides the horizon; every enterable building once; trees, benches, lamps, fountain, ice-cream cart', () => {
     const g = world();
-    const far = g.backdrop.items.filter((i) => i.layer === 'far' && i.x < TOWN_W).sort((a, b) => a.x - b.x);
+    const far = g.backdrop.items.filter((i) => i.layer === 'far' && i.x - i.w / 2 < TOWN_W).sort((a, b) => a.x - b.x);
     // edge to edge over the whole town (the farm's buildings stand apart)
     expect(far[0]!.x - far[0]!.w / 2).toBeLessThan(0);
     expect(far[far.length - 1]!.x + far[far.length - 1]!.w / 2).toBeGreaterThan(TOWN_W);
     for (let k = 1; k < far.length; k++) expect(far[k]!.x - far[k]!.w / 2 - (far[k - 1]!.x + far[k - 1]!.w / 2)).toBeLessThan(0.01);
     expect(far.every((b) => b.h >= 7)).toBe(true);
     const ids = g.backdrop.doors.map((d) => d.bid).sort();
-    expect(ids).toEqual(['apothecary', 'bakery', 'bank', 'cabin', 'cafe', 'cave', 'fireworks', 'house', 'house', 'lab', 'minehead', 'museum', 'office', 'pawnshop', 'police', 'powerhouse', 'warehouse2']);
+    expect(ids).toEqual(['apothecary', 'arcade', 'bakery', 'bank', 'bunker', 'cabin', 'cafe', 'cave', 'fireworks', 'haunted', 'house', 'house', 'lab', 'library', 'lighthouse', 'minehead', 'museum', 'office', 'outfall', 'pawnshop', 'police', 'powerhouse', 'townhall', 'warehouse2']);
     const kinds = new Set(g.backdrop.items.map((i) => i.kind));
     for (const k of ['tree', 'fountain', 'icecart']) expect(kinds.has(k as never), k).toBe(true);
     g.destroy();
@@ -229,7 +229,7 @@ describe('the town reacts to the world in front of it', () => {
     const g = world();
     const h = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 20)!;
     for (let i = 0; i < 60 * 150 && h.burnt < 1; i++) {
-      if (i % 6 === 0) g.ground.add('ember', h.x - 3, h.x + 3, 0.25);
+      if (i % 6 === 0) g.ground.add('ember', h.x - 4.5, h.x + 4.5, 0.25);
       g.step();
     }
     expect(h.burnt).toBeGreaterThan(0.9);
@@ -239,7 +239,8 @@ describe('the town reacts to the world in front of it', () => {
 
   it('a building fire spreads only if its one roll said so (rarely)', () => {
     const g = world();
-    const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
+    // (only the scenery near the wizard is simulated)
+    const far = g.backdrop.items.filter((i) => i.layer === 'far' && Math.abs(i.x - g.player.x) < 60).sort((a, b) => a.x - b.x);
     // the roll: about one fire in ten spreads
     let spreads = 0;
     for (let k = 0; k < 200; k++) {

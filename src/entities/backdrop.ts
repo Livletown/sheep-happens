@@ -415,10 +415,10 @@ export class Backdrop {
       it.frost = clamp01(it.frost + (frostIn * tu.frostGain - BACK_DECAY.frost - it.fire * 0.5) * dt);
       if (it.kind === 'icecart') {
         it.frost = Math.max(it.frost, it.fire > 0.3 ? 0 : 0.6);
-        // heat it up or smash it: the frost potion inside rolls out
+        // heat it up or smash it: no more ice cream (the frost potion lives in the farm's freezer now)
         if (!it.ruined && (it.fire > 0.3 || it.damage > 0.3)) {
           it.ruined = true;
-          g.pickups.add({ kind: 'potion', i: 4 }, it.x, g.terrain.groundAt(it.x) + 0.5);
+          g.things.coins(it.x, g.terrain.groundAt(it.x) + 1, 6);
         }
       }
       it.wet = clamp01(it.wet + (wetIn * tu.wetGain - BACK_DECAY.wet - it.fire * 0.2) * dt);
