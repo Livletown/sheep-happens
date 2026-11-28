@@ -10,7 +10,7 @@ import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
 import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
 import { weaponDef } from '../data/tools';
 import { CRIME } from './police';
-import { WORLD_W, regionX0, regionX1, sameRegion } from '../core/world';
+import { WORLD_W, regionX0, regionX1, sameRegion, roomAt, roomX0, ROOM_EXIT_DX } from '../core/world';
 import { L_CONFETTI, L_CHIP } from './ground';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MATERIALS } from '../data/materials';
@@ -87,7 +87,7 @@ export class CreatureSystem {
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
       mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
-      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x, policeHitT: 0,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -381,6 +381,7 @@ export class CreatureSystem {
         if (c.limpT <= 0 && !c.dead) c.state = c.fleeT > 0 ? 'flee' : 'wander';
       } else if (c.state === 'burnRun') {
         c.stateT -= dt;
+        if (g.rng.chance(dt * 2)) this.scream(c, 1);
         if (g.rng.chance(dt * 1.5)) c.dir = -c.dir || 1;
         if (c.stateT <= 0) {
           c.fx.charred = true;
@@ -507,7 +508,7 @@ export class CreatureSystem {
         const left = g.player.x < ARENA_W / 2;
         const c = this.spawn('police', left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
         if (c) {
-          g.sound('whistle', c.x, 0.9);
+          g.sound('hey', c.x, 0.9);
           g.popups.add(COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
         }
       }
@@ -695,7 +696,17 @@ export class CreatureSystem {
     const stars = g.wanted.stars;
     if (stars === 0) {
       // officers stationed indoors (police station) just go about their business
-      if (regionX0(c.x) > 0) return false;
+      if (regionX0(c.x) > 0 && c.stationed) return false;
+      // an officer who followed you inside walks back out through the door
+      const r = roomAt(c.x);
+      if (r >= 0) {
+        const ex = roomX0(r) + ROOM_EXIT_DX;
+        c.state = 'wander';
+        c.dir = Math.abs(ex - c.x) < 0.8 ? 0 : Math.sign(ex - c.x);
+        const d = g.backdrop.doors[r];
+        if (c.dir === 0 && d) this.teleport(c, d.doorX);
+        return true;
+      }
       // off duty: walk out and leave
       const edge = c.x < ARENA_W / 2 ? 0.8 : ARENA_W - 0.8;
       c.dir = edge > c.x ? 1 : -1;
@@ -707,13 +718,23 @@ export class CreatureSystem {
     if (c.state === 'flee' && c.fleeT > 0) return false;
     const p = g.player;
     if (!sameRegion(p.x, c.x)) {
-      // the wizard is inside a building: wait for him at its door
+      // the wizard went into a building: go to its door, then follow him in
       const door = g.chaseX(c.x);
       const ddx = door - c.x;
       c.state = 'wander';
       c.enteringFrom = 0;
       c.dir = Math.abs(ddx) < 1.2 ? 0 : Math.sign(ddx);
       if (c.dir !== 0 && c.dir !== c.facing && g.time - c.lastTurn > 0.5) this.turn(c);
+      if (c.dir === 0 && roomAt(c.x) < 0) {
+        c.doorT += dt;
+        const r = roomAt(p.x);
+        if (c.doorT > 1.2 && r >= 0) {
+          c.doorT = 0;
+          this.teleport(c, roomX0(r) + ROOM_EXIT_DX + 1.2);
+          g.sound('wood', c.x, 0.7);
+          g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
+        }
+      } else c.doorT = 0;
       return true;
     }
     const dx = p.x - c.x, dy = p.y - c.y;
@@ -745,6 +766,23 @@ export class CreatureSystem {
       if (R.chance(0.3)) g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.7, 0.9);
     }
     return true;
+  }
+
+  /** Move a whole creature (all its parts) to stand at x (through a door). */
+  teleport(c: Creature, x: number): void {
+    const g = this.g;
+    const gy = Math.max(g.terrain.groundAt(x - 0.5), g.terrain.groundAt(x), g.terrain.groundAt(x + 0.5));
+    const dx = x - c.torso.x, dy = gy + c.standH + 0.05 - c.torso.y;
+    for (const p of c.parts) {
+      const t = p.body.translation();
+      p.body.setTranslation({ x: t.x + dx, y: t.y + dy }, true);
+      p.body.setLinvel({ x: 0, y: 0 }, true);
+      p.body.setAngvel(0, true);
+      p.x = t.x + dx;
+      p.y = t.y + dy;
+    }
+    c.x = c.torso.x;
+    c.y = c.torso.y;
   }
 
   /** Blood spray at (x, y) along (dx, dy). */
@@ -866,12 +904,21 @@ export class CreatureSystem {
       c.fleeX = fromX;
       return;
     }
-    if (c.state !== 'flee') this.g.sound(this.def(c).voice, c.x, 0.6);
+    if (c.state !== 'flee') this.scream(c, 0.7);
     c.state = 'flee';
     c.fleeT = Math.max(c.fleeT, t);
     c.fleeX = fromX;
     c.panicT = Math.max(c.panicT, 1.2);
     c.enteringFrom = 0;
+  }
+
+  /** A cry of fear / pain: people shriek, animals use their voice (not too often per creature). */
+  scream(c: Creature, vol: number): void {
+    const g = this.g;
+    if (g.time - c.lastScream < 1.1) return;
+    c.lastScream = g.time;
+    const human = c.type === 'villager' || c.type === 'police';
+    g.sound(human ? (g.rng.chance(0.6) ? 'shriek' : this.def(c).voice) : this.def(c).voice, c.x, vol);
   }
 
   limp(c: Creature, t: number): void {

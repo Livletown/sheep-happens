@@ -155,6 +155,12 @@ export interface Creature {
   targetX: number;
   /** >0 for a few seconds after a police bullet / taser hit: what happens to it is not your crime */
   policeHitT: number;
+  /** lives in a building (furnished room): stays there */
+  stationed: boolean;
+  /** seconds waited at a building door (police follow you in) */
+  doorT: number;
+  /** game time of its last scream (throttle) */
+  lastScream: number;
 }
 
 export interface Projectile {

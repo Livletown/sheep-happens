@@ -116,3 +116,46 @@ test('the town burns, rots and freezes (screenshots)', async ({ page }, info) =>
   await shot(page, info, 'city-town-states');
   await noErrors(page, c);
 });
+
+test('fire looks like fire; a burning building burns inside too; police follow you in', async ({ page }, info) => {
+  const c = await openGame(page, 'seed=12345&manual=1');
+  await start(page);
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    s.clearCreatures();
+    s.teleportPlayer(30);
+    const gy = g.terrain.groundAt(33);
+    for (let k = 0; k < 3; k++) {
+      const o = g.createObj('wood', [-0.4, -0.4, 0.4, -0.4, 0.4, 0.4, -0.4, 0.4], 32.5 + k * 0.85, gy + 0.41, 0, 'crate');
+      o.fx.v[0] = 1;
+    }
+  });
+  await step(page, 50);
+  await page.evaluate(() => (window as any).__sheep.zoom(2.2));
+  await step(page, 4);
+  await shot(page, info, 'fire-closeup');
+  await page.evaluate(() => (window as any).__sheep.zoom(1));
+  // the bakery burns: go in
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    const d = g.backdrop.doors.find((k: any) => k.bid === 'bakery');
+    d.fire = 1;
+    d.burnt = 0.3;
+    s.teleportPlayer(d.doorX);
+    g.useDoor();
+    g.creatures.policeEnabled = true;
+    g.wanted.add(40);
+    const cop = g.creatures.spawn('police', Math.min(95, d.doorX + 6), 0);
+    cop.enteringFrom = 0;
+  });
+  await step(page, 60 * 6);
+  await page.waitForTimeout(400);
+  await shot(page, info, 'fire-inside-cop');
+  const r = await page.evaluate(() => {
+    const g = (window as any).__sheep.game;
+    const room = Math.floor((g.player.x - 120 + 3) / 24);
+    return { copsIn: g.creatures.list.filter((k: any) => k.type === 'police' && k.x > 110 && Math.floor((k.x - 120 + 3) / 24) === room).length };
+  });
+  expect(r.copsIn).toBeGreaterThanOrEqual(1);
+  await noErrors(page, c);
+});

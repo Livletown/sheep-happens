@@ -165,6 +165,8 @@ export class Game {
 
   // input
   input = { moveX: 0, jump: false };
+  /** how much fire and acid there is around the wizard (0..1, for the ambient sounds) */
+  readonly amb = { fire: 0, acid: 0 };
 
   stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0, tinderBlasts: 0 };
 
@@ -741,6 +743,38 @@ export class Game {
     }
     this.sound('crumble', x, 0.4);
     this.removeObj(o);
+  }
+
+  /** Measure the fire and acid around the wizard for the ambient roar / fizz (10 Hz). */
+  private ambience(): void {
+    const px = this.player.x, room = roomAt(px);
+    let fire = 0, acid = 0;
+    for (const o of this.objs) {
+      if (!o.alive || Math.abs(o.x - px) > 14 || roomAt(o.x) !== room) continue;
+      if (o.fx.v[FIRE]! >= FX.fire.burningAt) fire += o.fx.v[FIRE]! * 0.22;
+      else if (o.fx.charred && o.fx.v[FIRE]! > 0.05) fire += 0.04;
+      acid += o.fx.v[ACID]! * 0.35;
+    }
+    for (const c of this.creatures.list) {
+      if (!c.alive || Math.abs(c.x - px) > 14) continue;
+      if (c.fx.v[FIRE]! >= FX.fire.burningAt || c.state === 'burnRun') fire += 0.25;
+      if (c.state === 'acidPop') acid += 0.6;
+      acid += c.fx.v[ACID]! * 0.3;
+    }
+    if (this.player.burning) fire += 0.35;
+    if (room < 0) {
+      const gr = this.ground, i0 = gr.cell(px - 12), i1 = gr.cell(px + 12);
+      for (let i = i0; i <= i1; i++) {
+        fire += gr.ember[i]! * 0.02;
+        acid += gr.acid[i]! * 0.012;
+      }
+      for (const it of this.backdrop.items) if (it.fire > 0.3 && Math.abs(it.x - px) < 20) fire += it.fire * (it.layer === 'far' ? 0.5 : 0.25);
+    } else {
+      const b = this.backdrop.doors[room];
+      if (b && b.fire > 0.3) fire += b.fire * 0.8;
+    }
+    this.amb.fire = Math.min(1, fire);
+    this.amb.acid = Math.min(1, acid);
   }
 
   /** A jar / bottle with something in it breaks: its contents spill out as a cloud. */
@@ -1417,6 +1451,7 @@ export class Game {
     this.backdrop.tick(dt);
     this.wild.tick(dt);
     this.rooms.tick(dt);
+    this.ambience();
     this.ground.tick(dt);
     if (this.ground.ev.morels > 0) this.sound('pop', this.player.x, 0.2);
     this.groundBubbles();

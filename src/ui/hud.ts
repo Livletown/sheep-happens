@@ -76,12 +76,9 @@ export class Hud {
     if (tool !== 'weapon') this.setWeaponsOpen(false);
   }
 
-  /** Something new was found: select it and say so. */
+  /** Something new was found: say so (the selected tool stays what it was: you choose). */
   onFound(it: Item): void {
-    if (it.kind === 'tool') this.selectTool(it.id);
-    else if (it.kind === 'weapon') this.selectWeapon(it.i);
-    else this.selectPotion(it.i);
-    this.showName('Found: ' + itemName(it), 2200);
+    this.showName('Found: ' + itemName(it) + ' (now in your bag)', 2400);
   }
 
   private lockedHint(it: Item, strain?: number): boolean {

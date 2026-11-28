@@ -31,18 +31,25 @@ const T = (o: Partial<BackTuning>): BackTuning => ({
 });
 
 export const BACK_TUNING: Record<BackKind, BackTuning> = {
-  building: T({ burnTime: 60, heatGain: 0.3, rotGain: 0.03, blastDamage: 0.35, canRuin: false }),
-  tree: T({ igniteAt: 0.25, burnTime: 22, heatGain: 0.5, rotGain: 0.06, shroomGain: 0.08, frostGain: 0.3, wetGain: 0.35, acidGain: 0.25, blastDamage: 0.45, blastStrip: 0.9 }),
-  bench: T({ igniteAt: 0.25, burnTime: 12, heatGain: 0.6, rotGain: 0.08, blastDamage: 0.9 }),
-  lamp: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0, blastDamage: 0.7 }),
-  fountain: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0.02, frostGain: 0.5, blastDamage: 0.3, canRuin: false }),
-  icecart: T({ igniteAt: 0.35, burnTime: 15, heatGain: 0.4, frostGain: 0, blastDamage: 0.8, canRuin: false }),
-  haycart: T({ igniteAt: 0.15, burnTime: 10, heatGain: 0.9, rotGain: 0.07, blastDamage: 0.8 }),
+  // buildings are tough: it takes a real blaze in front of them (a burning hut, a grass fire), not
+  // one fire potion, to set them alight; several bombs to gut them; lots of mérule to rot them
+  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false }),
+  tree: T({ igniteAt: 0.4, burnTime: 30, heatGain: 0.22, rotGain: 0.025, shroomGain: 0.05, frostGain: 0.15, wetGain: 0.2, acidGain: 0.1, blastDamage: 0.2, blastStrip: 0.45 }),
+  bench: T({ igniteAt: 0.35, burnTime: 15, heatGain: 0.3, rotGain: 0.03, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.35 }),
+  lamp: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.3 }),
+  fountain: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0.01, frostGain: 0.25, acidGain: 0.1, blastDamage: 0.15, canRuin: false }),
+  icecart: T({ igniteAt: 0.45, burnTime: 18, heatGain: 0.2, frostGain: 0, acidGain: 0.1, blastDamage: 0.3, canRuin: false }),
+  haycart: T({ igniteAt: 0.3, burnTime: 12, heatGain: 0.45, rotGain: 0.03, acidGain: 0.1, blastDamage: 0.35 }),
 };
 
 /** Decay of the passing states (per second). */
 export const BACK_DECAY = { frost: 0.012, wet: 0.02, acid: 0.04, elec: 3, fireOut: 0.05, soot: 0.004 };
-/** Fire jumps from one piece of scenery to the next within this distance (m). */
-export const BACK_SPREAD_DIST = 3.5;
+/** Fire jumps from one piece of scenery to the next within this distance (m)... */
+export const BACK_SPREAD_DIST = 2.5;
+/** ...only from a big fire (above this), and slowly: a neighbour takes about a minute to catch */
+export const BACK_SPREAD_FROM = 0.6;
+export const BACK_SPREAD_RATE = 0.01;
+/** cooling of scenery that is not burning yet (per second) */
+export const BACK_COOL = 0.06;
 /** A burnt-out / gutted building keeps at least this share of its height (it still hides the horizon). */
 export const SHELL_MIN = 0.82;

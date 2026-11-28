@@ -148,7 +148,7 @@ describe('doors and rooms', () => {
     g.destroy();
   });
 
-  it('police wait at the door of the building you are in', () => {
+  it('police follow you into the building you are in, and leave it when the heat is off', () => {
     const g = new Game({ seed: 6, creatures: false, explore: true });
     g.creatures.policeEnabled = true;
     const d = g.backdrop.doors[0]!;
@@ -157,8 +157,22 @@ describe('doors and rooms', () => {
     g.wanted.add(40);
     const cop = g.creatures.spawn('police', Math.min(95, d.doorX + 12), 0)!;
     cop.enteringFrom = 0;
-    steps(g, 60 * 10);
-    expect(Math.abs(cop.x - d.doorX)).toBeLessThan(3);
+    let inside = false;
+    for (let i = 0; i < 60 * 25 && !inside; i++) {
+      g.wanted.add(0.05);
+      g.step();
+      inside = roomAt(cop.x) === d.room;
+    }
+    expect(inside).toBe(true);
+    // the heat goes off: he walks out of the room again
+    g.wanted.crime = 0;
+    g.wanted.add(0);
+    let out = false;
+    for (let i = 0; i < 60 * 30 && !out; i++) {
+      g.step();
+      out = !cop.alive || roomAt(cop.x) < 0;
+    }
+    expect(out).toBe(true);
     g.destroy();
   });
 });
@@ -270,5 +284,48 @@ describe('police shooting each other is not your crime', () => {
     g.creatures.shot(c2, 500, 'player', c2.torso, c2.x, c2.y, 1, 0);
     expect(g.wanted.crime).toBeGreaterThan(b2 + CRIME.killCop * 0.5);
     g.destroy();
+  });
+});
+
+describe('inside and outside belong together', () => {
+  it('when the building burns, flames reach the furniture inside', () => {
+    const g = town();
+    const d = g.backdrop.doors.find((k) => k.bid === 'bakery')!;
+    standAt(g, d.doorX);
+    g.useDoor();
+    steps(g, 10);
+    d.fire = 1;
+    let caught = false;
+    for (let i = 0; i < 60 * 20 && !caught; i++) {
+      d.fire = 1;
+      g.step();
+      caught = g.objs.some((o) => o.alive && roomAt(o.x) === d.room && o.fx.v[FIRE]! >= 0.4);
+    }
+    expect(caught).toBe(true);
+    g.destroy();
+  });
+});
+
+describe('ambient sounds follow what is around you', () => {
+  it('fire and acid around the wizard are measured (silence otherwise)', () => {
+    const g = town(6, false);
+    standAt(g, 30);
+    steps(g, 12);
+    expect(g.amb.fire).toBe(0);
+    expect(g.amb.acid).toBe(0);
+    const o = crate(g, 32);
+    const m = crate(g, 28, 'metal');
+    steps(g, 6);
+    o.fx.v[FIRE] = 1;
+    m.fx.v[2] = 1; // ACID
+    steps(g, 12);
+    expect(g.amb.fire).toBeGreaterThan(0.1);
+    expect(g.amb.acid).toBeGreaterThan(0.1);
+    g.destroy();
+  });
+
+  it('police shout, they never whistle', async () => {
+    const { CREATURES } = await import('../../src/data/creatures');
+    expect(CREATURES.police.voice).toBe('hey');
   });
 });

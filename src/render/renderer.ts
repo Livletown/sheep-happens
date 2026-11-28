@@ -6,7 +6,7 @@ import { POTIONS, potionFor } from '../data/tools';
 import { RES } from '../entities/terrain';
 import type { Game } from '../game';
 import type { Obj, Projectile, Zone } from '../entities/types';
-import { COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from '../fx/particles';
+import { COLORS, color, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from '../fx/particles';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
 import { paintGround, DIRT, drawMiniShroom } from './drawGround';
 import { drawWorldExtras } from './drawExtras';
@@ -29,6 +29,10 @@ export interface UiState {
 }
 
 const TILE = 512;
+/** particle flame colours from hottest to coolest (registered once) */
+const FLAME_RAMP = ['#ffd25a', '#ff9a2a', '#ff5a1f', '#e02a18', '#b81d12'].map((c) => color(c));
+/** drawn flames: base (orange-yellow), body (orange-red), tip (red) */
+const FLAME_RGBA = ['#ffa630', '#ff5a1f', '#e0261a'];
 const SKY_TOP = '#7ec8f0', SKY_BOT = '#d8f1fb';
 
 
@@ -827,23 +831,36 @@ export class Renderer {
     }
   }
 
+  /**
+   * A flame standing on (x, y), w half-width, h height: a column of soft, transparent circles that
+   * keep rising, shrinking and cooling (yellow at the base, orange, then red at the top) and fade
+   * out. Each circle loops on its own phase, so the flame keeps moving. No allocation.
+   */
   flame(x: number, y: number, w: number, h: number, seed: number): void {
-    const ctx = this.ctx;
-    const sway = Math.sin(this.t * 9 + seed) * w * 0.4;
-    ctx.fillStyle = '#ff7b26';
+    const ctx = this.ctx, t = this.t;
+    const n = 7;
+    const speed = 1.6 + (seed % 5) * 0.08;
+    for (let k = 0; k < n; k++) {
+      // 0 at the base -> 1 at the tip
+      const p = (t * speed + k / n + seed * 0.137) % 1;
+      const sway = Math.sin(t * 5 + k * 1.9 + seed) * w * 0.35 * p;
+      const cx = x + sway + Math.sin(k * 2.3 + seed) * w * 0.25 * (1 - p);
+      const cy = y + p * h * 0.9 + w * 0.4;
+      const r = w * (1.05 - p * 0.75);
+      const fade = p < 0.15 ? p / 0.15 : 1 - (p - 0.15) / 0.85;
+      ctx.fillStyle = p < 0.3 ? FLAME_RGBA[0]! : p < 0.6 ? FLAME_RGBA[1]! : FLAME_RGBA[2]!;
+      ctx.globalAlpha = Math.max(0, fade) * 0.55;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // a small bright heart at the base
+    ctx.globalAlpha = 0.5 + 0.15 * Math.sin(t * 17 + seed);
+    ctx.fillStyle = '#ffd25a';
     ctx.beginPath();
-    ctx.moveTo(x - w, y);
-    ctx.quadraticCurveTo(x - w * 0.9, y + h * 0.6, x + sway, y + h);
-    ctx.quadraticCurveTo(x + w * 0.9, y + h * 0.6, x + w, y);
-    ctx.closePath();
+    ctx.arc(x, y + w * 0.45, w * 0.5, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#ffd34d';
-    ctx.beginPath();
-    ctx.moveTo(x - w * 0.5, y);
-    ctx.quadraticCurveTo(x - w * 0.45, y + h * 0.4, x + sway * 0.6, y + h * 0.62);
-    ctx.quadraticCurveTo(x + w * 0.45, y + h * 0.4, x + w * 0.5, y);
-    ctx.closePath();
-    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 
   // ---------------------------------------------------------------- projectiles, zones, decals
@@ -1101,8 +1118,10 @@ export class Renderer {
           ctx.lineTo(x - P.vx[i]! * 0.03, y - P.vy[i]! * 0.03);
           break;
         case P_FLAME: {
-          this.batch(1, col, u * 1.5);
-          const r = s * (0.4 + u * 0.6);
+          // a soft transparent circle: yellow-orange when young, red as it rises, cools and fades
+          const ci = u > 0.8 ? FLAME_RAMP[0]! : u > 0.6 ? FLAME_RAMP[1]! : u > 0.4 ? FLAME_RAMP[2]! : u > 0.2 ? FLAME_RAMP[3]! : FLAME_RAMP[4]!;
+          this.batch(1, ci, Math.min(0.6, u * 0.8));
+          const r = s * (0.5 + 0.7 * (1 - u));
           ctx.moveTo(x + r, y);
           ctx.arc(x, y, r, 0, TAU);
           break;

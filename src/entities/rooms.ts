@@ -7,6 +7,10 @@
 import { BUILDINGS } from '../data/buildings';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MERULE, ARMILLAIRE } from '../data/fungi';
+import { MATERIALS } from '../data/materials';
+import { addEffect } from '../effects/tick';
+import { ROOM_W, ROOM_H } from '../core/world';
+import { color, P_SPARK, P_SMOKE, P_DOT } from '../fx/particles';
 import { ROOM_EXIT_DX, roomAt, roomX0 } from '../core/world';
 import { rectPoly } from '../fracture/geometry';
 import type { BackItem } from './backdrop';
@@ -43,9 +47,55 @@ export class RoomSystem {
     }
     for (const n of def.npcs) {
       const c = g.creatures.spawn(n.type, x0 + n.x, 0);
-      if (c) c.enteringFrom = 0;
+      if (c) {
+        c.enteringFrom = 0;
+        c.stationed = true;
+      }
     }
     g.pickups.add(def.item, x0 + def.itemX, floor + def.itemY);
+  }
+
+  /**
+   * The building acts on its room: when it burns, flames come through the walls and ceiling and
+   * catch what is inside (embers on the floor, burning bits falling); when it rots, the mérule
+   * creeps onto the wooden furniture; a frozen building frosts the room; a blasted one sheds plaster.
+   */
+  private fromOutside(i: number, b: { fire: number; rot: number; strain: number; frost: number; damage: number }, dt: number): void {
+    const g = this.g, R = g.rng;
+    const x0 = roomX0(i), floor = this.floorY(i);
+    const here = roomAt(g.player.x) === i;
+    if (b.fire > 0.3) {
+      if (R.chance(0.25 * b.fire)) g.ground.add('ember', x0 + R.range(0, ROOM_W), x0 + R.range(0, ROOM_W), 0.05 * b.fire);
+      for (const o of g.objs) {
+        if (!o.alive || roomAt(o.x) !== i || o.mat.flammability <= 0) continue;
+        if (R.chance(0.04 * b.fire)) addEffect(o.fx, o.mat, 0, 0.25 * b.fire);
+      }
+      if (here) {
+        // burning bits and smoke under the ceiling
+        for (let k = 0; k < 2; k++) {
+          const x = x0 + R.range(0.5, ROOM_W - 0.5);
+          g.particles.emit(P_SPARK, x, floor + ROOM_H - 0.4, R.range(-0.5, 0.5), R.range(-1.5, -0.3), R.range(0.6, 1.1), 0.05, color('#ffb347'), -6, 0.5);
+          g.particles.emit(P_SMOKE, x, floor + ROOM_H - 0.6, R.range(-0.6, 0.6), R.range(-0.2, 0.2), R.range(1.5, 2.5), R.range(0.4, 0.8), color('#3b3533'), 0, 0.8);
+        }
+      }
+    }
+    if (b.rot > 0.3 && b.strain !== undefined) {
+      for (const o of g.objs) {
+        if (!o.alive || roomAt(o.x) !== i || !o.mat.organic) continue;
+        if (R.chance(0.01 * b.rot)) g.fungi.infect(o.fx, o.mat, b.strain === ARMILLAIRE ? ARMILLAIRE : MERULE, 0.05);
+      }
+    }
+    if (b.frost > 0.4) {
+      for (const o of g.objs) {
+        if (!o.alive || roomAt(o.x) !== i) continue;
+        if (R.chance(0.02)) addEffect(o.fx, o.mat, 4, 0.04 * b.frost);
+      }
+    }
+    if (b.damage > 0.4 && here && R.chance(0.15 * b.damage)) {
+      const x = x0 + R.range(0.5, ROOM_W - 0.5);
+      for (let k = 0; k < 3; k++) g.particles.emit(P_DOT, x + R.range(-0.2, 0.2), floor + ROOM_H - 0.4, R.range(-0.5, 0.5), R.range(-1, 0), R.range(0.8, 1.4), R.range(0.04, 0.08), color('#d8d0c0'), -14, 0.2);
+    }
+    void MATERIALS;
   }
 
   /** The street door the wizard stands at, if any. */
@@ -107,6 +157,7 @@ export class RoomSystem {
         if (v[ELEC]! > 0.3) elec = 1;
       }
       if (fire > 0 && b.burnt < 1) b.fire = Math.min(1, b.fire + fire * 0.06 * dt);
+      this.fromOutside(i, b, dt);
       if (rot > 0) b.rot = Math.min(1, b.rot + rot * 0.02 * dt);
       if (acid > 0) b.etched = Math.min(1, b.etched + acid * 0.01 * dt);
       if (frost > 1) b.frost = Math.min(1, b.frost + frost * 0.02 * dt);

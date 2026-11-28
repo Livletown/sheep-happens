@@ -11,6 +11,7 @@ import type { Game } from '../game';
 import type { Renderer } from './renderer';
 import { mix } from './colors';
 import { drawMiniShroom } from './drawGround';
+import { hash01 } from '../core/rng';
 
 function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill: string, weight = 900): void {
   const ctx = R.ctx, cam = R.cam;
@@ -88,6 +89,118 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
     R.xfWorld();
   }
   decor(R, id, x0, f, sc);
+  if (door) buildingState(R, door, x0, f, top);
+}
+
+/** What happens to the building shows in its room: fire, smoke, rot, frost, cracks, holes. */
+function buildingState(R: Renderer, b: { seed: number; fire: number; burnt: number; rot: number; strain: number; shroom: number; frost: number; damage: number; etched: number; elec: number }, x0: number, f: number, top: number): void {
+  const ctx = R.ctx, t = R.time;
+  if (b.damage > 0.25) {
+    ctx.strokeStyle = 'rgba(50,38,30,0.8)';
+    ctx.lineWidth = 0.05;
+    ctx.beginPath();
+    for (let k = 0; k < Math.round(b.damage * 7); k++) {
+      let px = x0 + hash01(b.seed, k + 300) * ROOM_W, py = top - 0.4;
+      ctx.moveTo(px, py);
+      for (let j = 0; j < 5; j++) {
+        px += (hash01(b.seed, k * 9 + j + 310) - 0.5) * 0.6;
+        py -= 0.4;
+        ctx.lineTo(px, py);
+      }
+    }
+    ctx.stroke();
+    if (b.damage > 0.7) {
+      // blown through: daylight shows through holes in the wall
+      for (let k = 0; k < 2; k++) {
+        const hx = x0 + ROOM_W * (0.2 + 0.6 * hash01(b.seed, k + 320)), hy = f + 3.6 + hash01(b.seed, k + 321) * 1.6;
+        ctx.fillStyle = '#9fd3ee';
+        ctx.beginPath();
+        ctx.ellipse(hx, hy, 0.9 * b.damage, 0.6 * b.damage, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#5a4638';
+        ctx.lineWidth = 0.12;
+        ctx.stroke();
+      }
+    }
+  }
+  if (b.rot > 0.15) {
+    for (let k = 0; k < Math.round(b.rot * 10); k++) {
+      const px = x0 + hash01(b.seed, k + 400) * ROOM_W, py = f + 1 + hash01(b.seed, k + 401) * 4 * b.rot;
+      const r = 0.25 + 0.4 * hash01(b.seed, k + 402) * b.rot;
+      ctx.fillStyle = 'rgba(255,240,215,0.75)';
+      ctx.beginPath();
+      ctx.arc(px, py, r * 1.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#9a5a26';
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  if (b.shroom > 0.2) {
+    const sd = strainDef(b.strain);
+    for (let k = 0; k < Math.round(b.shroom * 6); k++) drawMiniShroom(ctx, b.strain, x0 + 0.5 + hash01(b.seed, k + 450) * (ROOM_W - 1), f + 1.0, 0.16, sd.cap, sd.capDark, sd.stem);
+  }
+  if (b.etched > 0.1) {
+    ctx.strokeStyle = 'rgba(140,200,70,0.7)';
+    ctx.lineWidth = 0.07;
+    ctx.beginPath();
+    for (let k = 0; k < Math.round(b.etched * 8); k++) {
+      const px = x0 + hash01(b.seed, k + 500) * ROOM_W;
+      ctx.moveTo(px, top - 0.5);
+      ctx.lineTo(px + 0.05, f + 1);
+    }
+    ctx.stroke();
+  }
+  if (b.frost > 0.3) {
+    ctx.fillStyle = 'rgba(240,250,255,0.9)';
+    const n = Math.round(b.frost * 16);
+    for (let k = 0; k < n; k++) {
+      const px = x0 + (k + 0.5) * (ROOM_W / n);
+      ctx.beginPath();
+      ctx.moveTo(px - 0.08, top - 0.35);
+      ctx.lineTo(px + 0.08, top - 0.35);
+      ctx.lineTo(px, top - 0.6 - 0.5 * hash01(b.seed, k + 600) * b.frost);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillStyle = `rgba(235,248,255,${0.25 * b.frost})`;
+    ctx.fillRect(x0, f, ROOM_W, top - f);
+  }
+  // a ceiling lamp (flickers with lightning, out once the building burnt)
+  const lx = x0 + ROOM_W * 0.52;
+  ctx.strokeStyle = '#2b2622';
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  ctx.moveTo(lx, top - 0.35);
+  ctx.lineTo(lx, top - 1.1);
+  ctx.stroke();
+  const on = b.burnt < 0.6 && (b.elec > 0.2 ? Math.sin(t * 40) > 0 : true);
+  ctx.fillStyle = on ? '#fff3b0' : '#4a4038';
+  ctx.beginPath();
+  ctx.arc(lx, top - 1.2, 0.18, 0, Math.PI * 2);
+  ctx.fill();
+  if (on) {
+    ctx.fillStyle = b.elec > 0.2 ? 'rgba(255,246,176,0.25)' : 'rgba(255,246,176,0.1)';
+    ctx.beginPath();
+    ctx.arc(lx, top - 1.2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (b.fire > 0.3) {
+    // the building is on fire: smoke under the ceiling, flames along the walls and around the windows
+    const sh = 0.6 + b.fire * 1.6;
+    ctx.fillStyle = `rgba(45,38,36,${0.35 + b.fire * 0.35})`;
+    ctx.fillRect(x0, top - sh, ROOM_W, sh);
+    ctx.fillStyle = `rgba(255,120,40,${0.08 + 0.06 * Math.sin(t * 7)})`;
+    ctx.fillRect(x0, f, ROOM_W, top - f);
+    const n = 3 + Math.round(b.fire * 5);
+    for (let k = 0; k < n; k++) {
+      const fx = x0 + 0.4 + hash01(b.seed, k + 700) * (ROOM_W - 0.8);
+      const fy = k % 3 === 0 ? f + 2.3 : f + 0.05;
+      R.flame(fx, fy, 0.35 + b.fire * 0.3, 0.9 + b.fire * 1.6 * (0.8 + 0.2 * Math.sin(t * 5 + k)), b.seed + k);
+    }
+  }
+  R.xfWorld();
 }
 
 /** Each shop's painted wall decor. */

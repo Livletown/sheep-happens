@@ -301,6 +301,7 @@ export class App {
     this.renderer.render(g, running ? dt : 0, this.input.ui);
     this.lastRenderMs = performance.now() - tr;
     this.audio.flush(g.sounds, cam.x, cam.halfW);
+    this.audio.ambience(running ? g.amb.fire : 0, running ? g.amb.acid : 0, dt);
     this.diag.tick(dt);
   }
 

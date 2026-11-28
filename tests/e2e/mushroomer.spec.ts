@@ -131,8 +131,8 @@ test('the town reacts: fire, rot, frost; a blast guts a building but it stays up
   // two big bombs in front of the house flatten it
   await page.evaluate((p) => {
     const g = (window as any).__sheep.game;
-    for (let k = 0; k < 3; k++) g.backdrop.blast(p.hx, p.base + 0.5, 5, 1.35);
-    for (let k = 0; k < 3; k++) g.backdrop.blast(p.tx, p.tb + 0.5, 5, 1.35);
+    for (let k = 0; k < 12; k++) g.backdrop.blast(p.hx, p.base + 0.5, 5, 1.35); // buildings are tough
+    for (let k = 0; k < 6; k++) g.backdrop.blast(p.tx, p.tb + 0.5, 5, 1.35);
   }, xs);
   await step(page, 90);
   await shot(page, info, 'mush-backdrop-blast');

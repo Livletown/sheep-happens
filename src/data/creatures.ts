@@ -25,7 +25,7 @@ export interface CreatureDef {
   parts: PartDef[];
   colors: { body: string; dark: string; head: string; legs: string; accent: string };
   puff: 'wool' | 'feathers' | 'confetti' | 'smoke';
-  voice: 'waaah' | 'bleat' | 'cluck' | 'moo' | 'whistle';
+  voice: 'waaah' | 'bleat' | 'cluck' | 'moo' | 'hey';
   weight: number; // spawn weight (0: never spawned at random)
 }
 
@@ -91,7 +91,7 @@ export const CREATURES: Record<CreatureType, CreatureDef> = {
       limb('arm', 0.12, 0.46, 0.28, 0.3, 1, 2.6),
     ],
     colors: { body: '#1f3f8f', dark: '#14285c', head: '#e9bd94', legs: '#1b2a4a', accent: '#f2c230' },
-    puff: 'confetti', voice: 'whistle',
+    puff: 'confetti', voice: 'hey',
   },
 };
 

@@ -58,6 +58,13 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Items are no longer given: "I need to explore the map". Different buildings, never everything in the same place.
 - [MY REQUIREMENT] Mushroom potions are obtained in a special way.
 
+## 2e. Requirements from the "polish" session (2026-11-28, fourth request)
+- [MY REQUIREMENT] Buildings must not burn their neighbours too easily / too fast, and must not react to the street too easily ("one fire potion is not enough, 10 or several bombs are needed"). Tasers must not electrocute buildings.
+- [MY REQUIREMENT] Fire must look like "transparent red circles" (the user rejected the drawn flame tongues).
+- [MY REQUIREMENT] Police can enter buildings. A building's state shows inside (a burning building has flames inside) and what happens inside affects the building.
+- [MY REQUIREMENT] Picking up a new item must NOT change the selected tool.
+- [MY REQUIREMENT] Sounds: people screaming, fire burning, acid dissolving. No police whistles.
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -110,6 +117,13 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Rooms (src/entities/rooms.ts, decor in src/render/drawRooms.ts): furnished lazily on first entry (objects placed at rest and put to sleep), NPCs spawned then, find placed then. Door button (gestures zone 'door', left of jump; keyboard E / Enter) only when Game.canUseDoor(). Inside, the camera frames the room (zoom = VIEW_H / (ROOM_H + 2.3), floor + 2.4). What burns / rots / freezes inside a room feeds its building outside (RoomSystem.tick), and the building's state tints the room walls. Jars carry Obj.payload (potion index) and spill it as a cloud when broken or sliced.
 - [DECISION] Exploration (src/entities/inventory.ts, pickups.ts, data/items.ts, data/discover.ts): the app runs explore mode (start with telekinesis only); `?all=1` unlocks everything; headless Game() defaults to everything unlocked (tests), `new Game({explore:true})` for exploration. Finds: pistol = police station, fire potion = bakery, acid = apothecary, sword = museum, AK-47 = pawn shop, rocket launcher = fireworks shop, laser = laboratory, lightning = power station; hammer by the shed site, bombs by the tower site, water at the fountain, frost at the ice-cream cart. Walk into a find to take it; the HUD hides tools you don't have, dims unfound potions / weapons and shows where to find them when tapped. The chaos bot unlocks everything. E2E helper adds `&all=1` unless the query contains "explore".
 - [DECISION] Mushroom potions grow wild (src/entities/wild.ts): one specimen per species at a time, only for species not yet learned, picked by walking into it: mérule on wood wet ≥ 0.3 for 5 s (or a soaked bench / hay cart), cordyceps on a corpse with decay > 0.3, puffball on lush ≥ 0.25 + wet ≥ 0.2 ground, armillaire at a fallen tree or rotwood, coprin on blood ≥ 0.18 ground, amadouvier on a scorched / damaged standing tree. Hints in data/discover.ts.
+
+- [DECISION] Town sensitivity (data/backdrop.ts): buildings igniteAt 0.5, heatGain 0.1, cooling BACK_COOL 0.06/s, blastDamage 0.11 per bomb (≈ 9-10 bombs to gut), window break chance f·0.45, a blast only warms a building (never lights it). Fire spreads only from fire > 0.6 to neighbours within 2.5 m at 0.01/s net (≈ 50 s). Lightning reaches the town only from ELEC potion zones, never from objects (taser hits).
+- [DECISION] Fire look: Renderer.flame() = 7 transparent circles per flame looping upward (orange base → red tip, alpha ≤ 0.55) + a small bright base; P_FLAME particles = transparent circles coloured by age (yellow-orange → red), alpha ≤ 0.6.
+- [DECISION] Police follow the wizard into a building after waiting 1.2 s at its door (CreatureSystem.teleport); officers who came in leave through the exit when the stars drop; room NPCs are marked `stationed` and stay.
+- [DECISION] Building → room (RoomSystem.fromOutside, 10 Hz): fire lights flammable furniture and drops embers, rot infects organic furniture, frost frosts, damage sheds plaster; drawRooms shows fire/smoke, rot, mushrooms, acid streaks, icicles, cracks, holes and a ceiling lamp that flickers / goes out.
+- [DECISION] Finding an item never changes the selection (HUD.onFound only shows a message).
+- [DECISION] Audio: police voice 'hey' (shout), no whistle; humans 'shriek' when panicking / burning (≤ 1 per 1.1 s each); Game.amb {fire, acid} measured at 10 Hz around the wizard drives two looping noise voices (fire roar + random crackles, acid fizz) via Audio.ambience().
 
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.

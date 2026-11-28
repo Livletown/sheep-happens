@@ -8,6 +8,7 @@ import { POTIONS } from '../../src/data/tools';
 import { PLAYER_HP, RESPAWN_T } from '../../src/entities/player';
 import { computeLayout, zoneAt } from '../../src/input/gestures';
 import { EFFECT_DT } from '../../src/core/config';
+import { BACK_TUNING } from '../../src/data/backdrop';
 import type { Obj } from '../../src/entities/types';
 
 beforeAll(async () => {
@@ -265,22 +266,60 @@ describe('the town reacts to the world in front of it', () => {
     g.destroy();
   });
 
-  it('an explosion in front blows out windows and leaves', () => {
+  it('one bomb cracks a building; it takes several to blow its windows out and gut it', () => {
     const g = world();
     const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 10)!;
     const t = g.backdrop.items.find((i) => i.kind === 'tree')!;
     g.backdrop.blast(b.x, b.base + 2, 5, 1.35);
-    g.backdrop.blast(t.x, t.base + 0.5, 5, 1.35);
+    expect(b.damage).toBeLessThan(0.25);
+    expect(b.fire).toBeLessThan(BACK_TUNING.building.igniteAt);
+    for (let k = 0; k < 9; k++) g.backdrop.blast(b.x, b.base + 2, 5, 1.35);
     expect(b.broken).not.toBe(0);
+    expect(b.damage).toBeGreaterThan(0.9);
+    expect(b.ruined).toBe(false);
+    g.backdrop.blast(t.x, t.base + 0.5, 5, 1.35);
     expect(t.cover).toBeLessThan(1);
     g.destroy();
   });
 
-  it('lightning in front makes the lights flicker', () => {
+  it('one fire potion in front of a building does not set it alight', () => {
+    const g = world();
+    const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 20 && i.x < 80)!;
+    g.spawnZone(FIRE, b.x, g.terrain.groundAt(b.x) + 0.3, 0);
+    g.groundSplash(POTIONS[0]!, b.x - 1.6, b.x + 1.6);
+    for (let i = 0; i < 60 * 20; i++) g.step();
+    expect(b.fire).toBeLessThan(BACK_TUNING.building.igniteAt);
+    expect(b.burnt).toBe(0);
+    g.destroy();
+  });
+
+  it('a big blaze sets a building alight; its neighbours only catch after a long while', () => {
+    const g = world();
+    const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
+    const b = far[4]!;
+    b.fire = 1;
+    for (let i = 0; i < 60 * 20; i++) {
+      b.fire = 1;
+      g.step();
+    }
+    expect(far[3]!.fire).toBeLessThan(BACK_TUNING.building.igniteAt);
+    expect(far[5]!.fire).toBeLessThan(BACK_TUNING.building.igniteAt);
+    for (let i = 0; i < 60 * 70; i++) {
+      b.fire = 1;
+      g.step();
+    }
+    expect(Math.max(far[3]!.fire, far[5]!.fire)).toBeGreaterThan(0.4);
+    g.destroy();
+  });
+
+  it('lightning (a lightning cloud) makes the lights flicker; a taser hit in front does not', () => {
     const g = world();
     const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 10 && i.x < 90)!;
     const o = crate(g, b.x, 'metal', 0.6);
-    o.fx.v[ELEC] = 1;
+    o.fx.v[ELEC] = 1; // what a police taser does to a thing it hits
+    g.backdrop.tick(EFFECT_DT);
+    expect(b.elec).toBe(0);
+    g.spawnZone(ELEC, b.x, g.terrain.groundAt(b.x) + 1, 5);
     g.backdrop.tick(EFFECT_DT);
     expect(b.elec).toBe(1);
     g.destroy();

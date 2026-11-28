@@ -14,7 +14,7 @@
 import { Rng } from '../core/rng';
 import { ARENA_W } from '../core/config';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
-import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, type BackKind } from '../data/backdrop';
+import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, type BackKind } from '../data/backdrop';
 import { BUILDINGS, ENTERABLE, FILLERS, type BuildingId } from '../data/buildings';
 import { MERULE, ARMILLAIRE, STRAIN_COUNT } from '../data/fungi';
 import { color, P_FLAME, P_SMOKE, P_SPARK, P_SHARD, P_CONFETTI, P_DOT } from '../fx/particles';
@@ -193,7 +193,8 @@ export class Backdrop {
       const lost = Math.min(it.cover, f * tu.blastStrip);
       it.cover -= lost;
       it.soot = Math.min(1, it.soot + f * 0.3);
-      if (f > 0.5 && tu.burnTime > 0) it.fire = Math.max(it.fire, f * 0.35);
+      // a blast can light a tree or a cart; a building only warms up (it takes a real blaze)
+      if (f > 0.5 && tu.burnTime > 0) it.fire = it.layer === 'far' ? Math.min(tu.igniteAt * 0.9, it.fire + f * 0.08) : Math.max(it.fire, f * 0.35);
       if (it.layer === 'far') {
         // the windows facing the blast blow out (glass lands in the street)
         const { cols, rows } = windowGrid(it);
@@ -202,7 +203,7 @@ export class Backdrop {
           if (it.broken & bit || r * cols + c > 30) continue;
           windowPos(it, c, r, p);
           const wd = Math.hypot(p.x - x, p.y - y);
-          if (wd > radius * 1.8 || !R.chance(Math.min(1, f * 1.6 * (1 - wd / (radius * 1.8))))) continue;
+          if (wd > radius * 1.8 || !R.chance(Math.min(1, f * 0.45 * (1 - wd / (radius * 1.8))))) continue;
           it.broken |= bit;
           for (let i = 0; i < 3; i++) g.particles.emit(P_SHARD, p.x, p.y, R.range(-2, 2), R.range(0, 3), R.range(0.8, 1.4), 0.06, color('#d7f4fa'), -18, 0.3, i, R.range(-10, 10));
         }
@@ -253,11 +254,13 @@ export class Backdrop {
         frostIn += v[FROZEN]! * 0.3;
         wetIn += v[WET]! * 0.2;
         acidIn += v[ACID]! * 0.3;
-        if (v[ELEC]! > 0.3) elecIn = 1;
       }
+      // lightning: only real bolts (lightning potion clouds) make the lights flicker, never a
+      // police taser hitting something in front
+      for (const z of g.zones) if (z.eff === ELEC && Math.abs(z.x - it.x) < half + z.r) elecIn = 1;
       // ---- fire
       if (tu.burnTime > 0 && it.burnt < 1) {
-        if (it.fire < tu.igniteAt) it.fire = Math.max(0, it.fire + (heat * tu.heatGain - 0.04 - it.wet * 0.3 - it.frost * 0.3) * dt);
+        if (it.fire < tu.igniteAt) it.fire = Math.max(0, it.fire + (heat * tu.heatGain - BACK_COOL - it.wet * 0.3 - it.frost * 0.3) * dt);
         else {
           if (it.fire < tu.igniteAt + 0.05) this.ignitions++;
           it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
@@ -267,12 +270,14 @@ export class Backdrop {
         }
       } else it.fire = Math.max(0, it.fire - BACK_DECAY.fireOut * dt);
       if (it.fire > 0.3) {
-        // embers fall in front; neighbours catch
-        if (g.rng.chance(0.12 * it.fire)) gr.add('ember', it.x - half * 0.8, it.x + half * 0.8, 0.04 * it.fire);
-        for (const o of this.items) {
-          if (o === it || o.burnt >= 1 || BACK_TUNING[o.kind].burnTime <= 0) continue;
-          if (Math.abs(o.x - it.x) - (o.w + it.w) / 2 > BACK_SPREAD_DIST) continue;
-          o.fire = Math.min(1, o.fire + 0.08 * it.fire * dt);
+        // embers fall in front; a big fire slowly passes to the neighbours
+        if (g.rng.chance(0.06 * it.fire)) gr.add('ember', it.x - half * 0.8, it.x + half * 0.8, 0.03 * it.fire);
+        if (it.fire > BACK_SPREAD_FROM) {
+          for (const o of this.items) {
+            if (o === it || o.burnt >= 1 || BACK_TUNING[o.kind].burnTime <= 0) continue;
+            if (Math.abs(o.x - it.x) - (o.w + it.w) / 2 > BACK_SPREAD_DIST) continue;
+            o.fire = Math.min(1, o.fire + (BACK_SPREAD_RATE + BACK_COOL) * it.fire * dt);
+          }
         }
         if (Math.abs(it.x - cam) < 22) this.flames(it);
       }

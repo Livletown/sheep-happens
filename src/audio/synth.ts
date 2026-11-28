@@ -65,6 +65,81 @@ export class Audio {
     void this.ctx?.resume().catch(() => {});
   }
 
+  private fireGain: GainNode | null = null;
+  private acidGain: GainNode | null = null;
+  private crackleT = 0;
+
+  /** Two looping noise voices (fire roar, acid fizz), created once, faded in and out by ambience(). */
+  private ensureAmbience(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.fireGain || !this.noise || !this.master) return;
+    const loop = (rate: number): AudioBufferSourceNode => {
+      const s = ctx.createBufferSource();
+      s.buffer = this.noise;
+      s.loop = true;
+      s.playbackRate.value = rate;
+      s.start();
+      return s;
+    };
+    // fire: a deep, wavering roar
+    const fg = ctx.createGain();
+    fg.gain.value = 0;
+    const lp = this.filt('lowpass', 420, 0.7);
+    loop(0.6).connect(lp);
+    const wob = ctx.createGain();
+    wob.gain.value = 1;
+    lp.connect(wob);
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.7;
+    const lg = ctx.createGain();
+    lg.gain.value = 0.35;
+    lfo.connect(lg);
+    lg.connect(wob.gain);
+    lfo.start();
+    wob.connect(fg);
+    fg.connect(this.master);
+    // acid: a thin, bubbling fizz
+    const ag = ctx.createGain();
+    ag.gain.value = 0;
+    const hp = this.filt('highpass', 3200, 0.7);
+    loop(1.3).connect(hp);
+    const trem = ctx.createGain();
+    trem.gain.value = 0.6;
+    hp.connect(trem);
+    const lfo2 = ctx.createOscillator();
+    lfo2.frequency.value = 9;
+    const lg2 = ctx.createGain();
+    lg2.gain.value = 0.4;
+    lfo2.connect(lg2);
+    lg2.connect(trem.gain);
+    lfo2.start();
+    trem.connect(ag);
+    ag.connect(this.master);
+    this.fireGain = fg;
+    this.acidGain = ag;
+  }
+
+  /**
+   * Per frame: how much fire and acid there is around the camera (0..1). The roar and the fizz
+   * follow it smoothly; burning wood also crackles (short random pops).
+   */
+  ambience(fire: number, acid: number, dt: number): void {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      this.ensureAmbience();
+      const now = this.ctx.currentTime;
+      this.fireGain?.gain.setTargetAtTime(Math.min(1, fire) * 0.55, now, 0.25);
+      this.acidGain?.gain.setTargetAtTime(Math.min(1, acid) * 0.16, now, 0.2);
+      this.crackleT -= dt;
+      if (fire > 0.05 && this.crackleT <= 0 && this.voices < this.maxVoices - 2) {
+        this.crackleT = (0.04 + Math.random() * 0.25) / Math.min(1, fire + 0.2);
+        this.play('crackle', 0.25 + Math.random() * 0.5 * Math.min(1, fire), Math.random() * 1.2 - 0.6);
+      }
+    } catch {
+      /* never let audio break the game */
+    }
+  }
+
   /** Consume queued game sounds; volume attenuated by distance from the camera. */
   flush(q: SoundQueue, camX: number, halfW: number): void {
     if (!this.ctx || this.muted || this.ctx.state !== 'running') {
@@ -445,21 +520,59 @@ export class Audio {
         this.env(g.gain, t, 0.005, 0.6, 0.12);
         break;
       }
-      case 'whistle': {
-        // police whistle: trilled high sine
-        const out = this.out(vol * 0.35, pan, 0.6);
+      case 'crackle': {
+        // a crackle of burning wood: a very short band-passed click
+        const out = this.out(vol * 0.5, pan, 0.08);
+        const bp = this.filt('bandpass', r(1500, 4500), 2);
+        bp.connect(out);
         const g = ctx.createGain();
-        const o = this.osc('sine', 2900, g, t, 0.5);
+        g.connect(bp);
+        this.noiseSrc(g, t, 0.05, r(0.8, 1.6));
+        this.env(g.gain, t, 0.001, 1, r(0.01, 0.04));
+        break;
+      }
+      case 'hey': {
+        // a policeman's gruff shout ("HEY!"): low buzzy voice through two vowel formants
+        const out = this.out(vol * 0.5, pan, 0.5);
+        const f1 = this.filt('bandpass', 650, 5), f2 = this.filt('bandpass', 1500, 6);
+        f1.connect(out);
+        f2.connect(out);
+        const g = ctx.createGain();
+        g.connect(f1);
+        g.connect(f2);
+        const o = this.osc('sawtooth', r(150, 175), g, t, 0.4);
+        o.frequency.linearRampToValueAtTime(r(190, 210), t + 0.08);
+        o.frequency.linearRampToValueAtTime(r(120, 135), t + 0.38);
+        this.env(g.gain, t, 0.02, 1, 0.35);
+        break;
+      }
+      case 'shriek': {
+        // a human scream: a high wavering voice with a breathy edge
+        const out = this.out(vol * 0.3, pan, 1.3);
+        const f1 = this.filt('bandpass', r(900, 1100), 3), f2 = this.filt('bandpass', r(2600, 3000), 4);
+        f1.connect(out);
+        f2.connect(out);
+        const g = ctx.createGain();
+        g.connect(f1);
+        g.connect(f2);
+        const f0 = r(520, 760);
+        const o = this.osc('sawtooth', f0 * 0.8, g, t, 1.2);
+        o.frequency.linearRampToValueAtTime(f0 * 1.15, t + 0.15);
+        o.frequency.linearRampToValueAtTime(f0, t + 0.7);
+        o.frequency.linearRampToValueAtTime(f0 * 0.7, t + 1.15);
         const lfo = ctx.createOscillator();
-        lfo.frequency.value = 28;
+        lfo.frequency.value = r(5.5, 8);
         const lg = ctx.createGain();
-        lg.gain.value = 180;
+        lg.gain.value = f0 * 0.05;
         lfo.connect(lg);
         lg.connect(o.frequency);
         lfo.start(t);
-        lfo.stop(t + 0.5);
-        g.connect(out);
-        this.env(g.gain, t, 0.01, 1, 0.45);
+        lfo.stop(t + 1.2);
+        const ng = ctx.createGain();
+        ng.gain.value = 0.25;
+        ng.connect(f2);
+        this.noiseSrc(ng, t, 1.1, 1);
+        this.env(g.gain, t, 0.05, 1, 1.1);
         break;
       }
       case 'moan': {
