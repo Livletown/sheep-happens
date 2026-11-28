@@ -91,7 +91,7 @@ export class Jobs {
         const def = JOBS[g.rng.int(0, JOBS.length - 1)]!;
         this.active = def;
         this.start = def.count(g);
-        g.popups.add(def.text, this.giver.x, this.giver.y + 1.6, '#fff4c2', 0.55, 5, 'job');
+        g.dialog.say('❗ A job', def.text);
         g.sound('waaah', this.giver.x, 0.4);
         this.giver = null;
       }

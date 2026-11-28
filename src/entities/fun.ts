@@ -71,7 +71,8 @@ export class Fun {
     this.secrets.add(id);
     const g = this.g, p = g.player;
     this.lastSecretT = 0;
-    g.popups.add('★ SECRET: ' + def.name + ' ★', p.x, p.y + 2.6, '#ffe066', 1.1, 3, 'secret');
+    g.popups.add('★ SECRET ★', p.x, p.y + 2.6, '#ffe066', 1.1, 2, 'secret');
+    g.dialog.say('★ Secret found (' + this.secrets.size + ' / ' + SECRETS.length + ')', def.name);
     g.sound('kaching', p.x, 1);
     g.chaos.add(10);
     return true;
@@ -129,7 +130,7 @@ export class Fun {
       }
       case 'redbook':
         g.stealth.draughts += 2;
-        g.popups.add('The pages whisper... two vanishing draughts fall out!', o.x, o.y + 1, '#d6c8ff', 0.7, 3);
+        g.dialog.say('The red book', 'The pages whisper... two vanishing draughts fall out! (Use VANISH when the police are after you.)');
         this.found('library');
         return false;
       case 'button':
@@ -148,7 +149,7 @@ export class Fun {
       case 'replica':
         if (!this.replicaSeen) {
           this.replicaSeen = true;
-          g.popups.add('A plastic replica! The plaque says: "the real sword is stuck in a stone in the Whispering Woods."', o.x, o.y + 1.4, '#fffaf0', 0.55, 4);
+          g.dialog.say('The museum plaque', 'A plastic replica! "The real sword is stuck in a stone in the Whispering Woods."');
         }
         return false;
       case 'swordstone':
@@ -208,7 +209,7 @@ export class Fun {
       if (o.tag === 'golden' && Math.hypot(o.x - p.x, o.y - p.y) < 1.2 && !p.dead) {
         g.removeObj(o);
         p.golden = true;
-        g.popups.add('✨ The Golden Mushroom! Your hat will never be the same. ✨', p.x, p.y + 1.8, '#ffe066', 0.8, 3.5, 'golden');
+        g.dialog.say('✨ The Golden Mushroom', 'Your hat will never be the same.');
         g.sound('kaching', p.x, 1);
         this.found('golden');
       } else if (o.tag === 'gator' && !p.dead && sameRegion(o.x, p.x) && Math.abs(o.x - p.x) < 6) {
@@ -237,14 +238,14 @@ export class Fun {
       g.sound('moan', p.x, 1);
     } else if (attic && !this.ghostVisible && !this.ghostHint) {
       this.ghostHint = true;
-      g.popups.add('It is quiet up here. Too quiet. Come back at night.', p.x, p.y + 2, '#d6c8ff', 0.6, 3);
+      g.dialog.say('The attic', 'It is quiet up here. Too quiet. Come back at night.');
     }
     // the gnome king
     if (!this.kingDone && (g.stats.brokenTags.gnome ?? 0) >= GNOME_KING_AT && pr < 0) {
       this.kingDone = true;
       const x = p.x + (p.facing || 1) * 6;
       const k = g.createObj('stone', rectPoly(1.1, 1.9), x, g.terrain.groundAt(x) + 1.2, 0, 'gnomeking', { structure: true });
-      if (k) g.popups.add('I AM THE GNOME KING. YOU MONSTER.', x, g.terrain.groundAt(x) + 3, '#ffffff', 1, 3);
+      if (k) g.dialog.say('The Gnome King', 'I AM THE GNOME KING. You broke ten of my subjects. YOU MONSTER.');
       g.sound('squeak', x, 1);
       this.found('gnomeking');
     }
@@ -268,7 +269,8 @@ export class Fun {
         g.sound('horn', p.x, 0.7);
       }
       if (this.alarmT <= 0) {
-        g.popups.add('...just kidding! 🎉 (look at the sky)', p.x, p.y + 2.2, '#ffd166', 1, 3, 'count');
+        g.popups.add('...just kidding! 🎉', p.x, p.y + 2.2, '#ffd166', 1, 3, 'count');
+        g.dialog.say('The bunker', 'Launch sequence... just kidding! Go outside and look at the sky.');
         for (let k = 0; k < 60; k++) {
           const a = R.range(0, Math.PI * 2), sp = R.range(2, 8);
           P.emit(P_CONFETTI, p.x, p.y + 2, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp, R.range(1.5, 3), 0.06, color(R.pick(['#ff4fa3', '#ffd166', '#4fc3f7', '#8bc34a'])), -6, 0.3, R.range(0, 3), R.range(-10, 10));

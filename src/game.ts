@@ -43,6 +43,7 @@ import { Vehicle } from './entities/vehicle';
 import { Stealth } from './entities/stealth';
 import { Prison, PRISON_ROOM } from './entities/prison';
 import { Fun } from './entities/fun';
+import { Dialog } from './fx/dialog';
 import { Story } from './entities/story';
 import { Weather } from './entities/weather';
 import { BUILDINGS, underground } from './data/buildings';
@@ -165,6 +166,8 @@ export class Game {
   readonly prison: Prison;
   /** funny objects and secrets */
   readonly fun: Fun;
+  /** messages that stay until the player taps them (story, characters, secrets, finds) */
+  readonly dialog = new Dialog();
   /** the Mycelium's story and the talking characters */
   readonly story: Story;
   /** rain and storms */

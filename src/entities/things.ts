@@ -77,7 +77,7 @@ export class Things {
         // gnomes are secretly magic: some hide a vanishing draught
         if (R.chance(DRAUGHT_CHANCE)) {
           g.stealth.draughts++;
-          g.popups.add('A vanishing draught! (VANISH when wanted)', o.x, o.y + 1.8, '#d6c8ff', 0.7, 2, 'draught');
+          g.dialog.say('A gnome secret', 'A vanishing draught was hidden inside! Use VANISH (the door button) when the police are after you.');
           g.sound('pop', o.x, 0.8);
         }
         return false;

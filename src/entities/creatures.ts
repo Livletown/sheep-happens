@@ -578,14 +578,14 @@ export class CreatureSystem {
     if (this.gossipT > 0) return;
     this.gossipT = g.rng.range(30, 55);
     const p = g.player;
-    if (p.dead || g.wanted.stars > 1) return;
+    if (p.dead || g.wanted.stars > 1 || g.dialog.open) return;
     const who = this.list.find((c) => c.alive && !c.dead && c.type === 'villager' && c.state === 'wander' && c.zombie <= 0 && Math.abs(c.x - p.x) < 9 && sameRegion(c.x, p.x));
     if (!who) return;
     const lines: string[] = [];
     for (const h of HOW) if (!g.inv.has(h.item)) lines.push(...(GOSSIP[itemKey(h.item)] ?? []));
     for (const st of STRAINS) if (!g.inv.potions.has(strainPotion(st.id))) lines.push(WILD_GOSSIP[st.id]!);
     lines.push(g.rng.pick(STEALTH_GOSSIP));
-    g.popups.add(g.rng.pick(lines), who.x, who.y + 1.5, '#fffaf0', 0.5, 4.5, 'gossip');
+    g.dialog.say('A villager', g.rng.pick(lines));
     g.sound('waaah', who.x, 0.25);
     this.gossips++;
   }

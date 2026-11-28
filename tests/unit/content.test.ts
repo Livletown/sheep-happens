@@ -202,7 +202,10 @@ describe('secrets', () => {
     expect(mayor).toBeDefined();
     for (let k = 0; k < 6 && !g.fun.secrets.has('mayor'); k++) {
       g.teleportPlayer(mayor.x + 1, g.rooms.floorY(rt) + 1);
-      steps(g, 60 * 7);
+      for (let i = 0; i < 60 * 7; i++) {
+        g.dialog.clear(); // the player taps each line away
+        g.step();
+      }
     }
     expect(g.fun.secrets.has('mayor')).toBe(true);
     g.destroy();

@@ -125,3 +125,11 @@ body.portrait .rotate {
 .jtitle { font-weight: 900; font-size: 14px; }
 .jtext { font-size: 13px; line-height: 1.35; margin-top: 2px; }
 .jsub { font-weight: 900; margin-top: 6px; }
+
+/* the RPG message box */
+.dialog { position: absolute; left: 50%; top: 62px; transform: translateX(-50%); width: min(560px, 70vw); pointer-events: auto; touch-action: none; cursor: pointer;
+  background: rgba(28,22,36,0.92); border: 3px solid #e8d9ff; border-radius: 14px; padding: 8px 12px 6px; color: #fffaf0; box-shadow: 0 4px 0 rgba(0,0,0,0.35); }
+.dialog .dwho { font-weight: 900; font-size: 13px; color: #ffd166; margin-bottom: 2px; }
+.dialog .dtext { font-size: 14px; line-height: 1.35; }
+.dialog .dmore { text-align: right; font-size: 11px; font-weight: 800; color: #c9b8ff; margin-top: 3px; animation: dblink 1s infinite; }
+@keyframes dblink { 50% { opacity: 0.35; } }

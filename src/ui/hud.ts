@@ -18,6 +18,8 @@ export interface HudHandlers {
   /** what the menu shows (asked only when it opens / a tab is picked) */
   info(): MenuInfo;
   bribe(): boolean;
+  /** the message box was tapped */
+  dialogNext(): void;
 }
 
 export interface MenuInfo {
@@ -85,6 +87,23 @@ export class Hud {
   private potionDot: HTMLElement;
   private potionBar: HTMLElement;
   private panel: HTMLElement;
+  private dlg!: HTMLElement;
+  private dlgWho!: HTMLElement;
+  private dlgText!: HTMLElement;
+  private dlgMore!: HTMLElement;
+
+  /** Show a message (or hide the box): called only when it changes. */
+  showDialog(who: string, text: string, more: number): void {
+    if (!text) {
+      this.dlg.classList.add('hidden');
+      return;
+    }
+    this.dlg.classList.remove('hidden');
+    this.dlgWho.textContent = who;
+    this.dlgWho.classList.toggle('hidden', !who);
+    this.dlgText.textContent = text;
+    this.dlgMore.textContent = more > 0 ? '▶ tap (' + more + ' more)' : '▶ tap';
+  }
   private menuCard!: HTMLElement;
   private track!: HTMLElement;
   private thumb!: HTMLElement;
@@ -296,6 +315,13 @@ export class Hud {
     el('div', 'phone', rot);
     el('div', 'rtext', rot, 'Rotate your phone');
 
+    // the RPG message box: stays until tapped
+    this.dlg = el('div', 'dialog hidden', this.root);
+    this.dlgWho = el('div', 'dwho', this.dlg);
+    this.dlgText = el('div', 'dtext', this.dlg);
+    this.dlgMore = el('div', 'dmore', this.dlg);
+    this.dlg.dataset.action = 'dialog';
+    onTap(this.dlg, () => this.h.dialogNext());
     this.startOverlay = el('div', 'start', this.root);
     el('div', 'logo', this.startOverlay, 'THE MUSHROOMER');
     el('div', 'tap', this.startOverlay, 'Tap to start the mess');

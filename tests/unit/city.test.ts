@@ -616,6 +616,7 @@ describe('spreading in town and countryside, gossip', () => {
     for (let i = 0; i < 60 * 70 && !said; i++) {
       v.state = 'wander';
       if (i % 120 === 0 && v.alive) g.creatures.teleport(v, 33);
+      g.dialog.clear(); // the player taps the messages away
       g.step();
       said = g.creatures.gossips > 0;
     }

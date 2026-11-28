@@ -96,9 +96,9 @@ export class Story {
 
   /** 10 Hz. */
   tick(dt: number): void {
-    const g = this.g, p = g.player;
+    const g = this.g;
     this.maxStars = Math.max(this.maxStars, g.wanted.stars);
-    const r = roomAt(p.x);
+    const r = roomAt(g.player.x);
     if (r >= 0 && !this.wentUnder) {
       const b = g.rooms.building(r);
       if (b && b.bid && underground(BUILDINGS[b.bid])) this.wentUnder = true;
@@ -114,8 +114,8 @@ export class Story {
     for (const c of CHAPTERS) {
       if (this.isUnlocked(c.id) || !c.when(g, this)) continue;
       this.unlocked.push(c.id);
-      g.popups.add('📜 ' + c.title.toUpperCase() + ' — ' + c.text, p.x, p.y + 2.4, '#f2eaff', 0.55, 7, 'chapter');
-      g.sound('spore', p.x, 0.8);
+      g.dialog.say('📜 ' + c.title, c.text);
+      g.sound('spore', g.player.x, 0.8);
       break; // one at a time
     }
   }
@@ -123,13 +123,14 @@ export class Story {
   /** Named characters say their next line when he walks up to them. */
   private talk(): void {
     const g = this.g, p = g.player;
-    if (this.talkCd > 0 || p.dead) return;
+    // one thing at a time: wait until the player has read what is on screen
+    if (this.talkCd > 0 || p.dead || g.dialog.open) return;
     for (const c of g.creatures.list) {
       const t = c.talk;
       if (!t || !c.alive || c.dead || c.state === 'flee' || c.state === 'limp') continue;
       if (Math.abs(c.x - p.x) > 2.4 || Math.abs(c.y - p.y) > 2 || !sameRegion(c.x, p.x)) continue;
       const line = t.lines[Math.min(t.i, t.lines.length - 1)]!;
-      g.popups.add(t.name + ': "' + line + '"', c.x, c.y + 1.7, '#fffaf0', 0.55, 5.5, 'talk');
+      g.dialog.say(t.name, line);
       g.sound('waaah', c.x, 0.3);
       this.talks++;
       if (t.i === t.lines.length - 1 && t.name === 'Mayor Bumble' && g.fun.found('mayor')) g.things.coins(c.x, c.y + 1, 3);

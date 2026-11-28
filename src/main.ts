@@ -71,6 +71,7 @@ const unlockAll = params.has('all');
 
 export class App {
   game!: Game;
+  private dlgVersion = -1;
   readonly quality = new Quality();
   readonly loop = new FixedLoop();
   readonly renderer: Renderer;
@@ -122,6 +123,7 @@ export class App {
       diagnostics: (on) => this.diag.setVisible(on),
       chaos: (on) => (this.input.ui.chaosVisible = on),
       bribe: () => this.game.jobs.bribe(),
+      dialogNext: () => this.game.dialog.next(),
       info: () => menuInfo(this.game),
     });
     // eslint-disable-next-line @typescript-eslint/no-this-alias
@@ -325,7 +327,13 @@ export class App {
       this.hud.sync(g.inv, g.tool);
       const found = g.pickups.found;
       g.pickups.found = null;
-      if (found) this.hud.onFound(found);
+      if (found) g.dialog.say('🎒 Found', itemName(found) + ' (now in your bag)');
+    }
+    // the message box: DOM work only when the shown message changes
+    if (g.dialog.version !== this.dlgVersion) {
+      this.dlgVersion = g.dialog.version;
+      const m = g.dialog.current;
+      this.hud.showDialog(m ? m.who : '', m ? m.text : '', Math.max(0, g.dialog.queue.length - 1));
     }
     // inside a building the camera frames the room (closer); outside it follows the wizard
     const room = roomAt(g.player.x);
