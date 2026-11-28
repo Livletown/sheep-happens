@@ -1,5 +1,6 @@
 import RAPIER from '@dimforge/rapier2d-compat';
-import { PLAYER_SPEED, PLAYER_BURN_SPEED, PLAYER_JUMP_V, G_PLAYER, G_GROUND, G_OBJ, G_CREATURE, groups, ARENA_W, KILL_Y, DT } from '../core/config';
+import { PLAYER_SPEED, PLAYER_BURN_SPEED, PLAYER_JUMP_V, G_PLAYER, G_GROUND, G_OBJ, G_CREATURE, groups, KILL_Y, DT } from '../core/config';
+import { WORLD_W, regionX0, regionX1 } from '../core/world';
 import { clamp, finite } from '../core/math';
 import { JumpLogic } from './jump';
 import type { Game } from '../game';
@@ -322,7 +323,7 @@ export class Player {
     this.y = t.y;
     this.vx = v.x;
     this.vy = v.y;
-    if (this.y < KILL_Y || this.x < -2 || this.x > ARENA_W + 2) this.respawn();
+    if (this.y < KILL_Y || this.x < -2 || this.x > WORLD_W + 2) this.respawn();
     if (this.grounded && !this.wasGrounded && v.y < -6) {
       this.squash = 0.3;
       this.dust(5);
@@ -363,7 +364,8 @@ export class Player {
 
   respawn(at?: number): void {
     const x0 = at ?? this.x;
-    const x = clamp(Number.isFinite(x0) ? x0 : this.g.terrain.spawnX, 3, ARENA_W - 3);
+    const fx0 = Number.isFinite(x0) ? x0 : this.g.terrain.spawnX;
+    const x = clamp(fx0, regionX0(fx0) + 1.5, regionX1(fx0) - 1.5);
     const y = this.g.terrain.groundAt(x) + (at === undefined ? 3 : 1.3);
     this.body.setTranslation({ x, y }, true);
     this.body.setLinvel({ x: 0, y: 0 }, true);

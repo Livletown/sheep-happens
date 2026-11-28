@@ -27,7 +27,7 @@ for (const dsf of DPRS) {
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
     const cdp = await ctx.newCDPSession(page);
-    await page.goto(baseURL + '/index.html?seed=4242');
+    await page.goto(baseURL + '/index.html?seed=4242&all=1');
     await page.waitForFunction(() => document.body.classList.contains('ready'));
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
     await page.evaluate(() => {

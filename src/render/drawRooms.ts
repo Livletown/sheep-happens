@@ -1,0 +1,267 @@
+/**
+ * Building interiors (painted walls, windows, the exit door, each shop's own wall decor) and the
+ * things lying around to be found (tools, weapons, potions, wild mushrooms). The furniture and the
+ * people in a room are real objects / creatures drawn by the normal renderer.
+ */
+import { BUILDINGS, type BuildingId } from '../data/buildings';
+import { POTIONS, TOOLS, WEAPONS } from '../data/tools';
+import { strainDef } from '../data/fungi';
+import { ROOM_W, ROOM_H, ROOM_EXIT_DX, roomX0, roomAt } from '../core/world';
+import type { Game } from '../game';
+import type { Renderer } from './renderer';
+import { mix } from './colors';
+import { drawMiniShroom } from './drawGround';
+
+function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill: string, weight = 900): void {
+  const ctx = R.ctx, cam = R.cam;
+  ctx.save();
+  ctx.setTransform(R.k, 0, 0, R.k, 0, 0);
+  ctx.font = `${weight} ${Math.max(6, sizeM * cam.ppm)}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = fill;
+  ctx.fillText(s, cam.toScreenX(x), cam.toScreenY(y));
+  ctx.restore();
+}
+
+export function drawRoom(R: Renderer, g: Game, i: number): void {
+  const ctx = R.ctx;
+  const door = g.backdrop.doors[i];
+  const id: BuildingId = door?.bid ?? 'townhouse';
+  const def = BUILDINGS[id];
+  const room = def.room;
+  const x0 = roomX0(i), x1 = x0 + ROOM_W, f = g.rooms.floorY(i), top = f + ROOM_H;
+  // what happened to the building outside shows inside too (soot, char, rot)
+  const sc = (c: string): string => {
+    let o = c;
+    if (door) {
+      if (door.burnt > 0.05) o = mix(o, '#2b2420', door.burnt * 0.75);
+      if (door.soot > 0.05) o = mix(o, '#4a4442', door.soot * 0.3);
+      if (door.rot > 0.1) o = mix(o, '#7a4a26', door.rot * 0.4);
+      if (door.frost > 0.1) o = mix(o, '#eef8ff', door.frost * 0.4);
+    }
+    return o;
+  };
+  R.xfWorld();
+  // thick walls around, then the wallpaper
+  ctx.fillStyle = sc('#5a4638');
+  ctx.fillRect(x0 - 3, f - 2, ROOM_W + 6, ROOM_H + 5);
+  ctx.fillStyle = sc(room?.wall ?? '#e6d3b8');
+  ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
+  ctx.fillStyle = sc(room?.wainscot ?? '#8b5e34');
+  ctx.fillRect(x0, f - 0.1, ROOM_W, 1.0);
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  ctx.fillRect(x0, f + 0.9, ROOM_W, 0.06);
+  // ceiling beams
+  ctx.fillStyle = sc('#6b4a2e');
+  ctx.fillRect(x0, top - 0.35, ROOM_W, 0.35);
+  for (let k = 1; k < 6; k++) ctx.fillRect(x0 + (ROOM_W * k) / 6 - 0.12, top - 0.7, 0.24, 0.7);
+  // windows onto the street
+  for (const u of [0.32, 0.72]) {
+    const wx = x0 + ROOM_W * u;
+    ctx.fillStyle = door && door.burnt > 0.5 ? '#2a2220' : '#bfe6f5';
+    ctx.fillRect(wx - 0.9, f + 2.3, 1.8, 1.9);
+    ctx.strokeStyle = sc('#6b4a2e');
+    ctx.lineWidth = 0.12;
+    ctx.strokeRect(wx - 0.9, f + 2.3, 1.8, 1.9);
+    ctx.beginPath();
+    ctx.moveTo(wx, f + 2.3);
+    ctx.lineTo(wx, f + 4.2);
+    ctx.moveTo(wx - 0.9, f + 3.25);
+    ctx.lineTo(wx + 0.9, f + 3.25);
+    ctx.stroke();
+  }
+  // the exit door
+  const ex = x0 + ROOM_EXIT_DX;
+  const atExit = roomAt(g.player.x) === i && g.rooms.atExit(g.player.x);
+  ctx.fillStyle = '#7a5634';
+  ctx.fillRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+  ctx.strokeStyle = atExit ? '#ffe066' : '#3d2a1a';
+  ctx.lineWidth = atExit ? 0.14 : 0.08;
+  ctx.strokeRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+  ctx.fillStyle = '#2f9e5a';
+  ctx.fillRect(ex - 0.45, f + 2.45, 0.9, 0.35);
+  text(R, 'EXIT', ex, f + 2.62, 0.25, '#ffffff');
+  R.xfWorld();
+  if (def.sign) {
+    text(R, def.sign, x0 + ROOM_W * 0.52, f + 5.35, 0.75, sc(def.signColor));
+    R.xfWorld();
+  }
+  decor(R, id, x0, f, sc);
+}
+
+/** Each shop's painted wall decor. */
+function decor(R: Renderer, id: BuildingId, x0: number, f: number, sc: (c: string) => string): void {
+  const ctx = R.ctx, t = R.time;
+  switch (id) {
+    case 'police': {
+      // wanted posters: guess who
+      for (const u of [8.5, 10.2]) {
+        const px = x0 + u;
+        ctx.fillStyle = sc('#f2e6c8');
+        ctx.fillRect(px - 0.55, f + 1.6, 1.1, 1.4);
+        ctx.fillStyle = '#6e5a43';
+        ctx.beginPath();
+        ctx.moveTo(px - 0.35, f + 2.3);
+        ctx.lineTo(px + 0.35, f + 2.3);
+        ctx.lineTo(px + 0.05, f + 2.85);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#d9d4c8';
+        ctx.beginPath();
+        ctx.arc(px, f + 2.05, 0.22, 0, Math.PI);
+        ctx.fill();
+        text(R, 'WANTED', px, f + 1.78, 0.17, '#7a1c17');
+        R.xfWorld();
+      }
+      break;
+    }
+    case 'bakery':
+      for (let k = 0; k < 2; k++) {
+        const sy = f + 1.9 + k * 0.9;
+        ctx.fillStyle = sc('#8b5e34');
+        ctx.fillRect(x0 + 2.6, sy, 2.6, 0.1);
+        ctx.fillStyle = sc('#d69a5c');
+        for (let j = 0; j < 4; j++) {
+          ctx.beginPath();
+          ctx.ellipse(x0 + 2.95 + j * 0.62, sy + 0.24, 0.26, 0.14, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    case 'apothecary':
+      for (let k = 0; k < 3; k++) {
+        const sy = f + 2 + k * 0.75;
+        ctx.fillStyle = sc('#6b4a2e');
+        ctx.fillRect(x0 + 12.5, sy, 4.6, 0.08);
+        for (let j = 0; j < 7; j++) {
+          ctx.fillStyle = ['#6cd43a', '#c46a1f', '#2f8fe8', '#ff6a1f', '#7fd8ff'][(j + k) % 5]!;
+          ctx.fillRect(x0 + 12.7 + j * 0.63, sy + 0.08, 0.28, 0.42);
+        }
+      }
+      break;
+    case 'museum':
+      for (const [u, c] of [[3.2, '#7cb84d'], [6.8, '#5aa9f0'], [15.5, '#d9a326']] as const) {
+        ctx.fillStyle = '#c9a227';
+        ctx.fillRect(x0 + u - 0.85, f + 2.2, 1.7, 1.3);
+        ctx.fillStyle = sc(c);
+        ctx.fillRect(x0 + u - 0.7, f + 2.35, 1.4, 1.0);
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        ctx.beginPath();
+        ctx.arc(x0 + u + 0.3, f + 3.05, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    case 'pawnshop':
+      for (let k = 0; k < 3; k++) {
+        const cx = x0 + 3.5 + k * 1.3, cy = f + 3.6;
+        ctx.fillStyle = sc('#f4ecdc');
+        ctx.beginPath();
+        ctx.arc(cx, cy, 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#2b2622';
+        ctx.lineWidth = 0.05;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.sin(t * (0.3 + k * 0.2)) * 0.3, cy + Math.cos(t * (0.3 + k * 0.2)) * 0.3);
+        ctx.stroke();
+      }
+      text(R, 'WE BUY GOLD', x0 + 13, f + 2.4, 0.3, '#5a4a2a');
+      R.xfWorld();
+      break;
+    case 'fireworks':
+      for (const u of [3.3, 17]) {
+        ctx.fillStyle = sc('#1d2b4a');
+        ctx.fillRect(x0 + u - 0.7, f + 1.9, 1.4, 1.8);
+        for (let j = 0; j < 6; j++) {
+          ctx.fillStyle = ['#ffd166', '#ff6b8b', '#7fd8ff'][j % 3]!;
+          const a = (j / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.arc(x0 + u + Math.cos(a) * 0.4, f + 3.1 + Math.sin(a) * 0.4, 0.07, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    case 'lab':
+      ctx.fillStyle = sc('#2e3b33');
+      ctx.fillRect(x0 + 2.6, f + 1.8, 3, 1.6);
+      text(R, 'E = mc²', x0 + 4.1, f + 2.9, 0.32, '#f4f4f4', 600);
+      text(R, '∂ψ/∂t = ?', x0 + 4.1, f + 2.3, 0.26, '#f4f4f4', 600);
+      R.xfWorld();
+      break;
+    case 'powerhouse':
+      for (let k = 0; k < 3; k++) {
+        const cx = x0 + 3 + k * 1.1, cy = f + 3.3;
+        ctx.fillStyle = sc('#f4ecdc');
+        ctx.beginPath();
+        ctx.arc(cx, cy, 0.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#c0392b';
+        ctx.lineWidth = 0.05;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx + Math.cos(2 + Math.sin(t * 3 + k) * 0.6) * 0.3, cy + Math.sin(2 + Math.sin(t * 3 + k) * 0.6) * 0.3);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = sc('#5a554e');
+      ctx.lineWidth = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(x0 + 2, f + 5.5);
+      ctx.lineTo(x0 + 16, f + 5.5);
+      ctx.moveTo(x0 + 6, f + 5.5);
+      ctx.lineTo(x0 + 6, f + 1.9);
+      ctx.moveTo(x0 + 9.5, f + 5.5);
+      ctx.lineTo(x0 + 9.5, f + 1.9);
+      ctx.stroke();
+      break;
+    default:
+      break;
+  }
+}
+
+/** Finds: glowing items, and wild mushrooms growing where you made them grow. */
+export function drawPickups(R: Renderer, g: Game): void {
+  const ctx = R.ctx, cam = R.cam, t = R.time;
+  if (g.pickups.list.length === 0) return;
+  R.xfWorld();
+  for (const p of g.pickups.list) {
+    if (p.taken || Math.abs(p.x - cam.x) > cam.halfW + 2) continue;
+    const bob = Math.sin(t * 3 + p.x) * 0.08;
+    const glow = 0.35 + 0.15 * Math.sin(t * 5 + p.x);
+    if (p.strain >= 0) {
+      // a wild mushroom: grows in, glows, and puffs spores
+      const sd = strainDef(p.strain);
+      const s = Math.min(1, p.t / 1.2) * 0.42;
+      ctx.fillStyle = `rgba(201,242,123,${glow * 0.6})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      drawMiniShroom(ctx, p.strain, p.x, p.y - 0.3, s, sd.cap, sd.capDark, sd.stem);
+      continue;
+    }
+    const y = p.y + bob;
+    ctx.fillStyle = `rgba(255,236,140,${glow})`;
+    ctx.beginPath();
+    ctx.arc(p.x, y, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+    if (p.item.kind === 'potion') {
+      const def = POTIONS[p.item.i]!;
+      ctx.fillStyle = def.color;
+      ctx.strokeStyle = '#2b2622';
+      ctx.lineWidth = 0.04;
+      ctx.beginPath();
+      ctx.arc(p.x, y - 0.06, 0.22, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#e8f6fb';
+      ctx.fillRect(p.x - 0.07, y + 0.14, 0.14, 0.18);
+      ctx.fillStyle = '#8b5e34';
+      ctx.fillRect(p.x - 0.08, y + 0.3, 0.16, 0.07);
+    } else {
+      const icon = p.item.kind === 'tool' ? TOOLS.find((k) => k.id === (p.item as { id: string }).id)?.icon ?? '?' : WEAPONS[p.item.i]?.icon ?? '?';
+      text(R, icon, p.x, y, 0.55, '#2b2622', 700);
+      R.xfWorld();
+    }
+  }
+}

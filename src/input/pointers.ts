@@ -32,6 +32,7 @@ export class Input {
     joy: { active: false, bx: 0, by: 0, x: 0, y: 0 },
     jumpDown: false,
     grabFinger: { active: false, x: 0, y: 0 },
+    doorPressed: 0,
     chaosVisible: true,
   };
   /** last pointer event time, for diagnostics */
@@ -53,6 +54,7 @@ export class Input {
     });
     window.addEventListener('keydown', (e) => {
       this.keys.add(e.code);
+      if ((e.code === 'KeyE' || e.code === 'Enter') && !e.repeat) this.game()?.useDoor();
       if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
@@ -81,7 +83,7 @@ export class Input {
       /* synthetic events can't be captured */
     }
     const { x, y } = this.local(e);
-    const zone = zoneAt(this.layout, x, y);
+    const zone = zoneAt(this.layout, x, y, g.canUseDoor());
     const p = this.pool.pop() ?? ({} as Ptr);
     p.id = e.pointerId;
     p.zone = zone;
@@ -107,6 +109,10 @@ export class Input {
     }
     if (p.zone === 'jump') {
       this.jumpCount++;
+    }
+    if (p.zone === 'door') {
+      g.useDoor();
+      this.ui.doorPressed = 0.2;
     }
     if (p.zone === 'action') {
       if (this.actionId !== -1) {

@@ -49,6 +49,15 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Trees and houses in the background that react to what happens in front of them (e.g. lots of mérule affects the houses).
 - [MY REQUIREMENT] Zoom out: the camera was too close.
 
+## 2d. Requirements from the "town" session (2026-11-28, third request)
+- [MY REQUIREMENT] "When I walk toward the left, I would like to shoot or slice toward the left."
+- [MY REQUIREMENT] Less ground on screen: camera more toward the sky.
+- [MY REQUIREMENT] Police alert must not increase when policemen kill each other.
+- [MY REQUIREMENT] "Total rework of the scene": big buildings hiding the horizon that behave like the houses (burning etc.) and "must still hide the horizon even when affected (if they burn they don't collapse entirely)". Between them and the street: trees, benches, sometimes vehicles (I chose village props instead of cars: hay carts, an ice-cream cart, a fountain, lamps), all interacting with the street.
+- [MY REQUIREMENT] "I must be able to enter certain buildings, and create scenes in the buildings."
+- [MY REQUIREMENT] Items are no longer given: "I need to explore the map". Different buildings, never everything in the same place.
+- [MY REQUIREMENT] Mushroom potions are obtained in a special way.
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -81,7 +90,7 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] The camera has no look-ahead while a tap/shoot tool (hammer, weapons) is selected, so the wizard stays centred. With look-ahead he sat at the edge of the left-third joystick zone and taps on things to his left moved him instead of hitting (user report: "I could not hit things on my left with the sledge hammer"). Known edge: near the left arena wall the camera is clamped, so the wizard is still left of centre there.
 - [DECISION] Breaks requested during the 10 Hz effect tick (police shots, gas) are processed in the same step, then the object list is compacted.
 
-- [DECISION] Controls: the joystick zone is only the bottom-left corner (x < w/3 and y > JOY_TOP=0.56 h); the camera keeps the wizard slightly above the middle (goalY = ty - 0.02 VIEW_H), so everything at his height on his left is tool area. VIEW_H = 17 m (zoomed out from 13).
+- [DECISION] Controls: the joystick zone is only the bottom-left corner (x < w/3 and y > JOY_TOP h, JOY_TOP now 0.70, see 2d), so everything at his height on his left is tool area. VIEW_H = 17 m (zoomed out from 13).
 - [DECISION] Player health: 100 HP, regenerates 10/s after 3 s without damage. Burning 24 HP/s (fireT 4 s, refreshed by fire: deadly unless he reaches water), acid 34·v HP/s, frost slows him and kills at 0.95 (own frost cloud ≈1.5-2 s), lightning 40·v per hit (×1.6 wet), own explosions 85·f²·power + 12·f with f measured inside the blast radius only. Laser reflections can burn him. Mushroom clouds never affect him. Police stay non-lethal (push, bonk, taser): not part of "his own" weapons.
 - [DECISION] Death: the capsule unlocks rotation and keels over, tinted by cause, RESPAWN_T = 3 s, then a mushroom "sprouts him back" where he fell with 1.5 s of grace; remains stay (ash / bone-meal powder + acid / ice / blood). Death halves the crime (police lose interest). `player.god` is a test hook.
 - [DECISION] Bullets: pistol hurt 34, AK 26 (a cop, 120 HP, dies in a ~0.5 s burst), headshots ×2.5; the hit part jerks and blood sprays (P_BLOOD particles settle into the ground 'blood' layer, which soaks in and feeds the grass). The laser cauterises (no blood).
@@ -92,6 +101,15 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Amadouvier: rule 'fire+amadou' (fungus strain AMADOU ≥ 0.15 with fire) and 'fire+tinder-bracket' (material amadou) raise ev.tinder -> Game.tinderBlast (explosion power 0.45-0.8, "FWOOMP!"); the fire+fungus rule no longer burns amadou away; its potion cloud lasts 2.5× (StrainDef.zoneLife); brackets are never faded near the body cap.
 - [DECISION] Wanted: only crime added in chunks ≥ CHAOS_CRIME (1) resets the calm timer; after CALM_DELAY 6 s it drains at 1.2 + 3.5 % of crime per second (≈ one star per 8-15 s); the stars flash when they change.
 - [DECISION] Backdrop (src/entities/backdrop.ts, tuning in src/data/backdrop.ts, drawn by src/render/drawBackdrop.ts behind the ground tiles, own seeded Rng so world generation is unchanged): houses and trees with fire/burnt/rot/shroom+strain/frost/wet/acid+etched/damage/soot/elec/lush/cover/broken windows/ruin. Sampled at 10 Hz from ground cells and Game.near() in front of them; explosions call backdrop.blast. Burning ones drop embers in front and spread to neighbours within 4.5 m; rot ≥ 1 or burnt-out or damage ≥ 1 -> collapse (rubble / ash / fallen tree on the ground).
+
+- [DECISION] Aim follows the run: while |moveX| > 0.3, a tap / trigger point behind the wizard is mirrored in front of him (Game.runAim) for hammer, sword and guns (not for throws / telekinesis).
+- [DECISION] Camera: goalY = ty + 0.09·VIEW_H (wizard ≈ 59 % down the screen); joystick zone = x < w/3 and y > 0.70 h.
+- [DECISION] Friendly fire: a creature hit by a police bullet / taser gets policeHitT = 4 s; while > 0 its injuries and death add no crime.
+- [DECISION] World layout (src/core/world.ts): street 0..ARENA_W; 8 interior rooms (ROOM_W 18 × ROOM_H 6.5, pitch 24) from ROOMS_X0 = ARENA_W + 20, in the same physics world (flat terrain, one floor box + walls + ceiling per room, built in Game.buildGround). Region helpers (roomAt, regionX0/X1, sameRegion) bound creature wandering, respawn and telekinesis. Kill bounds use WORLD_W.
+- [DECISION] Town (src/entities/backdrop.ts, data in src/data/backdrop.ts + src/data/buildings.ts, drawn by src/render/drawBackdrop.ts): far layer = edge-to-edge buildings (fillers at both ends, every ENTERABLE building exactly once, door moved off structure sites), never ruined: burnt / gutted ones lose the roof and keep ≥ SHELL_MIN (82 %) of their height. Mid layer = trees (fall), benches, lamps (bulbs pop with lightning), hay carts, one fountain, one ice-cream cart, kept ≥ 2.7 m from doors. Fire spreads between neighbours within 3.5 m at 0.08/s.
+- [DECISION] Rooms (src/entities/rooms.ts, decor in src/render/drawRooms.ts): furnished lazily on first entry (objects placed at rest and put to sleep), NPCs spawned then, find placed then. Door button (gestures zone 'door', left of jump; keyboard E / Enter) only when Game.canUseDoor(). Inside, the camera frames the room (zoom = VIEW_H / (ROOM_H + 2.3), floor + 2.4). What burns / rots / freezes inside a room feeds its building outside (RoomSystem.tick), and the building's state tints the room walls. Jars carry Obj.payload (potion index) and spill it as a cloud when broken or sliced.
+- [DECISION] Exploration (src/entities/inventory.ts, pickups.ts, data/items.ts, data/discover.ts): the app runs explore mode (start with telekinesis only); `?all=1` unlocks everything; headless Game() defaults to everything unlocked (tests), `new Game({explore:true})` for exploration. Finds: pistol = police station, fire potion = bakery, acid = apothecary, sword = museum, AK-47 = pawn shop, rocket launcher = fireworks shop, laser = laboratory, lightning = power station; hammer by the shed site, bombs by the tower site, water at the fountain, frost at the ice-cream cart. Walk into a find to take it; the HUD hides tools you don't have, dims unfound potions / weapons and shows where to find them when tapped. The chaos bot unlocks everything. E2E helper adds `&all=1` unless the query contains "explore".
+- [DECISION] Mushroom potions grow wild (src/entities/wild.ts): one specimen per species at a time, only for species not yet learned, picked by walking into it: mérule on wood wet ≥ 0.3 for 5 s (or a soaked bench / hay cart), cordyceps on a corpse with decay > 0.3, puffball on lush ≥ 0.25 + wet ≥ 0.2 ground, armillaire at a fallen tree or rotwood, coprin on blood ≥ 0.18 ground, amadouvier on a scorched / damaged standing tree. Hints in data/discover.ts.
 
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
@@ -128,6 +146,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Town update (2026-11-28, branch feature/city): city, interiors, exploration, wild mushrooms. Tests: 207 unit, 42 e2e × 2 browsers (see final report for soak). Perf not re-run.
 - The Mushroomer update (2026-11-28): see 2c. Tests: 188 unit, 37 e2e × 2 browsers. Soak and perf not re-run in this session unless noted in the final report.
 
 - Mushroom-wizard update on branch `feature/mushroom-wizard`: 167 unit tests, 33 e2e × 2 browsers, soak 3 × 10 min: all passing. Soak cost rose to ~0.93–1.07 ms/step (bot now also shoots, fights police, spreads zombies); perf test not re-run. Real-device feel still unverified.

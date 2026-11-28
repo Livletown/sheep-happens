@@ -1,6 +1,9 @@
 /** DOM HUD, built once: top bar (tools, potion selector, pause), pause panel, overlays. No per-frame DOM work. */
 import { TOOLS, POTIONS, WEAPONS, type ToolId } from '../data/tools';
 import { strainDef } from '../data/fungi';
+import { hintFor } from '../data/discover';
+import { itemName, type Item } from '../data/items';
+import type { Inventory } from '../entities/inventory';
 
 export interface HudHandlers {
   tool(t: ToolId): void;
@@ -47,6 +50,47 @@ export class Hud {
   private chaosBtn: HTMLButtonElement;
   readonly startOverlay: HTMLElement;
   state = { tool: 'bomb' as ToolId, potion: 0, weapon: 0, paused: false, muted: false, diag: false, chaos: true, potionsOpen: false, weaponsOpen: false };
+
+  private inv: Inventory | null = null;
+
+  /**
+   * What the wizard has found changed (or a new world): tools you don't have are hidden, potions
+   * and weapons you haven't found are dimmed (tap one: where to find it). Only called on a change.
+   */
+  sync(inv: Inventory, tool: ToolId): void {
+    this.inv = inv;
+    for (const [id, b] of this.toolBtns) b.classList.toggle('unavailable', !inv.toolAvailable(id));
+    for (const [i, b] of this.potionBtns) b.classList.toggle('locked', !inv.potions.has(i));
+    for (const [i, b] of this.weaponBtns) b.classList.toggle('locked', !inv.weapons.has(i));
+    if (!inv.potions.has(this.state.potion)) {
+      const first = [...inv.potions][0];
+      if (first !== undefined) this.selectPotion(first, false);
+    }
+    if (!inv.weapons.has(this.state.weapon)) {
+      const first = [...inv.weapons][0];
+      if (first !== undefined) this.selectWeapon(first, false);
+    }
+    this.state.tool = tool;
+    for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === tool);
+    if (tool !== 'potion') this.setPotionsOpen(false);
+    if (tool !== 'weapon') this.setWeaponsOpen(false);
+  }
+
+  /** Something new was found: select it and say so. */
+  onFound(it: Item): void {
+    if (it.kind === 'tool') this.selectTool(it.id);
+    else if (it.kind === 'weapon') this.selectWeapon(it.i);
+    else this.selectPotion(it.i);
+    this.showName('Found: ' + itemName(it), 2200);
+  }
+
+  private lockedHint(it: Item, strain?: number): boolean {
+    if (!this.inv || this.inv.has(it)) return false;
+    this.setPotionsOpen(false);
+    this.setWeaponsOpen(false);
+    this.showName('🔒 ' + hintFor(it, strain), 3200);
+    return true;
+  }
 
   constructor(parent: HTMLElement, private h: HudHandlers) {
     this.root = el('div', 'hud', parent);
@@ -138,10 +182,11 @@ export class Hud {
     this.startOverlay = el('div', 'start', this.root);
     el('div', 'logo', this.startOverlay, 'THE MUSHROOMER');
     el('div', 'tap', this.startOverlay, 'Tap to start the mess');
+    el('div', 'subtap', this.startOverlay, 'You only have your telekinesis. Explore the town: walk to a door and press 🚪 to go in.');
 
     this.selectPotion(0, false);
     this.selectWeapon(0, false);
-    this.selectTool('bomb');
+    this.selectTool('hand');
     this.setPotionsOpen(false);
     this.setWeaponsOpen(false);
   }
@@ -159,6 +204,8 @@ export class Hud {
   }
 
   selectPotion(p: number, switchTool = true): void {
+    const pd = POTIONS[p];
+    if (switchTool && pd && this.lockedHint({ kind: 'potion', i: p }, pd.fungal ? pd.strain : undefined)) return;
     this.state.potion = p;
     for (const [id, b] of this.potionBtns) b.classList.toggle('active', id === p);
     const def = POTIONS[p] ?? POTIONS[0]!;
@@ -174,6 +221,7 @@ export class Hud {
   }
 
   selectWeapon(w: number, switchTool = true): void {
+    if (switchTool && this.lockedHint({ kind: 'weapon', i: w })) return;
     this.state.weapon = w;
     for (const [id, b] of this.weaponBtns) b.classList.toggle('active', id === w);
     const def = WEAPONS[w] ?? WEAPONS[0]!;
@@ -198,11 +246,11 @@ export class Hud {
 
   private nameTimer = 0;
   /** Short label under the top bar when you pick a potion or a weapon (DOM, only on selection). */
-  showName(text: string): void {
+  showName(text: string, ms = 1600): void {
     this.nameTag.textContent = text;
     this.nameTag.classList.remove('hidden');
     clearTimeout(this.nameTimer);
-    this.nameTimer = window.setTimeout(() => this.nameTag.classList.add('hidden'), 1600);
+    this.nameTimer = window.setTimeout(() => this.nameTag.classList.add('hidden'), ms);
   }
 
   setPotionsOpen(open: boolean): void {

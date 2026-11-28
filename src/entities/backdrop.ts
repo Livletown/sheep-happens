@@ -1,20 +1,21 @@
 /**
- * Background houses and trees standing behind the play area. They are scenery (no physics bodies)
- * but they live with the world in front of them, at 10 Hz:
- * - fire in front (burning things, embers in the grass) sets them alight; they burn out into a
- *   charred ruin / a black trunk, drop embers in front and pass the fire to their neighbours;
- * - mérule / armillaire in the ground and in the things in front rot them: brown crusts, sagging
- *   roofs, then the house collapses into rubble and a rotten tree falls over;
- * - any other fungus fruits on them (its own mushrooms); frost frosts them, water darkens them,
- *   acid eats streaks into the walls (permanent), lightning makes their lights flicker;
- * - explosions blow out windows and leaves, crack walls and can flatten them (rubble on the ground);
- * - ash-fed lush grass makes the trees fuller and they blossom.
- * Nothing disappears: ruins leave rubble, burnt ones ash. Pure logic on top of the Game (headless).
+ * The town behind the street (scenery: no physics bodies, but it lives with the world in front):
+ * - far: a continuous row of tall buildings that hides the horizon. Some have a door (their
+ *   interior is a room, see core/world.ts and entities/rooms.ts);
+ * - mid: trees, benches, street lamps, a fountain, an ice-cream cart and hay carts, between the
+ *   buildings and the street.
+ * At 10 Hz each piece samples what is in front of it (ground cells + things via Game.near):
+ * fire and embers set it alight (it burns out, drops embers, passes the fire on), mérule and
+ * armillaire rot it, other fungi fruit on it, frost frosts it, water darkens it, acid etches it
+ * for good, lightning makes lamps and windows flicker, explosions blow out glass and leaves and
+ * crack walls. Trees fall, benches and carts break; buildings never fall down: a burnt or gutted
+ * building stays a tall shell, so the horizon stays hidden. Nothing just disappears.
  */
 import { Rng } from '../core/rng';
 import { ARENA_W } from '../core/config';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
 import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, type BackKind } from '../data/backdrop';
+import { BUILDINGS, ENTERABLE, FILLERS, type BuildingId } from '../data/buildings';
 import { MERULE, ARMILLAIRE, STRAIN_COUNT } from '../data/fungi';
 import { color, P_FLAME, P_SMOKE, P_SPARK, P_SHARD, P_CONFETTI, P_DOT } from '../fx/particles';
 import type { Game } from '../game';
@@ -22,85 +23,169 @@ import type { Hashed } from './types';
 
 export interface BackItem {
   kind: BackKind;
+  layer: 'far' | 'mid';
+  /** building type (far layer) */
+  bid: BuildingId | null;
+  /** interior room index (-1: no door) and where the door is */
+  room: number;
+  doorX: number;
   x: number;
-  /** width and height (m), ground line at its foot */
   w: number;
   h: number;
+  /** ground line at its foot */
   base: number;
   seed: number;
-  /** palette variant */
   variant: number;
   fire: number;
-  /** burnt 0..1 (1: burnt out) */
   burnt: number;
-  /** rot by mérule / armillaire 0..1 (1: collapses / falls) */
   rot: number;
-  /** fungus fruiting on it, and which strain */
   shroom: number;
   strain: number;
   frost: number;
   wet: number;
   acid: number;
-  /** acid etching (stays) */
   etched: number;
-  /** explosion damage 0..1 (1: ruined) */
   damage: number;
   soot: number;
   elec: number;
   lush: number;
-  /** leaves left (trees) / roof tiles left (houses) 0..1 */
+  /** leaves / roof / glass left 0..1 */
   cover: number;
   /** broken windows (bit mask) */
   broken: number;
-  /** collapse / fall animation 0..1 once ruined */
+  /** fall / break animation 0..1 once ruined (mid props only) */
   ruin: number;
   ruined: boolean;
   fallDir: number;
 }
 
-/** Window positions (fractions of the house width / wall height) */
-export const WINDOWS: readonly (readonly [number, number])[] = [[-0.28, 0.55], [0.28, 0.55]];
+/** Window grid of a building: columns and floors (the ground floor has the door / shop window). */
+export function windowGrid(it: BackItem): { cols: number; rows: number } {
+  return { cols: Math.max(2, Math.floor(it.w / 2.2)), rows: Math.max(2, Math.floor((it.h - 3) / 2.4)) };
+}
+/** Window centre (world) for column c, floor r (r = 0 is the first floor above the street). */
+export function windowPos(it: BackItem, c: number, r: number, out: { x: number; y: number }): { x: number; y: number } {
+  const { cols } = windowGrid(it);
+  out.x = it.x - it.w / 2 + (it.w * (c + 0.5)) / cols;
+  out.y = it.base + 3.6 + r * 2.4;
+  return out;
+}
+
+const blank = (kind: BackKind, layer: 'far' | 'mid', x: number, w: number, h: number, base: number, R: Rng): BackItem => ({
+  kind, layer, bid: null, room: -1, doorX: x, x, w, h, base, seed: R.int(0, 1e6), variant: R.int(0, 2),
+  fire: 0, burnt: 0, rot: 0, shroom: 0, strain: MERULE, frost: 0, wet: 0, acid: 0, etched: 0, damage: 0, soot: 0, elec: 0,
+  lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(),
+});
 
 export class Backdrop {
   readonly items: BackItem[] = [];
+  /** enterable buildings by room index */
+  readonly doors: BackItem[] = [];
   private buf: Hashed[] = [];
   private strainSum = new Float32Array(STRAIN_COUNT);
-  /** events for tests / juice */
+  private pos = { x: 0, y: 0 };
   collapses = 0;
   ignitions = 0;
 
   constructor(private g: Game, seed: number) {
     const R = new Rng((seed ^ 0x5bd1e995) >>> 0);
-    const t = g.terrain;
-    let x = 3 + R.range(0, 3);
-    while (x < ARENA_W - 3) {
-      const house = R.chance(0.4);
-      const w = house ? R.range(3.6, 5) : R.range(2.4, 3.4);
-      const h = house ? R.range(3.6, 4.6) : R.range(4.2, 6.2);
-      let lo = Infinity, hi = -Infinity;
-      for (let k = -2; k <= 2; k++) {
-        const y = t.groundAt(x + (k / 2) * (w / 2));
-        lo = Math.min(lo, y);
-        hi = Math.max(hi, y);
-      }
-      // houses need fairly flat ground; trees grow anywhere
-      if (!house || hi - lo < 1.2) {
-        this.items.push({
-          kind: house ? 'house' : 'tree', x, w, h, base: lo, seed: R.int(0, 1e6), variant: R.int(0, 2),
-          fire: 0, burnt: 0, rot: 0, shroom: 0, strain: MERULE, frost: 0, wet: 0, acid: 0, etched: 0, damage: 0, soot: 0, elec: 0,
-          lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(),
-        });
-      }
-      x += w / 2 + R.range(2.5, 6.5) + (house ? 1 : 0);
-    }
+    this.buildFar(R);
+    this.buildMid(R);
   }
 
-  /** An explosion at (x, y): windows, leaves and walls suffer in proportion. */
+  private lowAt(x0: number, x1: number): number {
+    const t = this.g.terrain;
+    let lo = Infinity;
+    for (let x = x0; x <= x1; x += 0.5) lo = Math.min(lo, t.groundAt(Math.max(0, Math.min(ARENA_W, x))));
+    return lo;
+  }
+
+  private inSite(x: number, pad: number): boolean {
+    return this.g.terrain.sites.some((s) => x > s.x0 - pad && x < s.x1 + pad);
+  }
+
+  /** The row of buildings: every enterable one exactly once, fillers in between, edge to edge. */
+  private buildFar(R: Rng): void {
+    const enter = ENTERABLE.slice();
+    for (let i = enter.length - 1; i > 0; i--) {
+      const j = R.int(0, i);
+      [enter[i], enter[j]] = [enter[j]!, enter[i]!];
+    }
+    const seq: BuildingId[] = enter.slice();
+    const nFill = R.int(2, 3);
+    for (let k = 0; k < nFill; k++) seq.splice(R.int(1, seq.length - 1), 0, R.pick(FILLERS));
+    // the ends of the street are ordinary buildings (their doors would be out of reach)
+    seq.unshift(R.pick(FILLERS));
+    seq.push(R.pick(FILLERS));
+    const widths = seq.map((id) => R.range(BUILDINGS[id].w[0], BUILDINGS[id].w[1]));
+    const total = widths.reduce((a, b) => a + b, 0);
+    const span = ARENA_W + 8;
+    const k = span / total;
+    let x = -4, room = 0;
+    seq.forEach((id, i) => {
+      const def = BUILDINGS[id];
+      const w = widths[i]! * k;
+      const h = R.range(def.h[0], def.h[1]);
+      const cx = x + w / 2;
+      const it = blank('building', 'far', cx, w, h, this.lowAt(x, x + w) - 0.2, R);
+      it.bid = id;
+      if (def.room) {
+        // the door: in the middle of the facade, moved off any structure standing in front
+        let dx = Math.max(2, Math.min(ARENA_W - 2, cx));
+        for (let s = 0; s < 12 && this.inSite(dx, 0.6); s++) dx = cx + (s % 2 ? 1 : -1) * (1 + Math.floor(s / 2)) * 0.8;
+        it.doorX = Math.max(x + 1.2, Math.min(x + w - 1.2, dx));
+        it.room = room++;
+        this.doors.push(it);
+      }
+      this.items.push(it);
+      x += w;
+    });
+  }
+
+  /** Trees, benches, lamps, hay carts, one fountain and one ice-cream cart along the street. */
+  private buildMid(R: Rng): void {
+    const t = this.g.terrain;
+    const spots: number[] = [];
+    for (let x = 2.5; x < ARENA_W - 2.5; x += R.range(2.6, 5)) {
+      // keep the shop doors and their signs clear
+      if (this.doors.some((d) => Math.abs(d.doorX - x) < 2.7)) continue;
+      spots.push(x);
+    }
+    const flat = (x: number) => Math.abs(t.groundAt(x - 0.8) - t.groundAt(x + 0.8)) < 0.35;
+    // the two special ones first (on flat ground, not right at the start)
+    const take = (pred: (x: number) => boolean): number | null => {
+      const cands = spots.filter(pred);
+      if (cands.length === 0) return null;
+      const x = R.pick(cands);
+      spots.splice(spots.indexOf(x), 1);
+      return x;
+    };
+    const fx = take((x) => x > 12 && x < 55 && flat(x)) ?? take(() => true);
+    const ix = take((x) => x > 45 && flat(x)) ?? take(() => true);
+    if (fx !== null) this.items.push(blank('fountain', 'mid', fx, 2.6, 2.2, t.groundAt(fx), R));
+    if (ix !== null) this.items.push(blank('icecart', 'mid', ix, 2.2, 2.4, t.groundAt(ix), R));
+    for (const x of spots) {
+      const r = R.next();
+      const kind: BackKind = r < 0.42 ? 'tree' : r < 0.62 ? 'lamp' : r < 0.85 ? 'bench' : 'haycart';
+      const size: Record<string, [number, number]> = { tree: [2.6, R.range(4.5, 6.5)], lamp: [0.6, 3.4], bench: [1.8, 0.9], haycart: [2.4, 1.8] };
+      const [w, h] = size[kind]!;
+      this.items.push(blank(kind, 'mid', x, w, h, t.groundAt(x), R));
+    }
+    // draw order: far first, then mid
+    this.items.sort((a, b) => (a.layer === b.layer ? a.x - b.x : a.layer === 'far' ? -1 : 1));
+  }
+
+  /** First piece of scenery of this kind (fountain, ice-cream cart...). */
+  find(kind: BackKind): BackItem | null {
+    return this.items.find((i) => i.kind === kind) ?? null;
+  }
+
+  /** An explosion at (x, y): glass, leaves and walls suffer in proportion. */
   blast(x: number, y: number, radius: number, power: number): void {
-    const g = this.g, R = g.rng;
+    const g = this.g, R = g.rng, p = this.pos;
     for (const it of this.items) {
       const d = Math.max(0, Math.abs(it.x - x) - it.w / 2);
-      const reach = radius * 1.6;
+      const reach = radius * (it.layer === 'far' ? 1.2 : 1.6);
       if (d > reach || y > it.base + it.h + radius) continue;
       const f = (1 - d / reach) * Math.min(1.5, power);
       const tu = BACK_TUNING[it.kind];
@@ -108,21 +193,25 @@ export class Backdrop {
       const lost = Math.min(it.cover, f * tu.blastStrip);
       it.cover -= lost;
       it.soot = Math.min(1, it.soot + f * 0.3);
-      if (f > 0.5) it.fire = Math.max(it.fire, f * 0.35);
-      if (it.kind === 'house') {
-        // windows blow out (glass on the ground in front)
-        for (let k = 0; k < WINDOWS.length; k++) {
-          if (it.broken & (1 << k) || !R.chance(Math.min(1, f * 1.3))) continue;
-          it.broken |= 1 << k;
-          const wx = it.x + WINDOWS[k]![0] * it.w, wy = it.base + WINDOWS[k]![1] * it.h * 0.6;
-          for (let i = 0; i < 5; i++) g.particles.emit(P_SHARD, wx, wy, R.range(-2, 2), R.range(0, 3), R.range(0.8, 1.4), 0.06, color('#d7f4fa'), -18, 0.3, i, R.range(-10, 10));
+      if (f > 0.5 && tu.burnTime > 0) it.fire = Math.max(it.fire, f * 0.35);
+      if (it.layer === 'far') {
+        // the windows facing the blast blow out (glass lands in the street)
+        const { cols, rows } = windowGrid(it);
+        for (let r = 0; r < Math.min(rows, 3); r++) for (let c = 0; c < cols; c++) {
+          const bit = 1 << (r * cols + c);
+          if (it.broken & bit || r * cols + c > 30) continue;
+          windowPos(it, c, r, p);
+          const wd = Math.hypot(p.x - x, p.y - y);
+          if (wd > radius * 1.8 || !R.chance(Math.min(1, f * 1.6 * (1 - wd / (radius * 1.8))))) continue;
+          it.broken |= bit;
+          for (let i = 0; i < 3; i++) g.particles.emit(P_SHARD, p.x, p.y, R.range(-2, 2), R.range(0, 3), R.range(0.8, 1.4), 0.06, color('#d7f4fa'), -18, 0.3, i, R.range(-10, 10));
         }
-        if (lost > 0.05) for (let i = 0; i < Math.min(8, lost * 20); i++) g.particles.emit(P_SHARD, it.x + R.range(-it.w, it.w) * 0.4, it.base + it.h * 0.8, R.range(-3, 3), R.range(1, 4), R.range(0.8, 1.5), 0.08, color('#a5523a'), -18, 0.3, i, R.range(-10, 10));
-      } else if (lost > 0.03) {
-        // a burst of leaves (they settle as litter)
+      } else if (it.kind === 'tree' && lost > 0.03) {
         for (let i = 0; i < Math.min(16, lost * 30); i++) g.particles.emit(P_CONFETTI, it.x + R.range(-it.w, it.w) * 0.4, it.base + it.h * 0.75, R.range(-3, 3), R.range(0, 3), R.range(1.2, 2.2), 0.07, color(R.chance(0.5) ? '#5f9e3a' : '#7cb84d'), -3, 1.5, i, R.range(-8, 8));
+      } else if (it.kind === 'lamp' && f > 0.3 && it.cover > 0) {
+        for (let i = 0; i < 4; i++) g.particles.emit(P_SHARD, it.x, it.base + it.h, R.range(-2, 2), R.range(0, 3), 1, 0.05, color('#fff4b0'), -18, 0.3, i, R.range(-10, 10));
       }
-      if (it.damage >= 1) this.ruin(it);
+      if (it.damage >= 1 && tu.canRuin) this.ruin(it);
     }
   }
 
@@ -133,11 +222,12 @@ export class Backdrop {
     for (let idx = 0; idx < this.items.length; idx++) {
       const it = this.items[idx]!;
       const tu = BACK_TUNING[it.kind];
-      // ---- sample the foreground in front of it
-      let heat = 0, rotIn = 0, frostIn = 0, wetIn = 0, acidIn = 0, elecIn = 0, smoke = 0;
+      // ---- sample what is in front of it
+      let heat = 0, frostIn = 0, wetIn = 0, acidIn = 0, elecIn = 0, smoke = 0;
       const ss = this.strainSum;
       ss.fill(0);
-      const i0 = gr.cell(it.x - it.w / 2), i1 = gr.cell(it.x + it.w / 2);
+      const half = Math.min(it.w / 2, 4);
+      const i0 = gr.cell(it.x - half), i1 = gr.cell(it.x + half);
       const nCells = i1 - i0 + 1;
       for (let i = i0; i <= i1; i++) {
         heat += gr.ember[i]! * 0.8;
@@ -151,9 +241,9 @@ export class Backdrop {
       heat /= nCells; frostIn /= nCells; wetIn /= nCells; acidIn /= nCells;
       for (let s = 0; s < STRAIN_COUNT; s++) ss[s] = ss[s]! / nCells;
       this.buf.length = 0;
-      g.near(it.x, it.base + 1, it.w / 2 + 1.5, this.buf);
+      g.near(it.x, it.base + 1, half + 1.5, this.buf);
       for (const h of this.buf) {
-        if (Math.abs(h.x - it.x) > it.w / 2 + 1.2) continue;
+        if (Math.abs(h.x - it.x) > half + 1.2) continue;
         const v = h.fx.v;
         if (v[FIRE]! >= FX.fire.burningAt) {
           heat += v[FIRE]! * 0.5;
@@ -166,32 +256,30 @@ export class Backdrop {
         if (v[ELEC]! > 0.3) elecIn = 1;
       }
       // ---- fire
-      if (!it.ruined || it.burnt < 1) {
-        if (it.burnt < 1) {
-          if (it.fire < tu.igniteAt) it.fire = Math.max(0, it.fire + (heat * tu.heatGain - 0.04 - it.wet * 0.3 - it.frost * 0.3) * dt);
-          else {
-            if (it.fire < tu.igniteAt + 0.05 && heat > 0) this.ignitions++;
-            it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
-            it.burnt = Math.min(1, it.burnt + (it.fire * dt) / tu.burnTime);
-            it.soot = Math.min(1, it.soot + it.fire * 0.05 * dt);
-            if (it.kind === 'tree') it.cover = Math.max(0, it.cover - it.fire * dt / tu.burnTime * 1.6);
-          }
-        } else it.fire = Math.max(0, it.fire - BACK_DECAY.fireOut * dt);
+      if (tu.burnTime > 0 && it.burnt < 1) {
+        if (it.fire < tu.igniteAt) it.fire = Math.max(0, it.fire + (heat * tu.heatGain - 0.04 - it.wet * 0.3 - it.frost * 0.3) * dt);
+        else {
+          if (it.fire < tu.igniteAt + 0.05) this.ignitions++;
+          it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
+          it.burnt = Math.min(1, it.burnt + (it.fire * dt) / tu.burnTime);
+          it.soot = Math.min(1, it.soot + it.fire * 0.05 * dt);
+          if (it.kind === 'tree') it.cover = Math.max(0, it.cover - (it.fire * dt * 1.6) / tu.burnTime);
+        }
       } else it.fire = Math.max(0, it.fire - BACK_DECAY.fireOut * dt);
       if (it.fire > 0.3) {
         // embers fall in front; neighbours catch
-        if (g.rng.chance(0.15 * it.fire)) gr.add('ember', it.x - it.w * 0.4, it.x + it.w * 0.4, 0.05 * it.fire);
+        if (g.rng.chance(0.12 * it.fire)) gr.add('ember', it.x - half * 0.8, it.x + half * 0.8, 0.04 * it.fire);
         for (const o of this.items) {
-          if (o === it || o.burnt >= 1 || Math.abs(o.x - it.x) - (o.w + it.w) / 2 > BACK_SPREAD_DIST) continue;
-          o.fire = Math.min(1, o.fire + 0.035 * it.fire * dt);
+          if (o === it || o.burnt >= 1 || BACK_TUNING[o.kind].burnTime <= 0) continue;
+          if (Math.abs(o.x - it.x) - (o.w + it.w) / 2 > BACK_SPREAD_DIST) continue;
+          o.fire = Math.min(1, o.fire + 0.08 * it.fire * dt);
         }
-        if (Math.abs(it.x - cam) < 20) this.flames(it);
+        if (Math.abs(it.x - cam) < 22) this.flames(it);
       }
-      if (it.burnt >= 1 && !it.ruined && it.kind === 'house') this.ruin(it);
+      if (it.burnt >= 1 && !it.ruined && tu.canRuin) this.ruin(it);
       if (smoke > 0) it.soot = Math.min(1, it.soot + smoke * 0.004 * dt);
       // ---- fungi
-      const rotIn2 = ss[MERULE]! + ss[ARMILLAIRE]!;
-      rotIn = rotIn2;
+      const rotIn = ss[MERULE]! + ss[ARMILLAIRE]!;
       let best = it.strain, bv = 0;
       for (let s = 0; s < STRAIN_COUNT; s++) if (ss[s]! > bv) {
         bv = ss[s]!;
@@ -203,61 +291,67 @@ export class Backdrop {
       }
       if (rotIn > 0.1 && it.burnt < 1) {
         it.rot = Math.min(1, it.rot + rotIn * tu.rotGain * dt * (1 + it.wet));
-        if (it.rot >= 1 && !it.ruined) this.ruin(it);
+        if (it.rot >= 1 && !it.ruined && tu.canRuin) this.ruin(it);
       }
-      // ---- weather-like states
+      // ---- passing states
       it.frost = clamp01(it.frost + (frostIn * tu.frostGain - BACK_DECAY.frost - it.fire * 0.5) * dt);
+      if (it.kind === 'icecart') it.frost = Math.max(it.frost, it.fire > 0.3 ? 0 : 0.6);
       it.wet = clamp01(it.wet + (wetIn * tu.wetGain - BACK_DECAY.wet - it.fire * 0.2) * dt);
       it.acid = clamp01(it.acid + (acidIn * tu.acidGain - BACK_DECAY.acid) * dt);
       it.etched = Math.min(1, it.etched + it.acid * 0.08 * dt);
       it.elec = elecIn > 0 ? 1 : Math.max(0, it.elec - BACK_DECAY.elec * dt);
-      if (it.elec > 0.5 && it.kind === 'tree' && g.rng.chance(0.05)) it.fire = Math.max(it.fire, 0.35); // struck
-      it.soot = Math.max(0, it.soot - BACK_DECAY.soot * dt);
-      // ---- collapse / fall animation
-      if (it.ruined && it.ruin < 1) {
-        it.ruin = Math.min(1, it.ruin + dt * 0.8);
-        if (Math.abs(it.x - cam) < 25 && g.rng.chance(0.6)) {
-          const R = g.rng;
-          g.particles.emit(P_SMOKE, it.x + R.range(-it.w, it.w) * 0.4, it.base + R.range(0, it.h * 0.5), R.range(-1, 1), R.range(0.3, 1), R.range(1, 2), R.range(0.3, 0.6), color('#cbbca6'), 0.3, 1);
-        }
+      if (it.elec > 0.5 && (it.kind === 'tree' || it.kind === 'haycart') && g.rng.chance(0.05)) it.fire = Math.max(it.fire, 0.35); // struck
+      if (it.elec > 0.5 && it.kind === 'lamp' && it.cover > 0 && g.rng.chance(0.08)) {
+        // the bulb pops
+        it.cover = 0;
+        for (let i = 0; i < 5; i++) g.particles.emit(P_SPARK, it.x, it.base + it.h, g.rng.range(-2, 2), g.rng.range(-1, 3), 0.4, 0.04, color('#fff27a'), -6, 1);
+        g.sound('zap', it.x, 0.5);
       }
+      it.soot = Math.max(0, it.soot - BACK_DECAY.soot * dt);
+      if (it.ruined && it.ruin < 1) it.ruin = Math.min(1, it.ruin + dt * 0.8);
     }
   }
 
   private flames(it: BackItem): void {
-    const g = this.g, R = g.rng, P = g.particles;
-    const top = it.base + it.h * (it.kind === 'house' ? 0.75 - it.ruin * 0.45 : 0.7);
-    if (R.chance(0.8)) P.emit(P_FLAME, it.x + R.range(-it.w, it.w) * 0.35, top + R.range(-0.5, 0.5), R.range(-0.4, 0.4), R.range(1.5, 3), R.range(0.3, 0.6), R.range(0.2, 0.4) * (0.5 + it.fire), color(R.chance(0.5) ? '#ffd166' : '#ff8c2a'), 2, 2);
-    if (R.chance(0.6)) P.emit(P_SMOKE, it.x + R.range(-it.w, it.w) * 0.3, top + 0.8, R.range(-0.3, 0.3), R.range(1, 2), R.range(1.5, 2.5), R.range(0.4, 0.8), color('#5a5452'), 0.4, 0.8);
-    if (R.chance(0.3)) P.emit(P_SPARK, it.x + R.range(-it.w, it.w) * 0.3, top, R.range(-1, 1), R.range(2, 4), 0.6, 0.04, color('#ffb347'), 1, 1);
+    const g = this.g, R = g.rng, P = g.particles, p = this.pos;
+    let fx = it.x + R.range(-it.w, it.w) * 0.35, fy = it.base + it.h * 0.7;
+    if (it.layer === 'far') {
+      // fire comes out of the windows
+      const { cols, rows } = windowGrid(it);
+      windowPos(it, R.int(0, cols - 1), R.int(0, Math.min(rows - 1, Math.floor(it.fire * rows + it.burnt * rows))), p);
+      fx = p.x;
+      fy = p.y;
+    } else if (it.kind === 'bench' || it.kind === 'haycart' || it.kind === 'icecart') fy = it.base + it.h * 0.6;
+    if (R.chance(0.8)) P.emit(P_FLAME, fx, fy, R.range(-0.4, 0.4), R.range(1.5, 3), R.range(0.3, 0.6), R.range(0.2, 0.4) * (0.5 + it.fire), color(R.chance(0.5) ? '#ffd166' : '#ff8c2a'), 2, 2);
+    if (R.chance(0.6)) P.emit(P_SMOKE, fx, fy + 0.8, R.range(-0.3, 0.3), R.range(1, 2), R.range(1.5, 2.5), R.range(0.4, 0.8), color('#5a5452'), 0.4, 0.8);
+    if (R.chance(0.3)) P.emit(P_SPARK, fx, fy, R.range(-1, 1), R.range(2, 4), 0.6, 0.04, color('#ffb347'), 1, 1);
   }
 
-  /** The house collapses / the tree falls: a cloud of dust and rubble (or ash) on the ground in front. */
+  /** A tree falls, a bench / cart breaks, a lamp bends: what is left goes onto the ground in front. */
   ruin(it: BackItem): void {
-    if (it.ruined) return;
+    if (it.ruined || !BACK_TUNING[it.kind].canRuin) return;
     const g = this.g, R = g.rng;
     it.ruined = true;
     this.collapses++;
     const x0 = it.x - it.w * 0.5, x1 = it.x + it.w * 0.5;
-    if (it.kind === 'house') {
-      g.ground.add('rubble', x0, x1, it.burnt > 0.6 ? 0.25 : 0.4);
-      if (it.burnt > 0.6) g.ground.add('ash', x0, x1, 0.3);
-    } else {
-      // a tree falls along the ground: its wood and leaves end up in the grass
+    if (it.kind === 'tree') {
       const fx0 = it.fallDir > 0 ? it.x : it.x - it.h * 0.8, fx1 = it.fallDir > 0 ? it.x + it.h * 0.8 : it.x;
       if (it.burnt > 0.6) g.ground.add('ash', fx0, fx1, 0.2);
       else {
         for (let i = 0; i < 6; i++) g.ground.deposit(R.range(fx0, fx1), color('#6b4a2e'), 0);
         g.ground.add('lush', fx0, fx1, 0.15);
       }
-    }
-    for (let i = 0; i < 10; i++) g.particles.emit(P_DOT, it.x + R.range(-it.w, it.w) * 0.5, it.base + R.range(0, 1.5), R.range(-2, 2), R.range(0.5, 2), R.range(0.5, 1), 0.07, color('#b8a58a'), -8, 1);
+    } else if (it.burnt > 0.6) g.ground.add('ash', x0, x1, 0.15);
+    else for (let i = 0; i < 3; i++) g.ground.deposit(R.range(x0, x1), color(it.kind === 'lamp' ? '#3b3f45' : it.kind === 'haycart' ? '#dcb840' : '#8b5e34'), 0);
+    for (let i = 0; i < 8; i++) g.particles.emit(P_DOT, it.x + R.range(-it.w, it.w) * 0.5, it.base + R.range(0, 1.2), R.range(-2, 2), R.range(0.5, 2), R.range(0.5, 1), 0.07, color('#b8a58a'), -8, 1);
     if (Math.abs(it.x - g.player.x) < 25) {
-      g.sound('crumble', it.x, 1);
-      g.shake.add(0.15);
-      g.popups.add(it.kind === 'house' ? 'HOUSE DOWN!' : 'TIMBER!', it.x, it.base + it.h + 0.5, '#f4e6d2', 1, 1.2, 'back-' + it.seed);
+      g.sound(it.kind === 'lamp' ? 'clang' : 'crumble', it.x, 0.9);
+      if (it.kind === 'tree') {
+        g.shake.add(0.15);
+        g.popups.add('TIMBER!', it.x, it.base + it.h + 0.5, '#f4e6d2', 1, 1.2, 'back-' + it.seed);
+      }
     }
-    g.chaos.add(6);
+    g.chaos.add(it.kind === 'tree' ? 6 : 3);
   }
 }
 

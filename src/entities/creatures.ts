@@ -10,6 +10,7 @@ import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
 import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
 import { weaponDef } from '../data/tools';
 import { CRIME } from './police';
+import { WORLD_W, regionX0, regionX1, sameRegion } from '../core/world';
 import { L_CONFETTI, L_CHIP } from './ground';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MATERIALS } from '../data/materials';
@@ -86,7 +87,7 @@ export class CreatureSystem {
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
       mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
-      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x, policeHitT: 0,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -357,7 +358,7 @@ export class CreatureSystem {
       }
       c.x = c.torso.x;
       c.y = c.torso.y;
-      if (c.y < KILL_Y || c.x < -3 || c.x > ARENA_W + 3) {
+      if (c.y < KILL_Y || c.x < -3 || c.x > WORLD_W + 3) {
         g.stats.fellCleaned++;
         this.remove(c);
         anyRemoved = true;
@@ -453,6 +454,7 @@ export class CreatureSystem {
       if (c.dead || !c.alive) continue;
       // brain
       if (c.fearPlayerT > 0) c.fearPlayerT -= dt;
+      if (c.policeHitT > 0) c.policeHitT -= dt;
       if (c.voiceT > 0) c.voiceT -= dt;
       else {
         c.voiceT = g.rng.range(6, 16) * (c.state === 'flee' ? 0.35 : 1);
@@ -468,8 +470,8 @@ export class CreatureSystem {
       if (c.state === 'flee') {
         c.fleeT -= dt;
         c.dir = c.x > c.fleeX ? 1 : -1;
-        if (c.x < 2.5) c.dir = 1;
-        if (c.x > ARENA_W - 2.5) c.dir = -1;
+        if (c.x < regionX0(c.x) + 2.5) c.dir = 1;
+        if (c.x > regionX1(c.x) - 2.5) c.dir = -1;
         if (c.fleeT <= 0) c.state = 'wander';
       } else if (c.state === 'wander') {
         this.wander(c, dt);
@@ -646,7 +648,7 @@ export class CreatureSystem {
     if (fu > 0.85) {
       // "summit disease": walk to the highest ground nearby, then stay there
       let bx = c.x, by = -Infinity;
-      for (let x = Math.max(2, c.x - 10); x <= Math.min(ARENA_W - 2, c.x + 10); x += 1) {
+      for (let x = Math.max(regionX0(c.x) + 2, c.x - 10); x <= Math.min(regionX1(c.x) - 2, c.x + 10); x += 1) {
         const y = g.terrain.groundAt(x);
         if (y > by + 0.05) {
           by = y;
@@ -666,14 +668,14 @@ export class CreatureSystem {
         best = o;
       }
     }
-    const tx = best ? best.x : Math.abs(g.player.x - c.x) < 9 ? g.player.x : c.x + c.facing * 3;
+    const tx = best ? best.x : Math.abs(g.player.x - c.x) < 9 && sameRegion(g.player.x, c.x) ? g.player.x : c.x + c.facing * 3;
     c.dir = Math.abs(tx - c.x) < 0.3 ? 0 : tx > c.x ? 1 : -1;
     if (best && bd < 0.95 && Math.abs(best.y - c.y) < 1.2) {
       g.fungi.infect(best.fx, FLESH, CORDYCEPS, 0.12);
       if (best.state !== 'flee') this.flee(best, c.x, 2);
       if (g.rng.chance(0.3)) g.sound('moan', c.x, 0.6);
     }
-    if (!best && Math.abs(g.player.x - c.x) < 0.9 && Math.abs(g.player.y - c.y) < 1.4 && c.batonCd <= 0) {
+    if (!best && Math.abs(g.player.x - c.x) < 0.9 && Math.abs(g.player.y - c.y) < 1.4 && c.batonCd <= 0 && sameRegion(g.player.x, c.x)) {
       c.batonCd = 1.5;
       g.player.bonk(Math.sign(g.player.x - c.x) || 1);
       g.popups.add('SPORES…', c.x, c.y + 1.3, '#ffb347', 0.7, 1);
@@ -692,6 +694,8 @@ export class CreatureSystem {
     if (c.shootCd > 0) c.shootCd -= dt;
     const stars = g.wanted.stars;
     if (stars === 0) {
+      // officers stationed indoors (police station) just go about their business
+      if (regionX0(c.x) > 0) return false;
       // off duty: walk out and leave
       const edge = c.x < ARENA_W / 2 ? 0.8 : ARENA_W - 0.8;
       c.dir = edge > c.x ? 1 : -1;
@@ -702,6 +706,16 @@ export class CreatureSystem {
     // panicking (fire nearby, burning) overrides duty
     if (c.state === 'flee' && c.fleeT > 0) return false;
     const p = g.player;
+    if (!sameRegion(p.x, c.x)) {
+      // the wizard is inside a building: wait for him at its door
+      const door = g.chaseX(c.x);
+      const ddx = door - c.x;
+      c.state = 'wander';
+      c.enteringFrom = 0;
+      c.dir = Math.abs(ddx) < 1.2 ? 0 : Math.sign(ddx);
+      if (c.dir !== 0 && c.dir !== c.facing && g.time - c.lastTurn > 0.5) this.turn(c);
+      return true;
+    }
     const dx = p.x - c.x, dy = p.y - c.y;
     const adx = Math.abs(dx);
     c.state = 'wander';
@@ -749,6 +763,7 @@ export class CreatureSystem {
   shot(c: Creature, hurt: number, who: Shooter, part: CreaturePart | null = null, hx = c.x, hy = c.y, dx = 0, dy = 0, bleed = true): void {
     if (!c.alive) return;
     c.hitCd = 0.1;
+    if (who === 'police') c.policeHitT = 4;
     const frozen = c.fx.v[FROZEN]! >= 0.5;
     if (part) {
       const m = part.body.mass();
@@ -831,8 +846,8 @@ export class CreatureSystem {
         }
       }
     }
-    if (c.x < 3) c.dir = 1;
-    if (c.x > ARENA_W - 3) c.dir = -1;
+    if (c.x < regionX0(c.x) + 3) c.dir = 1;
+    if (c.x > regionX1(c.x) - 3) c.dir = -1;
     // blocked? turn around
     const vx = c.torso.body.linvel().x;
     if (c.dir !== 0 && Math.abs(vx) < 0.15) {
@@ -896,7 +911,7 @@ export class CreatureSystem {
     }
     c.hp -= amount;
     c.lastSource = src;
-    if (c.type === 'police' && src !== 'impact' && src !== 'shot') this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
+    if (c.type === 'police' && src !== 'impact' && src !== 'shot' && c.policeHitT <= 0) this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
     if (scream && amount > 8) this.g.sound(this.def(c).voice, c.x, 0.8);
     if (c.hp <= 0) {
       if (src === 'fire') {
@@ -917,7 +932,8 @@ export class CreatureSystem {
     const g = this.g;
     g.stats.deaths++;
     g.chaos.add(10);
-    g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+    // police shooting each other (or a bystander) is not your crime
+    if (c.policeHitT <= 0) g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
     const combo = g.combos.kill(c.type);
     if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     if (kind === 'frozen') {
@@ -957,7 +973,7 @@ export class CreatureSystem {
     this.flop(c, 1);
     if (kind === 'elec') c.skeletonT = 0.9;
     if (!counted) {
-      g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+      if (c.policeHitT <= 0) g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
       g.stats.deaths++;
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);

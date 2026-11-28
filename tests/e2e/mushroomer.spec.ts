@@ -98,13 +98,13 @@ test('the AK-47 kills a cop; the wizard dies in his own fire and sprouts back', 
   await noErrors(page, c);
 });
 
-test('background houses and trees react: fire, rot, frost, blast', async ({ page }, info) => {
+test('the town reacts: fire, rot, frost; a blast guts a building but it stays up, and fells a tree', async ({ page }, info) => {
   const c = await openGame(page);
   await start(page);
   await page.evaluate(() => (window as any).__sheep.clearCreatures());
   const xs = await page.evaluate(() => {
     const s = (window as any).__sheep, g = s.game;
-    const houses = g.backdrop.items.filter((i: any) => i.kind === 'house');
+    const houses = g.backdrop.items.filter((i: any) => i.kind === 'building' && i.x > 15 && i.x < 85);
     const h = houses[1] ?? houses[0];
     s.teleportPlayer(h.x + 1);
     // around it: one neighbour burning, the house rotting and fruiting, a tree frosted
@@ -122,7 +122,8 @@ test('background houses and trees react: fire, rot, frost, blast', async ({ page
       tree.fire = 0.9;
       tree.burnt = 0.5;
     }
-    return { hx: h.x, base: h.base };
+    const t = g.backdrop.items.find((i: any) => i.kind === 'tree' && !i.ruined);
+    return { hx: h.x, base: h.base, tx: t.x, tb: t.base };
   });
   await step(page, 30);
   await page.waitForTimeout(1200);
@@ -130,16 +131,20 @@ test('background houses and trees react: fire, rot, frost, blast', async ({ page
   // two big bombs in front of the house flatten it
   await page.evaluate((p) => {
     const g = (window as any).__sheep.game;
-    g.backdrop.blast(p.hx, p.base + 0.5, 5, 1.35);
-    g.backdrop.blast(p.hx, p.base + 0.5, 5, 1.35);
+    for (let k = 0; k < 3; k++) g.backdrop.blast(p.hx, p.base + 0.5, 5, 1.35);
+    for (let k = 0; k < 3; k++) g.backdrop.blast(p.tx, p.tb + 0.5, 5, 1.35);
   }, xs);
   await step(page, 90);
   await shot(page, info, 'mush-backdrop-blast');
-  const h = await page.evaluate((hx) => {
-    const it = (window as any).__sheep.game.backdrop.items.find((i: any) => i.x === hx);
-    return { ruined: it.ruined, broken: it.broken };
-  }, xs.hx);
-  expect(h.ruined).toBe(true);
+  const h = await page.evaluate((p) => {
+    const items = (window as any).__sheep.game.backdrop.items;
+    const b = items.find((i: any) => i.x === p.hx), t = items.find((i: any) => i.x === p.tx);
+    return { ruined: b.ruined, damage: b.damage, broken: b.broken, tree: t.ruined };
+  }, xs);
+  expect(h.damage).toBeGreaterThan(0.9);
+  expect(h.ruined).toBe(false); // buildings never fall: they keep hiding the horizon
+  expect(h.broken).not.toBe(0);
+  expect(h.tree).toBe(true);
   await noErrors(page, c);
 });
 

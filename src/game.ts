@@ -31,7 +31,14 @@ import { Shake, Popups, Combos, Chaos, SoundQueue, type SoundName } from './fx/j
 import { Quality } from './diagnostics/quality';
 import { Player } from './entities/player';
 import { CreatureSystem } from './entities/creatures';
-import { Backdrop } from './entities/backdrop';
+import { Backdrop, type BackItem } from './entities/backdrop';
+import { Inventory } from './entities/inventory';
+import { Pickups } from './entities/pickups';
+import { RoomSystem } from './entities/rooms';
+import { WildMushrooms } from './entities/wild';
+import { OUTDOOR } from './data/discover';
+import { roomAt } from './core/world';
+import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
 import { tintColor } from './render/colors';
 
@@ -46,6 +53,8 @@ export interface GameOptions {
   quality?: Quality;
   creatures?: boolean;
   structures?: boolean;
+  /** exploration mode: start with telekinesis only and find the rest (the app); tests get everything */
+  explore?: boolean;
 }
 
 interface BreakReq {
@@ -111,6 +120,11 @@ export class Game {
   readonly ground: Ground;
   /** background houses and trees that react to what happens in front of them */
   readonly backdrop: Backdrop;
+  /** what the wizard has found (exploration) */
+  readonly inv: Inventory;
+  readonly pickups: Pickups;
+  readonly rooms: RoomSystem;
+  readonly wild: WildMushrooms;
   groundBody!: RAPIER.RigidBody;
   readonly gases: GasSystem;
   readonly fungi: FungusSystem;
@@ -182,6 +196,10 @@ export class Game {
     this.terrain = makeTerrain(this.rng);
     this.ground = new Ground(this.terrain.heights.length - 1);
     this.backdrop = new Backdrop(this, opts.seed);
+    this.inv = new Inventory(!opts.explore);
+    this.pickups = new Pickups(this);
+    this.rooms = new RoomSystem(this);
+    this.wild = new WildMushrooms(this);
     this.buildGround();
     this.gases = new GasSystem(this);
     this.fungi = new FungusSystem(this);
@@ -199,6 +217,63 @@ export class Game {
     if (opts.structures !== false) this.buildStructures();
     if (opts.creatures !== false) this.creatures.spawnInitial();
     else this.creatures.policeEnabled = false;
+    if (opts.explore) {
+      this.tool = 'hand';
+      this.placeOutdoorFinds();
+    }
+  }
+
+  /** Tools and potions lying in the street: by the shed, by the tower, at the fountain, at the ice-cream cart. */
+  private placeOutdoorFinds(): void {
+    const t = this.terrain;
+    for (const o of OUTDOOR) {
+      let x: number | null = null;
+      if (o.where === 'fountain' || o.where === 'icecart') {
+        const it = this.backdrop.find(o.where);
+        if (it) x = it.x;
+      } else {
+        const site = t.sites.find((s) => s.kind === o.where) ?? t.sites[o.where === 'shed' ? 0 : t.sites.length - 1];
+        if (site) x = site.x0 - 0.6;
+      }
+      if (x === null) x = o.where === 'shed' ? 11 : 30;
+      x = Math.max(2, Math.min(ARENA_W - 2, x));
+      // never two finds on the same spot
+      for (let k = 0; k < 8 && this.pickups.list.some((p) => Math.abs(p.x - x!) < 1.6); k++) x = Math.min(ARENA_W - 2, x + 1.7);
+      this.pickups.add(o.item, x, t.groundAt(x) + 0.55);
+    }
+  }
+
+  // ---------------------------------------------------------------- doors, exploration
+
+  /** The building door the wizard stands at in the street (or null). */
+  doorHere(): BackItem | null {
+    return this.rooms.doorAt(this.player.x, this.player.y);
+  }
+  /** Can the door button be used right now (at a street door, or at a room's exit)? */
+  canUseDoor(): boolean {
+    if (this.player.dead) return false;
+    return roomAt(this.player.x) >= 0 ? this.rooms.atExit(this.player.x) : !!this.doorHere();
+  }
+  useDoor(): boolean {
+    if (!this.canUseDoor()) return false;
+    this.aimActive = false;
+    this.weapons.triggerUp();
+    if (this.grab) this.grabEnd(0, 0);
+    return this.rooms.use();
+  }
+  /** Where enemies chasing the wizard should go: him, or the door of the building he is in. */
+  chaseX(fromX: number): number {
+    const r = roomAt(this.player.x);
+    if (r < 0) return this.player.x;
+    const d = this.backdrop.doors[r];
+    return d ? d.doorX : fromX;
+  }
+  teleportPlayer(x: number, y: number): void {
+    const p = this.player;
+    p.body.setTranslation({ x, y }, true);
+    p.body.setLinvel({ x: 0, y: 0 }, true);
+    p.x = x;
+    p.y = y;
   }
 
   // ---------------------------------------------------------------- world building
@@ -211,6 +286,7 @@ export class Game {
     const grp = groups(G_GROUND, 0xffff);
     for (let i = 0; i < h.length - 1; i++) {
       const x0 = i * RES, x1 = (i + 1) * RES;
+      if (x0 > ARENA_W + 1) break; // interiors get one floor box per room (below)
       const pts = new Float32Array([x0, h[i]!, x1, h[i + 1]!, x1, -6, x0, -6]);
       const d = RAPIER.ColliderDesc.convexHull(pts);
       if (!d) continue;
@@ -223,6 +299,22 @@ export class Game {
       const d = RAPIER.ColliderDesc.cuboid(0.5, WALL_H).setTranslation(wx, WALL_H - 8).setCollisionGroups(grp).setFriction(0.2);
       const c = this.world.createCollider(d, body);
       this.owner.set(c.handle, ground);
+    }
+    // building interiors: floor, side walls and ceiling of each room
+    const floorY = this.terrain.groundAt(roomX0(0) + 1);
+    for (let r = 0; r < MAX_ROOMS; r++) {
+      const x0 = roomX0(r), x1 = x0 + ROOM_W, cx = (x0 + x1) / 2;
+      const boxes: [number, number, number, number, number][] = [
+        [cx, floorY - 3, ROOM_W / 2 + 1.5, 3, 0.9], // floor
+        [x0 - 0.75, floorY + ROOM_H / 2, 0.75, ROOM_H / 2 + 3, 0.2], // left wall
+        [x1 + 0.75, floorY + ROOM_H / 2, 0.75, ROOM_H / 2 + 3, 0.2], // right wall
+        [cx, floorY + ROOM_H + 0.75, ROOM_W / 2 + 1.5, 0.75, 0.4], // ceiling
+      ];
+      for (const [bx, by, hw, hh, fr] of boxes) {
+        const d = RAPIER.ColliderDesc.cuboid(hw, hh).setTranslation(bx, by).setCollisionGroups(grp).setFriction(fr);
+        const c = this.world.createCollider(d, body);
+        this.owner.set(c.handle, ground);
+      }
     }
   }
 
@@ -447,6 +539,7 @@ export class Game {
 
   breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number; resetAsh?: boolean } = {}): void {
     if (!o.alive) return;
+    this.spill(o);
     // charcoal that has started to turn to ash just crumbles to ash
     if (o.fx.charred && o.fx.ash > 0.3 && !opts.mat) {
       this.crumbleToAsh(o);
@@ -650,6 +743,16 @@ export class Game {
     this.removeObj(o);
   }
 
+  /** A jar / bottle with something in it breaks: its contents spill out as a cloud. */
+  spill(o: Obj): void {
+    if (o.payload === undefined || o.payload < 0) return;
+    const p = o.payload;
+    o.payload = -1;
+    const def = potionFor(p);
+    this.spawnZone(def.eff, o.x, Math.max(o.y, this.terrain.groundAt(o.x) + 0.3), p);
+    this.groundSplash(def, o.x - 0.8, o.x + 0.8);
+  }
+
   /** Charred wood cracks into charcoal chunks (still glowing), which smoulder on to ash. */
   crackToCharcoal(o: Obj): void {
     const x = o.x, y = o.y;
@@ -830,6 +933,7 @@ export class Game {
   // ---------------------------------------------------------------- tools
 
   setTool(t: ToolId): void {
+    if (!this.inv.toolAvailable(t)) return;
     if (this.grab) this.grabEnd(0, 0);
     this.aimActive = false;
     this.weapons.triggerUp();
@@ -837,12 +941,21 @@ export class Game {
   }
 
   // weapons (tool 'weapon')
+  /**
+   * While running, attacks go the way you run: a tap behind the wizard is mirrored in front of him
+   * (same height and distance), so walking left and tapping anywhere hits / shoots / slashes left.
+   */
+  runAim(wx: number): number {
+    const mx = this.input.moveX, px = this.player.x;
+    if (Math.abs(mx) > 0.3 && (wx - px) * mx < 0) return 2 * px - wx;
+    return wx;
+  }
   triggerDown(wx: number, wy: number): void {
     if (this.player.toolLock > 0) return;
-    this.weapons.triggerDown(wx, wy);
+    this.weapons.triggerDown(this.runAim(wx), wy);
   }
   triggerMove(wx: number, wy: number): void {
-    this.weapons.triggerMove(wx, wy);
+    this.weapons.triggerMove(this.runAim(wx), wy);
   }
   triggerUp(): void {
     this.weapons.triggerUp();
@@ -1066,6 +1179,7 @@ export class Game {
   /** Sledgehammer: tap towards (wx, wy). */
   hammer(wx: number, wy: number): boolean {
     if (this.cooldown > 0 || this.swing.active || this.player.toolLock > 0) return false;
+    wx = this.runAim(wx);
     const px = this.player.x, py = this.player.y + 0.2;
     let dx = wx - px, dy = wy - py;
     const l = Math.hypot(dx, dy) || 1;
@@ -1162,7 +1276,7 @@ export class Game {
   }
   grabMove(wx: number, wy: number): void {
     if (!this.grab) return;
-    this.grab.tx = clamp(wx, 0.5, ARENA_W - 0.5);
+    this.grab.tx = clamp(wx, regionX0(this.player.x) + 0.5, regionX1(this.player.x) - 0.5);
     this.grab.ty = Math.max(wy, this.terrain.groundAt(wx) + 0.2);
   }
   grabEnd(vx: number, vy: number): void {
@@ -1301,6 +1415,8 @@ export class Game {
     this.groundEffects();
     this.player.effectTick(dt);
     this.backdrop.tick(dt);
+    this.wild.tick(dt);
+    this.rooms.tick(dt);
     this.ground.tick(dt);
     if (this.ground.ev.morels > 0) this.sound('pop', this.player.x, 0.2);
     this.groundBubbles();
@@ -1631,6 +1747,7 @@ export class Game {
     this.creatures.preStep(dt);
     this.stepGrab();
     this.weapons.step(dt);
+    this.pickups.step(dt);
     if (this.slashAnim.t < 1) this.slashAnim.t += dt;
     this.wanted.update(dt);
     if (this.swing.active) {
@@ -1813,7 +1930,7 @@ export class Game {
         this.removeObj(o);
         continue;
       }
-      if (o.y < KILL_Y || o.x < -3 || o.x > ARENA_W + 3) {
+      if (o.y < KILL_Y || o.x < -3 || o.x > WORLD_W + 3) {
         this.stats.fellCleaned++;
         this.removeObj(o);
       }
@@ -1830,7 +1947,7 @@ export class Game {
       p.x = t.x;
       p.y = t.y;
       p.angle = a;
-      if (p.y < KILL_Y || p.x < -3 || p.x > ARENA_W + 3) {
+      if (p.y < KILL_Y || p.x < -3 || p.x > WORLD_W + 3) {
         this.stats.fellCleaned++;
         this.removeProj(p);
       }

@@ -15,6 +15,8 @@ import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
 import { drawPlayer } from './drawPlayer';
 import { drawBackdrop } from './drawBackdrop';
+import { drawRoom, drawPickups } from './drawRooms';
+import { roomAt } from '../core/world';
 import type { Layout } from '../input/gestures';
 
 export interface UiState {
@@ -22,6 +24,7 @@ export interface UiState {
   joy: { active: boolean; bx: number; by: number; x: number; y: number };
   jumpDown: boolean;
   grabFinger: { active: boolean; x: number; y: number };
+  doorPressed: number;
   chaosVisible: boolean;
 }
 
@@ -200,16 +203,24 @@ export class Renderer {
     cam.sx = this.sv.x;
     cam.sy = this.sv.y;
 
-    // sky
-    if (!this.sky) this.sky = this.buildSky();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(this.sky, 0, 0);
-    if (!this.hills) this.hills = this.buildHills();
-    const off = -(cam.x - cam.halfW) * cam.ppm * 0.25 * this.k;
-    ctx.drawImage(this.hills, Math.round(off), Math.round(cam.sy * cam.ppm * this.k * 0.2));
-
-    // background houses and trees (behind the ground line)
-    drawBackdrop(this, g);
+    const room = roomAt(cam.x);
+    if (room >= 0) {
+      // inside a building
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#1d1712';
+      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+      drawRoom(this, g, room);
+    } else {
+      // sky
+      if (!this.sky) this.sky = this.buildSky();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.sky, 0, 0);
+      if (!this.hills) this.hills = this.buildHills();
+      const off = -(cam.x - cam.halfW) * cam.ppm * 0.25 * this.k;
+      ctx.drawImage(this.hills, Math.round(off), Math.round(cam.sy * cam.ppm * this.k * 0.2));
+      // the town (behind the ground line)
+      drawBackdrop(this, g);
+    }
 
     // ground tiles
     this.drawGround(g);
@@ -235,6 +246,8 @@ export class Renderer {
     this.worldXf();
     drawWorldExtras(this, g, 'front');
 
+    // things to find
+    drawPickups(this, g);
     // projectiles
     for (const p of g.projs) if (p.alive) this.drawProj(p);
 
@@ -261,7 +274,7 @@ export class Renderer {
     }
     this.drawPopups(g);
     drawWorldExtras(this, g, 'hud');
-    this.drawControls(ui);
+    this.drawControls(ui, g);
     if (ui.chaosVisible) this.drawChaos(g);
   }
 
@@ -1242,8 +1255,37 @@ export class Renderer {
     ctx.globalAlpha = 1;
   }
 
-  private drawControls(ui: UiState): void {
+  private drawControls(ui: UiState, g: Game): void {
     const ctx = this.ctx, L = ui.layout;
+    if (ui.doorPressed > 0) ui.doorPressed -= 1 / 60;
+    if (g.canUseDoor()) {
+      // the door button: go in / come out
+      const pulse = 1 + 0.06 * Math.sin(this.t * 6);
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = ui.doorPressed > 0 ? '#ffd166' : '#fff4d6';
+      ctx.beginPath();
+      ctx.arc(L.doorX, L.doorY, L.doorR * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = '#6b4a2e';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      const dw = L.doorR * 0.62, dh = L.doorR * 0.95;
+      ctx.fillStyle = '#8b5e34';
+      ctx.fillRect(L.doorX - dw / 2, L.doorY - dh * 0.62, dw, dh);
+      ctx.fillStyle = '#e8c35a';
+      ctx.beginPath();
+      ctx.arc(L.doorX + dw * 0.28, L.doorY - dh * 0.12, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = '900 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#2b2622';
+      const label = roomAt(g.player.x) >= 0 ? 'EXIT' : 'ENTER';
+      ctx.strokeText(label, L.doorX, L.doorY + dh * 0.58);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(label, L.doorX, L.doorY + dh * 0.58);
+    }
     // joystick
     if (ui.joy.active) {
       ctx.globalAlpha = 0.35;
@@ -1261,7 +1303,7 @@ export class Renderer {
       ctx.globalAlpha = 0.18;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 3;
-      const cx = L.w * 0.15, cy = L.h * 0.78;
+      const cx = L.w * 0.15, cy = L.h * 0.85;
       ctx.beginPath();
       ctx.arc(cx, cy, L.joyR * 0.8, 0, Math.PI * 2);
       ctx.stroke();

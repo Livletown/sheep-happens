@@ -10,11 +10,15 @@ import { Hud } from './ui/hud';
 import { DiagOverlay, installErrorCapture, errors, percentile } from './diagnostics/overlay';
 import { installTestApi } from './debug/testApi';
 import { toolDef } from './data/tools';
+import { roomAt, roomX0, ROOM_W, ROOM_H } from './core/world';
+import { VIEW_H } from './core/config';
 
 installErrorCapture();
 
 const params = new URLSearchParams(location.search);
 const manual = params.has('manual');
+/** ?all=1: everything unlocked from the start (tests, or just to play); otherwise you explore */
+const unlockAll = params.has('all');
 
 export class App {
   game!: Game;
@@ -38,6 +42,8 @@ export class App {
   frames = 0;
   resScale = 1;
   private snapCam = true;
+  private invVersion = -1;
+  private camRoom = -1;
   /** test hook run before every fixed step (chaos bot) */
   onStep: (() => void) | null = null;
   /** frame-time recording for the performance test */
@@ -50,6 +56,7 @@ export class App {
     this.renderer = new Renderer(canvas);
     this.newGame(seed);
     this.input = new Input(canvas, this.renderer.cam, () => this.game, () => this.firstGesture());
+    const tool0 = this.game.tool;
     this.hud = new Hud(uiRoot, {
       tool: (t) => this.game.setTool(t),
       potion: (p) => (this.game.potion = p),
@@ -78,6 +85,10 @@ export class App {
       },
       stats: () => this.stats(),
     });
+    // the HUD selects a tool when it is built: keep the game's own starting tool
+    this.game.setTool(tool0);
+    this.hud.sync(this.game.inv, this.game.tool);
+    this.invVersion = this.game.inv.version;
     this.resize();
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
@@ -92,12 +103,14 @@ export class App {
   newGame(seed: number): void {
     const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion, weapon: this.game.weapons.weapon } : null;
     if (this.game) this.game.destroy();
-    this.game = new Game({ seed, quality: this.quality });
-    if (keepTool) {
+    this.game = new Game({ seed, quality: this.quality, explore: !unlockAll });
+    if (keepTool && this.game.inv.toolAvailable(keepTool.tool)) {
       this.game.tool = keepTool.tool;
-      this.game.potion = keepTool.potion;
-      this.game.weapons.weapon = keepTool.weapon;
+      if (this.game.inv.potions.has(keepTool.potion)) this.game.potion = keepTool.potion;
+      if (this.game.inv.weapons.has(keepTool.weapon)) this.game.weapons.weapon = keepTool.weapon;
     }
+    this.hud?.sync(this.game.inv, this.game.tool);
+    this.invVersion = this.game.inv.version;
     this.game.particles.setBudget(this.quality.q.particles);
     this.snapCam = true;
   }
@@ -254,6 +267,29 @@ export class App {
       this.lastStepMs = performance.now() - ts;
     }
     const cam = this.renderer.cam;
+    // something found: refresh the HUD (only then: no per-frame DOM work) and pick it up
+    if (g.inv.version !== this.invVersion) {
+      this.invVersion = g.inv.version;
+      this.hud.sync(g.inv, g.tool);
+      const found = g.pickups.found;
+      g.pickups.found = null;
+      if (found) this.hud.onFound(found);
+    }
+    // inside a building the camera frames the room (closer); outside it follows the wizard
+    const room = roomAt(g.player.x);
+    if (room !== this.camRoom) {
+      this.camRoom = room;
+      if (room >= 0) {
+        const x0 = roomX0(room);
+        cam.room = { x0, x1: x0 + ROOM_W, floor: g.rooms.floorY(room) };
+        cam.zoom = VIEW_H / (ROOM_H + 2.3);
+      } else {
+        cam.room = null;
+        cam.zoom = 1;
+      }
+      this.resize();
+      this.snapCam = true;
+    }
     // Tools used by tapping where you want to hit (hammer, weapons) keep the wizard centred: with the
     // usual look-ahead he sat at the edge of the left-third joystick zone, so taps on things to his
     // left moved him instead of swinging (you could only hit to the right).

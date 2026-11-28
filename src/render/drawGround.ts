@@ -9,6 +9,7 @@ import { LITTER_MAX, L_CHIP, L_SHARD, L_WOOL, L_FEATHER, L_CASING, L_CONFETTI, t
 import { COLORS } from '../fx/particles';
 import { strainDef, PUFFBALL, CORDYCEPS, COPRIN, AMADOU, ARMILLAIRE } from '../data/fungi';
 import { mix } from './colors';
+import { isIndoor } from '../core/world';
 import type { Game } from '../game';
 
 export const GRASS = '#6fbf4a', GRASS_DARK = '#4e9a33', DIRT = '#9a6b43', DIRT_DARK = '#7c5232';
@@ -128,6 +129,14 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   x.lineCap = 'butt';
   for (let i = c0; i <= c1; i++) {
     const y0 = h[i]!, y1 = h[i + 1] ?? y0;
+    if (isIndoor(i * RES)) {
+      // a building's wooden floor
+      x.fillStyle = (i & 3) === 0 ? '#7a5634' : '#8b6340';
+      x.fillRect(i * RES - 0.01, y0 - 0.32, RES + 0.02, 0.32);
+      x.fillStyle = 'rgba(40,25,15,0.5)';
+      x.fillRect(i * RES, y0 - 0.32, 0.02, 0.32);
+      continue;
+    }
     const cr = gr.crater[i]!;
     x.strokeStyle = cr > 0.35 ? mix(DIRT_DARK, '#2b211b', 0.6) : grassColor(gr.scorch[i]!, gr.acid[i]!, gr.lush[i]!, gr.ice[i]!);
     x.lineWidth = cr > 0.35 ? 0.16 : 0.32 + gr.lush[i]! * 0.06;
@@ -149,6 +158,7 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   // tufts and flowers
   for (let j = a; j <= b; j++) {
     const i = Math.min(gr.n - 1, Math.max(0, j));
+    if (isIndoor(i * RES)) continue;
     const sc = gr.scorch[i]!, lu = gr.lush[i]!;
     if (gr.crater[i]! > 0.3 || sc > 0.6) continue;
     if (hash01(j, 77) < 0.5 - lu * 0.4) continue;

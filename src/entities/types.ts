@@ -47,6 +47,8 @@ export interface Obj {
   gscale: number;
   /** armillaire rhizomorph links attached to this object */
   links: number;
+  /** potion index that spills out as a cloud when it breaks (jars, bottles) */
+  payload?: number;
 }
 
 export interface StatuePart {
@@ -151,6 +153,8 @@ export interface Creature {
   batonCd: number;
   /** zombie / police target */
   targetX: number;
+  /** >0 for a few seconds after a police bullet / taser hit: what happens to it is not your crime */
+  policeHitT: number;
 }
 
 export interface Projectile {

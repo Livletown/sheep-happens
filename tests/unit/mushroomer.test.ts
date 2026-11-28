@@ -207,59 +207,82 @@ describe('police alert decays slowly when nothing chaotic happens', () => {
   });
 });
 
-describe('background houses and trees react to the world in front', () => {
-  it('there are houses and trees along the arena', () => {
+describe('the town reacts to the world in front of it', () => {
+  it('a row of buildings hides the horizon; every enterable building once; trees, benches, lamps, fountain, ice-cream cart', () => {
     const g = world();
+    const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
+    // edge to edge over the whole street
+    expect(far[0]!.x - far[0]!.w / 2).toBeLessThan(0);
+    expect(far[far.length - 1]!.x + far[far.length - 1]!.w / 2).toBeGreaterThan(100);
+    for (let k = 1; k < far.length; k++) expect(far[k]!.x - far[k]!.w / 2 - (far[k - 1]!.x + far[k - 1]!.w / 2)).toBeLessThan(0.01);
+    expect(far.every((b) => b.h >= 7)).toBe(true);
+    const ids = g.backdrop.doors.map((d) => d.bid).sort();
+    expect(ids).toEqual(['apothecary', 'bakery', 'fireworks', 'lab', 'museum', 'pawnshop', 'police', 'powerhouse']);
     const kinds = new Set(g.backdrop.items.map((i) => i.kind));
-    expect(kinds.has('house')).toBe(true);
-    expect(kinds.has('tree')).toBe(true);
+    for (const k of ['tree', 'fountain', 'icecart']) expect(kinds.has(k as never), k).toBe(true);
     g.destroy();
   });
 
-  it('a big fire in front sets a house alight; it burns out into a ruin', () => {
+  it('a big fire in front burns a building out, but it stays standing (a shell)', () => {
     const g = world();
-    const h = g.backdrop.items.find((i) => i.kind === 'house')!;
-    for (let i = 0; i < 60 * 120 && !h.ruined; i++) {
-      if (i % 6 === 0) g.ground.add('ember', h.x - h.w / 2, h.x + h.w / 2, 0.2);
+    const h = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 20)!;
+    for (let i = 0; i < 60 * 150 && h.burnt < 1; i++) {
+      if (i % 6 === 0) g.ground.add('ember', h.x - 3, h.x + 3, 0.25);
       g.step();
     }
     expect(h.burnt).toBeGreaterThan(0.9);
-    expect(h.ruined).toBe(true);
+    expect(h.ruined).toBe(false);
     g.destroy();
   });
 
-  it('mérule in the ground rots a house until it collapses into rubble', () => {
+  it('fire passes from a burning building to its neighbours', () => {
     const g = world();
-    const h = g.backdrop.items.find((i) => i.kind === 'house')!;
-    const r0 = g.ground.total('rubble');
-    for (let i = 0; i < 60 * 200 && !h.ruined; i++) {
-      if (i % 60 === 0) g.ground.addMyc(h.x - h.w / 2, h.x + h.w / 2, MERULE, 0.5);
+    const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
+    const b = far[3]!;
+    b.fire = 1;
+    for (let i = 0; i < 60 * 60; i++) {
+      b.fire = 1;
       g.step();
     }
-    expect(h.rot).toBeGreaterThan(0.99);
-    expect(h.ruined).toBe(true);
-    expect(g.ground.total('rubble')).toBeGreaterThan(r0);
+    expect(far[2]!.fire + far[4]!.fire).toBeGreaterThan(0.3);
+    g.destroy();
+  });
+
+  it('mérule in the ground rots a tree until it falls (and a building gets crusted, not felled)', () => {
+    const g = world();
+    const t = g.backdrop.items.find((i) => i.kind === 'tree')!;
+    const r0 = g.ground.litterCount();
+    for (let i = 0; i < 60 * 200 && !t.ruined; i++) {
+      if (i % 60 === 0) g.ground.addMyc(t.x - 2, t.x + 2, MERULE, 0.5);
+      g.step();
+    }
+    expect(t.ruined).toBe(true);
+    expect(g.ground.litterCount()).toBeGreaterThan(r0);
+    const b = g.backdrop.items.find((i) => i.kind === 'building')!;
+    b.rot = 1;
+    g.backdrop.tick(EFFECT_DT);
+    expect(b.ruined).toBe(false);
     g.destroy();
   });
 
   it('an explosion in front blows out windows and leaves', () => {
     const g = world();
-    const h = g.backdrop.items.find((i) => i.kind === 'house')!;
+    const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 10)!;
     const t = g.backdrop.items.find((i) => i.kind === 'tree')!;
-    g.backdrop.blast(h.x, h.base + 0.5, 5, 1.35);
+    g.backdrop.blast(b.x, b.base + 2, 5, 1.35);
     g.backdrop.blast(t.x, t.base + 0.5, 5, 1.35);
-    expect(h.broken).not.toBe(0);
+    expect(b.broken).not.toBe(0);
     expect(t.cover).toBeLessThan(1);
     g.destroy();
   });
 
-  it('lightning in front makes the lights flicker (no crash over a minute of ticks)', () => {
+  it('lightning in front makes the lights flicker', () => {
     const g = world();
-    const h = g.backdrop.items.find((i) => i.kind === 'house')!;
-    const o = crate(g, h.x, 'metal', 0.6);
+    const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 10 && i.x < 90)!;
+    const o = crate(g, b.x, 'metal', 0.6);
     o.fx.v[ELEC] = 1;
     g.backdrop.tick(EFFECT_DT);
-    expect(h.elec).toBe(1);
+    expect(b.elec).toBe(1);
     g.destroy();
   });
 });

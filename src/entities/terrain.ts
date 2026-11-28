@@ -1,4 +1,5 @@
 import { ARENA_W } from '../core/config';
+import { WORLD_W } from '../core/world';
 import { Rng } from '../core/rng';
 import { STRUCTURES, type StructureKind } from './structures';
 
@@ -26,7 +27,8 @@ export interface Terrain {
 const PLAYER_ZONE = 13;
 
 export function makeTerrain(rng: Rng): Terrain {
-  const n = Math.round(ARENA_W / RES) + 1;
+  // the street, then flat floor for the building interiors (see core/world.ts)
+  const n = Math.round(WORLD_W / RES) + 1;
   const h = new Float32Array(n);
 
   // Choose 5-8 structures: always one of each core kind, plus extras.
@@ -127,6 +129,8 @@ export function makeTerrain(rng: Rng): Terrain {
     }
     h[i] = y;
   }
+  // interiors: flat floor
+  for (let i = 0; i < n; i++) if (i * RES > ARENA_W + 0.5) h[i] = GROUND_BASE;
   // left edge: gentle rise near the wall
   for (let i = 0; i < n; i++) {
     const xx = i * RES;

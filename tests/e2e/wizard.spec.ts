@@ -32,23 +32,29 @@ test('reset world: the ground you see is the ground you stand on (tiles redrawn)
   const cols = await page.evaluate(() => {
     const s = (window as any).__sheep, g = s.game, cam = s.camera();
     const out: { sx: number; above: number; below: number }[] = [];
-    for (let px = 60; px < cam.w - 60; px += 50) {
+    for (let px = 60; px < cam.w - 60; px += 20) {
       const wx = (px - cam.w / 2) / cam.ppm + cam.x;
       if (g.objs.some((o: any) => Math.abs(o.x - wx) < o.radius + 0.6)) continue;
       if (Math.abs(g.player.x - wx) < 1) continue;
-      // background houses and trees stand behind the ground line
-      if (g.backdrop.items.some((it: any) => Math.abs(it.x - wx) < (it.kind === 'house' ? it.w / 2 + 0.6 : 0.7) || (it.ruined && it.kind === 'tree' && Math.abs(it.x - wx) < it.h))) continue;
+      // mid-plane props (trees, carts...) stand just behind the ground line
+      if (g.backdrop.items.some((it: any) => it.layer === 'mid' && Math.abs(it.x - wx) < it.w / 2 + 0.6)) continue;
+      // building doors (brown wood) and shop signs at street level
+      if (g.backdrop.items.some((it: any) => it.layer === 'far' && Math.abs(it.doorX - wx) < 1.2)) continue;
+      if (Math.abs(g.terrain.slopeAt(wx - 0.5)) > 0.4 || Math.abs(g.terrain.slopeAt(wx + 0.5)) > 0.4) continue; // steep ledge sides
       const gy = g.terrain.groundAt(wx);
       out.push({ sx: px, above: s.toScreen(wx, gy + 0.9).y, below: s.toScreen(wx, gy - 0.7).y });
     }
     return out;
   });
-  expect(cols.length).toBeGreaterThan(5);
+  expect(cols.length).toBeGreaterThanOrEqual(4);
   for (const col of cols) {
     if (col.above < 70 || col.below > 400) continue;
     const a = await pixel(page, col.sx, col.above);
     const b = await pixel(page, col.sx, col.below);
-    expect(a[2], `sky above the surface at x=${col.sx}`).toBeGreaterThan(a[0]); // bluish
+    // above the surface: the town behind (never the dirt colour); below: dirt
+    const dirt = (p: [number, number, number]) => Math.abs(p[0] - 154) + Math.abs(p[1] - 107) + Math.abs(p[2] - 67);
+    expect(dirt(a), `not dirt above the surface at x=${col.sx} rgb=${a.join(",")}`).toBeGreaterThan(12); // the dirt is one flat colour
+    expect(b[0], `ground below the surface at x=${col.sx}`).toBeGreaterThan(b[2] + 20); // brownish (dirt, pebbles)
     expect(b[0], `ground below the surface at x=${col.sx}`).toBeGreaterThan(b[2]); // brownish
   }
   await noErrors(page, c);

@@ -201,6 +201,7 @@ export class WeaponSystem {
     if (e.kind === 'cpart') {
       const c = e.creature;
       if (taser) {
+        if (who === 'police') c.policeHitT = 4;
         c.fx.v[ELEC] = Math.max(c.fx.v[ELEC]!, 0.8);
         g.sound('taser', hx, 0.6);
         return;
@@ -337,6 +338,7 @@ export class WeaponSystem {
     const nx = -Math.sin(ang), ny = Math.cos(ang);
     const fx = o.fx;
     const { fill, stroke, palette, tintKey, mat, tag } = o;
+    g.spill(o);
     g.removeObj(o);
     let k = 0;
     for (const p of [a, b]) {

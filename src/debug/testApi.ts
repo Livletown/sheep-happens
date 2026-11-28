@@ -129,7 +129,15 @@ export function installTestApi(app: App): void {
     percentiles() {
       return app.percentiles();
     },
+    /** go in / come out of the building at the wizard's position */
+    useDoor() {
+      return app.game.useDoor();
+    },
+    unlockAll() {
+      app.game.inv.unlockAll();
+    },
     startBot(seed: number, intensity = 1, heavy = false) {
+      app.game.inv.unlockAll(); // the bot uses every tool
       const bot = new ChaosBot(seed, intensity, heavy);
       app.onStep = () => bot.update(app.game, DT);
       return true;

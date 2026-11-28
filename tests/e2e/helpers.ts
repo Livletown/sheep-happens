@@ -12,7 +12,9 @@ export async function openGame(page: Page, query = 'seed=12345&manual=1'): Promi
     if (m.type() === 'error') c.errors.push('console: ' + m.text());
   });
   page.on('pageerror', (e) => c.errors.push('pageerror: ' + e.message));
-  await page.goto('/index.html?' + query);
+  // everything unlocked unless the test is about exploring
+  const q = query.includes('explore') ? query : query + '&all=1';
+  await page.goto('/index.html?' + q);
   await page.waitForFunction(() => document.body.classList.contains('ready') && !!(window as any).__sheep, null, { timeout: 30_000 });
   return c;
 }

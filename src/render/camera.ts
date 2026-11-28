@@ -19,12 +19,25 @@ export class Camera {
   get halfW(): number {
     return this.w / 2 / this.ppm;
   }
+  /** inside a building: the room's bounds and floor (the camera frames the room) */
+  room: { x0: number; x1: number; floor: number } | null = null;
+
   follow(tx: number, ty: number, facing: number, dt: number, snap = false): void {
+    const r = this.room;
+    if (r) {
+      const lx = tx + facing * Math.min(1.5, this.halfW * 0.2);
+      const gx = r.x1 - r.x0 <= this.halfW * 2 ? (r.x0 + r.x1) / 2 : Math.max(r.x0 - 0.4 + this.halfW, Math.min(r.x1 + 0.4 - this.halfW, lx));
+      const gy = r.floor + 2.4;
+      const k = snap ? 1 : 1 - Math.exp(-dt * 5);
+      this.x += (gx - this.x) * k;
+      this.y += (gy - this.y) * k;
+      return;
+    }
     const lookX = tx + facing * Math.min(2.5, this.halfW * 0.25);
     const goalX = Math.max(this.halfW, Math.min(ARENA_W - this.halfW, lookX));
-    // the wizard sits a little above the middle: the bottom-left corner is the joystick, so everything
-    // at his height on both sides is in the tool area
-    const goalY = ty - (VIEW_H * 0.02) / this.zoom;
+    // the wizard stands a bit below the middle: more sky (and city) than ground. The joystick is
+    // only the bottom-left corner, under his feet, so things on his left are still in the tool area.
+    const goalY = ty + (VIEW_H * 0.09) / this.zoom;
     const kx = snap ? 1 : 1 - Math.exp(-dt * 4.5);
     const ky = snap ? 1 : 1 - Math.exp(-dt * 3);
     this.x += (goalX - this.x) * kx;

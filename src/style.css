@@ -81,3 +81,10 @@ body.portrait .rotate {
   pointer-events: none; white-space: nowrap;
 }
 .hud > .potions:not(.hidden) ~ .nametag { display: none; }
+/* exploration: tools you don't have are hidden; potions / weapons not found yet are dimmed */
+.btn.tool.unavailable { display: none; }
+.btn.locked { opacity: 0.38; filter: grayscale(1); }
+.btn.locked .plabel { visibility: hidden; }
+.btn.locked::after { content: '?'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; color: #2b2622; pointer-events: none; }
+.subtap { font-weight: 700; font-size: 13px; color: #2b2622; background: rgba(255,250,240,0.85); border-radius: 10px; padding: 5px 10px; max-width: 80vw; text-align: center; }
+.nametag { white-space: normal; max-width: 86vw; text-align: center; }
