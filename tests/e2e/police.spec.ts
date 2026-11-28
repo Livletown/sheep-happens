@@ -102,3 +102,47 @@ test('hiding in a bin, a disguise, a bear trap (screenshots)', async ({ page }, 
   expect(await page.evaluate(() => !!document.querySelector('[data-action="music"]'))).toBe(true);
   await noErrors(page, c);
 });
+
+test('the menu scrolls to its end with the scrollbar; the tiny nuke (screenshots)', async ({ page }, info) => {
+  const c = await openGame(page, 'seed=12345&manual=1');
+  await start(page);
+  // a small (landscape phone) screen: the menu does not fit
+  await page.setViewportSize({ width: 740, height: 360 });
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
+  await page.waitForTimeout(300);
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-tab="settings"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
+  await page.waitForTimeout(300);
+  const tr = await page.locator('.mscroll').boundingBox();
+  expect(tr).not.toBe(null);
+  await shot(page, info, 'menu-scroll-top');
+  // drag the thumb to the bottom
+  await page.mouse.move(tr!.x + tr!.width / 2, tr!.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(tr!.x + tr!.width / 2, tr!.y + tr!.height - 2, { steps: 5 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const st = await page.evaluate(() => {
+    const m = document.querySelector('.card.menu') as HTMLElement;
+    return { top: m.scrollTop, max: m.scrollHeight - m.clientHeight, paused: (window as any).__sheep.game !== null };
+  });
+  expect(st.max).toBeGreaterThan(20);
+  expect(st.top).toBeGreaterThan(st.max - 4);
+  await shot(page, info, 'menu-scroll-end');
+  // the last button works
+  await page.locator('.pbtn', { hasText: 'Chaos meter' }).click();
+  await page.locator('.pbtn', { hasText: 'Resume' }).click();
+  await page.setViewportSize({ width: 915, height: 412 });
+  await page.waitForTimeout(300);
+  // the tiny nuke
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    s.teleportPlayer(40);
+    g.sections.update(40, false);
+    g.throwNuke(g.player.x + 0.5, g.player.y + 1, 7, 4);
+  });
+  await step(page, 60 * 3);
+  await page.waitForTimeout(200);
+  await shot(page, info, 'nuke');
+  expect(await page.evaluate(() => (window as any).__sheep.game.nukes)).toBe(1);
+  await noErrors(page, c);
+});

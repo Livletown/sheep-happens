@@ -958,7 +958,31 @@ export class Renderer {
   private drawProj(p: Projectile): void {
     const ctx = this.ctx;
     this.bodyXf(p.x, p.y, p.angle);
-    if (p.type === 'grenade') {
+    if (p.type === 'nuke') {
+      // a little yellow drum with the trefoil, blinking
+      ctx.fillStyle = '#f2c230';
+      ctx.strokeStyle = '#2b2622';
+      ctx.lineWidth = 0.03;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.2, 0.16, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#2b2622';
+      for (let k = 0; k < 3; k++) {
+        const a = (k * Math.PI * 2) / 3 + Math.PI / 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 0.12, a - 0.45, a + 0.45);
+        ctx.closePath();
+        ctx.fill();
+      }
+      if (Math.floor(this.t * 8) % 2 === 0) {
+        ctx.fillStyle = '#ff3b30';
+        ctx.beginPath();
+        ctx.arc(0, 0.16, 0.035, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (p.type === 'grenade') {
       ctx.fillStyle = '#4d6b2e';
       ctx.strokeStyle = '#1f2a14';
       ctx.lineWidth = 0.03;

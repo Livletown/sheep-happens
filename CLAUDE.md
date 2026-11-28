@@ -101,6 +101,13 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Hiding: houses, bins, cars, an invisibility potion, a villager disguise ("if I don't act as a villager they know it's me").
 - [MY REQUIREMENT] The disguise uses "the same sprite as villagers". Add music.
 
+## 2j. Requirements from the "feedback" session (2026-11-28, ninth request)
+- [MY REQUIREMENT] Stars decay slower; the wizard dies less easily from fire; police must not taser each other (through water); buildings a bit less resilient to explosions (between the original and the previous version).
+- [MY REQUIREMENT] At 4-5 stars the police can fight fire. Gunshots and killing people are enough for the first star. Arrest: 3 policemen when handcuffed, 5 when not.
+- [MY REQUIREMENT] Music must be melodic (the rhythm was good).
+- [MY REQUIREMENT] A tiny nuclear bomb setting everything on screen on fire, hard to get.
+- [MY REQUIREMENT] The menu must be scrollable to its last items (a scrollbar).
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -197,6 +204,12 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Stealth (entities/stealth.ts): police see him within SIGHT 18 m unless concealed (in a bin, invisible, disguised, indoors with no cop in the room, in a stationary car with no cop within 8 m). Not seen → cops search around lastSeenX (CreatureSystem.search); they follow him into a building only if they saw him within FOLLOW_MEMORY 8 s. Bins: door button HIDE / GET OUT (player collider disabled, eyes peek out). Disguise: DISGUISE next to a knocked-out / dead villager (or villager corpse); blown by any crime or by running (|vx| > 4.2), jumping or using a tool within 12 m of a cop. Vanishing draughts: 35 % of broken gnomes (DRAUGHT_CHANCE), button VANISH when wanted, INVISIBLE_T 20 s.
 - [DECISION] Disguise look: drawPlayer calls drawFakeVillager (render/drawCreature.ts): the villager parts / palette / face with a simple walk swing, nothing of the wizard shows.
 - [DECISION] Music (audio/synth.ts Audio.music): generated, no files; mood 0 calm (D major, plucks + pad), 1 wanted (D minor, faster, square lead, kick + hats), 2 prison (slow, sparse); scheduled 0.25 s ahead on the audio clock; MUSIC_VOL 0.18; menu Settings "Music: on/off" (data-action music, not saved).
+- [DECISION] (2j) Decay: CALM_DELAY 10, CALM_BASE 0.6, CALM_SHARE 0.01; out of sight (Stealth LOST_T 6 s) the drain starts after HIDE_DELAY 5 s at HIDE_MUL 1.6. CRIME.death 10, shot (hitting a person) 4, gunfire 1.5 per player shot (WeaponSystem.fire), nuke 400. ARREST_COPS 5 / 3 cuffed. Player fire: FIRE_DPS 11, FIRE_T 3 s. Buildings blastDamage 0.2 (was 0.11; originally 0.5).
+- [DECISION] Police tasers jolt only what they hit: no ELEC on objects or creatures (no flood through water); a tased villager flees.
+- [DECISION] Firefighters: at FIREFIGHT_STARS (4) police never flee from fire and every 1.6-2.4 s spray the nearest fire within SPRAY_R 8 m (object, creature, burning wizard, backdrop item, ground embers): a water zone + backdrop fire -0.45 + embers cleared (CreatureSystem.spray).
+- [DECISION] Tiny nuke: tool 'nuke' (☢️, throw, NUKE_FUSE 2.5 s, NUKE_RECHARGE 60 s via Game.nukeCd): Game.nukeBlast = explode(2.2, 7.5) + FIRE on everything within NUKE_R 18 m in the same region (objects, creatures, backdrop items, ground embers) + mushroom cloud. Found only on a policeman killed at 5 stars (first in dropLoot).
+- [DECISION] Music melodies are written out (synth.ts MELODY, 8 steps per bar, 0 = hold): calm 8 bars D G Bm A D G A D, chase 8 bars Dm Bb C A, prison 4 bars Am Em Am E; a new mood restarts its tune.
+- [DECISION] Menu scrolling: only .card.menu scrolls (panes no longer have their own max-height); touch pan-y is allowed inside it (main.ts blockBrowserGestures skips it); menu buttons fire on pointerup if the finger moved < 12 px (onTap); a wide draggable scrollbar (.mscroll / .mthumb, data-action scrollbar) next to the card, synced on scroll, hidden when everything fits.
 - [DECISION] Door button priority (Game.doorLabel): GET OUT (bin) > prison ESCAPE > GET OUT / DRIVE (car) > building ENTER/EXIT/UP/DOWN > HIDE > DISGUISE > VANISH.
 - [DECISION] Police tactics: they come out of the police station door when the wizard is within STATION_RANGE 60 m, else a "SQUAD CAR" drops them off screen (CreatureSystem.policeEntry); flying tackle within TACKLE_R 3.6 m (tackleCd); at ≥ 2 stars half the close-range hits are handcuffs (CUFF_T 5 s: speed × CUFF_SLOW 0.4, no jump, no tools); ≥ 4 stars: police rockets (Game.policeRocket, go off within 0.75 m of him since he does not collide with projectiles) and bear traps (Prison.tick, trapT 3 s stuck + 12 HP).
 - [DECISION] Prison (entities/prison.ts): PRISON_ROOM = MAX_ROOMS - 1 (MAX_ROOMS 37, no building uses it). Arrest = ARREST_COPS 7 policemen within 2.6 m (4 if cuffed) → BUSTED → cell: police removed, crime wiped, tools confiscated (Inventory.locked, telekinesis kept). Gate = static collider at GATE_DX; the key lies on the guard's (static) table at KEY_DX: bring it to the gate with telekinesis; if the guard (stationed, policeBrain ignores him) faces it within 6 m while it moves, he takes it back and tazes. Door ESCAPE at PRISON_EXIT_DX → street at the police station, tools returned, CRIME.escape.
@@ -239,6 +252,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Feedback update (2026-11-28, branch feature/police): see 2j. Tests: 244 unit, 51 e2e x 2 browsers.
 - Police update (2026-11-28, branch feature/police): see 2i. Tests: 238 unit, 48 e2e x 2 browsers. Perf not re-run.
 - World update (2026-11-28, branch feature/world): see 2h. Perf not re-run (more drawing: textures, shadows, lights).
 - Storeys update (2026-11-28, branch feature/storeys): see 2g. Tests: 225 unit, 46 e2e x 2 browsers (soak in final report). Perf not re-run.

@@ -14,6 +14,7 @@ import { addEffect } from '../effects/tick';
 import { split, recenter, area as polyArea, type Poly } from '../fracture/geometry';
 import { color, P_SPARK, P_DOT, P_CASING, P_SMOKE, P_FLAME, P_WOOL, P_RING } from '../fx/particles';
 import { L_WOOL } from '../entities/ground';
+import { CRIME } from '../entities/police';
 import type { Game } from '../game';
 import type { Obj, Creature, Ent } from '../entities/types';
 
@@ -153,6 +154,7 @@ export class WeaponSystem {
     dx = Math.cos(a);
     dy = Math.sin(a);
     this.shots++;
+    if (who === 'player') g.crime(CRIME.gunfire, x);
     const ray = this.ray;
     ray.origin.x = x;
     ray.origin.y = y;
@@ -185,7 +187,8 @@ export class WeaponSystem {
       const m = Math.max(0.03, o.body.mass());
       const dv = Math.min(MAX_DV, w.push / Math.pow(m, 0.4));
       o.body.applyImpulseAtPoint({ x: dx * dv * m, y: dy * dv * m }, { x: hx, y: hy }, true);
-      if (taser) {
+      // (a police taser that misses just sparks: it never electrifies things, water or crowds)
+      if (taser && who !== 'police') {
         o.fx.v[ELEC] = Math.max(o.fx.v[ELEC]!, 0.7);
         g.elecSource(o);
       }
@@ -209,9 +212,14 @@ export class WeaponSystem {
     if (e.kind === 'cpart') {
       const c = e.creature;
       if (taser) {
-        if (who === 'police') c.policeHitT = 4;
-        c.fx.v[ELEC] = Math.max(c.fx.v[ELEC]!, 0.8);
         g.sound('taser', hx, 0.6);
+        if (who === 'police') {
+          // a police taser only jolts the one it hits: no current into the wet ground / the crowd
+          c.policeHitT = 4;
+          g.creatures.flee(c, hx - dx, 1.5);
+          return;
+        }
+        c.fx.v[ELEC] = Math.max(c.fx.v[ELEC]!, 0.8);
         return;
       }
       for (const p of c.parts) {

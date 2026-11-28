@@ -97,8 +97,13 @@ test('the AK-47 kills a cop; the wizard dies in his own fire and sprouts back', 
   const cop = await page.evaluate((id) => (window as any).__sheep.creature(id), id);
   expect(cop === null || cop.dead).toBe(true);
   // now set the wizard on fire and keep him burning
-  for (let i = 0; i < 12; i++) {
-    await page.evaluate(() => (window as any).__sheep.game.player.ignite());
+  for (let i = 0; i < 30; i++) {
+    const gone = await page.evaluate(() => {
+      const p = (window as any).__sheep.game.player;
+      p.ignite();
+      return p.dead;
+    });
+    if (gone) break;
     await step(page, 30);
   }
   const dead = await page.evaluate(() => {

@@ -114,7 +114,7 @@ describe('exploration: you start with telekinesis only', () => {
   it('every find has a different condition and a hint', () => {
     const keys = HOW.map((h) => itemKey(h.item));
     expect(new Set(keys).size).toBe(keys.length);
-    expect(keys.length).toBe(13);
+    expect(keys.length).toBe(14);
     expect(hintFor({ kind: 'weapon', i: 2 })).toMatch(/pawn shop/);
     for (const s of STRAINS) expect(hintFor({ kind: 'potion', i: strainPotion(s.id) }, s.id).length).toBeGreaterThan(10);
   });

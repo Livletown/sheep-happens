@@ -11,21 +11,28 @@
  */
 export const WANTED_AT = [10, 70, 220, 520, 1100] as const;
 export const CRIME_MAX = 1500;
-export const CALM_DELAY = 6;
+export const CALM_DELAY = 10;
 /** crime added in one go from this much on counts as chaos (resets the calm timer) */
 export const CHAOS_CRIME = 1;
 /** decay per second once calm: base + share of the current crime */
-export const CALM_BASE = 1.2;
-export const CALM_SHARE = 0.02;
+export const CALM_BASE = 0.6;
+export const CALM_SHARE = 0.01;
+/** out of sight: the drain starts after HIDE_DELAY and runs HIDE_MUL times faster */
+export const HIDE_DELAY = 5;
+export const HIDE_MUL = 1.6;
 
 /** What adds how much crime. */
 export const CRIME = {
   explosion: 3,
   breakObj: 0.35,
-  death: 5,
+  death: 10,
   hurtCop: 12,
   killCop: 25,
-  shot: 0.3,
+  shot: 4,
+  /** every shot the wizard fires (seen or heard nearby) */
+  gunfire: 1.5,
+  /** the tiny nuclear bomb */
+  nuke: 400,
   /** a building catching fire / burnt out (seen) */
   buildingFire: 40,
   buildingBurnt: 80,
@@ -57,8 +64,8 @@ export class Wanted {
   update(dt: number): void {
     this.calmT += dt;
     this.flashT += dt;
-    if (this.calmT > (this.hiding ? 2 : CALM_DELAY) && this.crime > 0) {
-      this.crime = Math.max(0, this.crime - (CALM_BASE + this.crime * CALM_SHARE) * (this.hiding ? 3 : 1) * dt);
+    if (this.calmT > (this.hiding ? HIDE_DELAY : CALM_DELAY) && this.crime > 0) {
+      this.crime = Math.max(0, this.crime - (CALM_BASE + this.crime * CALM_SHARE) * (this.hiding ? HIDE_MUL : 1) * dt);
       this.refresh();
     }
   }

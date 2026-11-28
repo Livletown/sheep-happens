@@ -11,6 +11,7 @@ import { itemKey, type Item, FIRE_POTION, ACID_POTION, WATER_POTION, FROST_POTIO
 export const HOW: readonly { item: Item; hint: string }[] = [
   { item: { kind: 'weapon', i: PISTOL }, hint: 'Every policeman carries one. Take it from him.' },
   { item: { kind: 'tool', id: 'grenade' }, hint: 'Armed police (2 stars) carry grenades.' },
+  { item: { kind: 'tool', id: 'nuke' }, hint: 'Only the army-grade police (5 stars: the whole town on fire) carries one. Take it from him.' },
   { item: { kind: 'weapon', i: AK47 }, hint: 'SWAT-level police (3 stars) carry them. Or crack the pawn shop safe.' },
   { item: { kind: 'weapon', i: SWORD }, hint: "Behind the glass of the museum's display case." },
   { item: { kind: 'weapon', i: ROCKET }, hint: 'Only the heavy police squad (4 stars) carries one.' },
@@ -47,6 +48,7 @@ export function hintFor(it: Item, strain?: number): string {
  */
 export const GOSSIP: Record<string, readonly string[]> = {
   'weapon:1': ['If a cop ever dropped his gun... I would NOT pick it up. Probably.', 'Those policemen sleep with their pistols, you know.'],
+  'tool:nuke': ['They say at five stars the police bring a TINY NUCLEAR BOMB. Tiny! Nuclear!', 'Burn the whole town and the big guns come out. The very big guns.'],
   'tool:grenade': ['Since the alarms, the cops walk around with grenades. GRENADES!', 'Make the police nervous and they bring out the pineapples.'],
   'weapon:2': ["The pawnbroker's safe... they say there's a rifle in it.", 'When it gets really bad, the SWAT shows up. With rifles.'],
   'weapon:0': ['That sword in the museum is priceless. Behind glass. Very thin glass.', 'Never touch the museum glass. Never. Ever. ...Why are you looking at me like that?'],

@@ -14,6 +14,9 @@ export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung
 export const PLAYER_HP = 100;
 /** seconds lying there before a mushroom grows him back */
 export const RESPAWN_T = 3;
+/** burning: HP per second, and how long a fire on him lasts (refreshed by fire) */
+export const FIRE_DPS = 11;
+export const FIRE_T = 3;
 /** speed while handcuffed */
 export const CUFF_SLOW = 0.4;
 /** a police bullet (they shoot to kill now; he sprouts back) */
@@ -102,7 +105,7 @@ export class Player {
       this.g.sound('scream', this.x, 0.5);
       this.scareBird();
     }
-    this.fireT = 4;
+    this.fireT = FIRE_T;
   }
   extinguish(): void {
     if (this.fireT > 0) this.g.steam(this.x, this.y + 0.6);
@@ -230,7 +233,7 @@ export class Player {
     this.hurtT += dt;
     if (this.fireT > 0) {
       // burning is deadly: run to water!
-      this.hurt(24 * dt, 'fire');
+      this.hurt(FIRE_DPS * dt, 'fire');
       if (v[WET]! > 0.35) this.extinguish();
     }
     if (v[ACID]! > 0.03) {

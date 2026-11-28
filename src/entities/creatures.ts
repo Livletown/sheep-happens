@@ -18,7 +18,7 @@ import { itemKey, strainPotion } from '../data/items';
 import { STRAINS } from '../data/fungi';
 import { WORLD_W, regionX0, regionX1, sameRegion, roomAt, roomX0, ROOM_EXIT_DX } from '../core/world';
 import { L_CONFETTI, L_CHIP } from './ground';
-import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
+import { FIRE, FUNGUS, ACID, FROZEN, ELEC, WET, FX } from '../data/effects';
 import { MATERIALS } from '../data/materials';
 import { EffectState, EffectEvents } from '../effects/state';
 import { tickEffects } from '../effects/tick';
@@ -35,6 +35,11 @@ export const STATION_RANGE = 60;
 export const TACKLE_R = 3.6;
 /** handcuffs last (s) */
 export const CUFF_T = 5;
+/** police at this many stars and up carry extinguishers and ignore fire */
+export const FIREFIGHT_STARS = 4;
+/** extinguisher reach (m) */
+export const SPRAY_R = 8;
+const SPRAY_LINES = ['FIRE DEPARTMENT!', 'Put it out!', 'Extinguisher!', 'Not on my watch!'];
 const SEARCH_LINES = ['Where did he go?', 'He was right here!', 'Check the bins!', 'Spread out!'];
 const COP_LINES = ['STOP!', 'POLICE!', 'FREEZE!', 'HALT!', 'HANDS UP!'];
 
@@ -132,7 +137,7 @@ export class CreatureSystem {
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
       mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
-      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), tackleCd: g.rng.range(1, 3), batonCd: 0, armedAt: type === 'police' ? g.wanted.stars : 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10, looted: false,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), tackleCd: g.rng.range(1, 3), sprayCd: 0, batonCd: 0, armedAt: type === 'police' ? g.wanted.stars : 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10, looted: false,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -766,6 +771,15 @@ export class CreatureSystem {
     if (c.batonCd > 0) c.batonCd -= dt;
     if (c.shootCd > 0) c.shootCd -= dt;
     if (c.tackleCd > 0) c.tackleCd -= dt;
+    if (c.sprayCd > 0) c.sprayCd -= dt;
+    // the heavy squad (4-5 stars) does not run from fire: it carries extinguishers
+    if (g.wanted.stars >= FIREFIGHT_STARS && roomAt(c.x) < 0 === roomAt(g.player.x) < 0) {
+      if (c.state === 'flee') {
+        c.state = 'wander';
+        c.fleeT = 0;
+      }
+      if (c.sprayCd <= 0) this.spray(c);
+    }
     const stars = g.wanted.stars;
     if (stars === 0) {
       // officers stationed indoors (police station) just go about their business
@@ -891,6 +905,81 @@ export class CreatureSystem {
       if (R.chance(0.3)) g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.7, 0.9);
     }
     return true;
+  }
+
+  /**
+   * Extinguisher (police at 4-5 stars): the nearest fire within SPRAY_R (a burning thing, person,
+   * the burning ground, a burning building or tree) gets a blast of water.
+   */
+  private spray(c: Creature): void {
+    const g = this.g, R = g.rng;
+    let tx = 0, ty = 0, best = SPRAY_R;
+    for (const o of g.objs) {
+      if (!o.alive || o.fx.v[FIRE]! < FX.fire.burningAt) continue;
+      const d = Math.abs(o.x - c.x);
+      if (d < best && sameRegion(o.x, c.x)) {
+        best = d;
+        tx = o.x;
+        ty = o.y;
+      }
+    }
+    for (const k of this.list) {
+      if (!k.alive || k.fx.v[FIRE]! < FX.fire.burningAt) continue;
+      const d = Math.abs(k.x - c.x);
+      if (d < best && sameRegion(k.x, c.x)) {
+        best = d;
+        tx = k.x;
+        ty = k.y;
+      }
+    }
+    if (g.player.burning && Math.abs(g.player.x - c.x) < best) {
+      best = Math.abs(g.player.x - c.x);
+      tx = g.player.x;
+      ty = g.player.y;
+    }
+    if (roomAt(c.x) < 0) {
+      for (const it of g.backdrop.items) {
+        if (it.fire < 0.25) continue;
+        const d = Math.abs(it.x - c.x);
+        if (d < best) {
+          best = d;
+          tx = it.x;
+          ty = g.terrain.groundAt(it.x) + 2;
+        }
+      }
+      if (best >= SPRAY_R) {
+        const gr = g.ground;
+        for (let x = c.x - SPRAY_R; x <= c.x + SPRAY_R; x += 0.5) {
+          const i = gr.cell(x);
+          if (gr.ember[i]! > 0.2 && Math.abs(x - c.x) < best) {
+            best = Math.abs(x - c.x);
+            tx = x;
+            ty = g.terrain.groundAt(x) + 0.4;
+          }
+        }
+      }
+    }
+    if (best >= SPRAY_R) return;
+    c.sprayCd = R.range(1.6, 2.4);
+    if (Math.sign(tx - c.x) !== c.facing && Math.abs(tx - c.x) > 0.3) this.turn(c);
+    // a water cloud on the fire, and it puts out burning scenery close by
+    g.spawnZone(WET, tx, Math.max(ty, g.terrain.groundAt(tx) + 0.4), 3);
+    for (const it of g.backdrop.items) {
+      if (Math.abs(it.x - tx) > 4) continue;
+      it.fire = Math.max(0, it.fire - 0.45);
+      it.wet = Math.min(1, it.wet + 0.4);
+    }
+    const gr = g.ground;
+    for (let x = tx - 2.5; x <= tx + 2.5; x += 0.25) gr.ember[gr.cell(x)] = 0;
+    gr.add('wet', tx - 2.5, tx + 2.5, 0.4);
+    const hx = c.torso.x + c.facing * 0.45, hy = c.torso.y + 0.2;
+    const blue = color('#bfe3ff');
+    for (let i = 0; i < 16; i++) {
+      const k = R.range(0.6, 1.1);
+      g.particles.emit(P_DROP, hx, hy, (tx - hx) * k * 1.4 + R.range(-0.6, 0.6), (ty - hy) * k * 1.4 + R.range(1, 3), R.range(0.5, 0.9), R.range(0.06, 0.11), blue, -10, 0.3);
+    }
+    g.sound('splash', tx, 0.6);
+    if (R.chance(0.3)) g.popups.add(R.pick(SPRAY_LINES), c.x, c.y + 1.4, '#9fc3ff', 0.7, 1);
   }
 
   /** Not seeing the wizard: go to where he was last seen and look around there. */
@@ -1123,7 +1212,8 @@ export class CreatureSystem {
       const stars = Math.max(g.wanted.stars, c.armedAt);
       // the more destructive, the harder: pistol from any cop, grenades from armed police (2 stars),
       // the AK-47 from SWAT (3 stars), the rocket launcher only from the heavy squad (4 stars)
-      if (!inv.weapons.has(PISTOL_I)) it = { kind: 'weapon', i: PISTOL_I };
+      if (stars >= 5 && !inv.tools.has('nuke')) it = { kind: 'tool', id: 'nuke' };
+      else if (!inv.weapons.has(PISTOL_I)) it = { kind: 'weapon', i: PISTOL_I };
       else if (stars >= 4 && !inv.weapons.has(ROCKET_I)) it = { kind: 'weapon', i: ROCKET_I };
       else if (stars >= 3 && !inv.weapons.has(AK_I)) it = { kind: 'weapon', i: AK_I };
       else if (stars >= 2 && !inv.tools.has('grenade')) it = { kind: 'tool', id: 'grenade' };

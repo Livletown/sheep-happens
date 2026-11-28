@@ -37,7 +37,7 @@ describe('the wizard is vulnerable to his own potions and weapons (not mushrooms
     steps(g, 20);
     g.player.ignite();
     let died = false;
-    for (let i = 0; i < 60 * 8 && !died; i++) {
+    for (let i = 0; i < 60 * 14 && !died; i++) {
       g.player.ignite(); // keep him on fire
       g.step();
       died = g.player.dead;
@@ -187,7 +187,7 @@ describe('police alert decays slowly when nothing chaotic happens', () => {
     w.add(WANTED_AT[3]! + 5); // 4 stars
     expect(w.stars).toBe(4);
     const levels: number[] = [];
-    for (let t = 0; t < 120; t += 0.1) {
+    for (let t = 0; t < 240; t += 0.1) {
       if (Math.round(t * 10) % 10 === 0) w.add(0.35); // a plank breaking in a fire each second: not chaos
       w.update(0.1);
       levels.push(w.stars);
@@ -297,7 +297,7 @@ describe('the town reacts to the world in front of it', () => {
     const b = g.backdrop.items.find((i) => i.kind === 'building' && i.x > 10)!;
     const t = g.backdrop.items.find((i) => i.kind === 'tree')!;
     g.backdrop.blast(b.x, b.base + 2, 5, 1.35);
-    expect(b.damage).toBeLessThan(0.25);
+    expect(b.damage).toBeLessThan(0.35);
     expect(b.fire).toBeLessThan(BACK_TUNING.building.igniteAt);
     for (let k = 0; k < 9; k++) g.backdrop.blast(b.x, b.base + 2, 5, 1.35);
     expect(b.broken).not.toBe(0);

@@ -35,7 +35,7 @@ const T = (o: Partial<BackTuning>): BackTuning => ({
 export const BACK_TUNING: Record<BackKind, BackTuning> = {
   // buildings are tough: it takes a real blaze in front of them (a burning hut, a grass fire), not
   // one fire potion, to set them alight; several bombs to gut them; lots of mérule to rot them
-  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false, spreadChance: 0.2 }),
+  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.2, blastStrip: 0.3, canRuin: false, spreadChance: 0.2 }),
   tree: T({ igniteAt: 0.4, burnTime: 30, heatGain: 0.22, rotGain: 0.025, shroomGain: 0.05, frostGain: 0.15, wetGain: 0.2, acidGain: 0.1, blastDamage: 0.2, blastStrip: 0.45 }),
   bench: T({ igniteAt: 0.35, burnTime: 15, heatGain: 0.3, rotGain: 0.03, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.35 }),
   lamp: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.3 }),

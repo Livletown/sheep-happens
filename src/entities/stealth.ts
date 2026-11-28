@@ -15,6 +15,8 @@ import type { Game } from '../game';
 
 export const SIGHT = 18;
 export const INVISIBLE_T = 20;
+/** the police count him as lost (the alert drains faster) after this long unseen */
+export const LOST_T = 6;
 /** police who saw him within this many seconds follow him into a building; later, they search the street */
 export const FOLLOW_MEMORY = 8;
 
@@ -68,7 +70,7 @@ export class Stealth {
     if (this.copSees()) this.seen(p.x);
     else this.sinceSeen += dt;
     // nobody sees him: the alert drains (like hiding)
-    g.wanted.hiding = this.sinceSeen > 3;
+    g.wanted.hiding = this.sinceSeen > LOST_T;
     if (this.bin && !this.bin.alive) this.leaveBin();
     // a disguised wizard has to behave like a villager near the police
     if (this.disguised && !p.dead) {

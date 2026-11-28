@@ -179,7 +179,7 @@ export class App {
 
   private blockBrowserGestures(): void {
     const stop = (e: Event) => {
-      if ((e.target as HTMLElement | null)?.closest?.('.diag pre')) return;
+      if ((e.target as HTMLElement | null)?.closest?.('.diag pre, .card.menu')) return;
       e.preventDefault();
     };
     for (const ev of ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'gesturechange', 'dblclick', 'contextmenu', 'selectstart']) {

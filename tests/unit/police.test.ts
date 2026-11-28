@@ -7,6 +7,9 @@ import { STATION_RANGE } from '../../src/entities/creatures';
 import { CUFF_SLOW, POLICE_BULLET } from '../../src/entities/player';
 import { roomAt, roomX0, MAX_ROOMS } from '../../src/core/world';
 import type { Obj } from '../../src/entities/types';
+import { ELEC, FIRE, WET } from '../../src/data/effects';
+import { weaponDef } from '../../src/data/tools';
+import { NUKE_FUSE } from '../../src/game';
 
 beforeAll(async () => {
   await initPhysics();
@@ -99,7 +102,7 @@ describe('hiding', () => {
     expect(g.stealth.bin).toBe(b);
     expect(g.stealth.concealed).toBe(true);
     const c = cop(g, 42);
-    steps(g, 60 * 4);
+    steps(g, 60 * 7);
     expect(g.stealth.copSees()).toBe(false);
     expect(Math.abs(g.player.x - b.x)).toBeLessThan(0.3);
     // the alert drains while nobody sees him
@@ -291,5 +294,96 @@ describe('prison', () => {
     expect(g.wanted.stars).toBeGreaterThanOrEqual(1);
     expect(g.inv.toolAvailable('bomb')).toBe(true);
     g.destroy();
+  });
+});
+
+describe('after feedback: stars, fire, tasers, firefighters, the tiny nuke', () => {
+  it('a witnessed killing is enough for the first star; so are a few gunshots', () => {
+    expect(CRIME.death).toBeGreaterThanOrEqual(WANTED_AT[0]);
+    expect(CRIME.gunfire * 7).toBeGreaterThanOrEqual(WANTED_AT[0]);
+  });
+
+  it('stars drain slowly: 2 stars still there after 30 s of calm', () => {
+    const w = new Wanted();
+    w.add(WANTED_AT[1] + 60);
+    for (let t = 0; t < 30; t++) w.update(1);
+    expect(w.stars).toBe(2);
+  });
+
+  it('caught by 5 policemen, or 3 when handcuffed', () => {
+    expect(ARREST_COPS).toBe(5);
+    const g = town();
+    put(g, 30);
+    g.wanted.crime = WANTED_AT[1] + 5;
+    g.wanted.add(0);
+    g.player.cuffT = 99;
+    for (let k = 0; k < 3; k++) cop(g, 30 + (k - 1) * 0.6);
+    steps(g, 60 * 2);
+    expect(g.prison.arrests).toBe(1);
+    g.destroy();
+  });
+
+  it('a police taser that hits a villager standing in water electrocutes nobody else', () => {
+    const g = town();
+    put(g, 30);
+    g.ground.add('wet', 20, 40, 1);
+    const v = g.creatures.spawn('villager', 34, 0)!;
+    v.enteringFrom = 0;
+    const c = cop(g, 35.2);
+    steps(g, 10);
+    g.weapons.fire(c.torso.x - 0.5, v.torso.y, -1, 0, { ...weaponDef(1), spread: 0 }, 'police', c.torso.body, true);
+    steps(g, 30);
+    expect(v.fx.v[ELEC]).toBeLessThan(0.1);
+    expect(c.fx.v[ELEC]).toBeLessThan(0.1);
+    g.destroy();
+  });
+
+  it('at 4 stars the police put out fires with extinguishers instead of running away', () => {
+    const g = town();
+    put(g, 30);
+    g.wanted.crime = WANTED_AT[3] + 50;
+    g.wanted.add(0);
+    const o = g.createObj('wood', [-0.4, -0.4, 0.4, -0.4, 0.4, 0.4, -0.4, 0.4], 36, g.terrain.groundAt(36) + 0.41, 0, 'crate', { structure: true })!;
+    const c = cop(g, 40);
+    c.sprayCd = 0;
+    o.fx.v[FIRE] = 1;
+    let sprayed = false;
+    for (let i = 0; i < 60 * 3 && !sprayed; i++) {
+      g.wanted.crime = WANTED_AT[3] + 50;
+      if (o.alive) o.fx.v[FIRE] = Math.max(o.fx.v[FIRE]!, 0.8);
+      g.step();
+      sprayed = g.zones.some((z) => z.eff === WET);
+    }
+    expect(sprayed).toBe(true);
+    expect(c.state).not.toBe('flee');
+    g.destroy();
+  });
+
+  it('the tiny nuke: a 5-star policeman drops it; it sets everything around on fire, then recharges', () => {
+    const g = new Game({ seed: 77, structures: false, explore: true });
+    g.creatures.spawnT = 1e9;
+    g.creatures.copT = 1e9;
+    put(g, 40);
+    g.wanted.crime = WANTED_AT[4] + 10;
+    g.wanted.add(0);
+    const c = cop(g, 44);
+    steps(g, 5);
+    g.creatures.forceKill(c, 'impact');
+    const p = g.pickups.list.find((k) => !k.taken)!;
+    expect(p.item).toEqual({ kind: 'tool', id: 'nuke' });
+    g.destroy();
+
+    const h = town();
+    put(h, 50);
+    const far = h.createObj('wood', [-0.4, -0.4, 0.4, -0.4, 0.4, 0.4, -0.4, 0.4], 64, h.terrain.groundAt(64) + 0.41, 0, 'crate', { structure: true })!;
+    const b = h.backdrop.items.find((i) => i.kind === 'building' && Math.abs(i.x - 50) < 12)!;
+    h.setTool('nuke');
+    expect(h.throwNuke(h.player.x, h.player.y + 1, 2, 3)).not.toBe(null);
+    expect(h.throwNuke(h.player.x, h.player.y + 1, 2, 3)).toBe(null); // recharging
+    steps(h, Math.ceil(60 * (NUKE_FUSE + 0.3)));
+    expect(h.nukes).toBe(1);
+    expect(!far.alive || far.fx.v[FIRE]! > 0.3).toBe(true);
+    expect(b.fire).toBeGreaterThan(0.5);
+    h.destroy();
   });
 });

@@ -60,6 +60,10 @@ export const DAY_LEN = 360;
 export const WITNESS_R = 14;
 /** grenade fuse (s) */
 export const GRENADE_FUSE = 1.2;
+/** the tiny nuke: fuse (s), recharge (s), and how far its fire reaches each way (about a screen) */
+export const NUKE_FUSE = 2.5;
+export const NUKE_RECHARGE = 60;
+export const NUKE_R = 18;
 /** seconds between two police shouts (all officers share it) */
 export const HEY_COOLDOWN = 20;
 
@@ -177,6 +181,9 @@ export class Game {
   nextId = 1;
   settling = false;
   flash = 0;
+  /** seconds until the tiny nuke can be thrown again */
+  nukeCd = 0;
+  nukes = 0;
   hitStop = 0;
   elecStamp = 1;
 
@@ -1210,25 +1217,27 @@ export class Game {
     const h = this.hand(SCRATCH);
     if (this.tool === 'bomb') this.throwBomb(h.x, h.y, v.x, v.y);
     else if (this.tool === 'grenade') this.throwGrenade(h.x, h.y, v.x, v.y);
+    else if (this.tool === 'nuke') this.throwNuke(h.x, h.y, v.x, v.y);
     else if (this.tool === 'potion') this.throwPotion(this.potion, h.x, h.y, v.x, v.y);
     else return false;
     return true;
   }
 
-  private makeProjectile(type: 'bomb' | 'potion' | 'rocket' | 'grenade', x: number, y: number, vx: number, vy: number, potion: number): Projectile | null {
+  private makeProjectile(type: 'bomb' | 'potion' | 'rocket' | 'grenade' | 'nuke', x: number, y: number, vx: number, vy: number, potion: number): Projectile | null {
     if (!this.ensureRoom(1)) return null;
-    const r = type === 'bomb' ? 0.2 : type === 'rocket' ? 0.12 : type === 'grenade' ? 0.13 : 0.15;
+    const lob = type === 'bomb' || type === 'grenade' || type === 'nuke';
+    const r = type === 'bomb' ? 0.2 : type === 'rocket' ? 0.12 : type === 'grenade' ? 0.13 : type === 'nuke' ? 0.18 : 0.15;
     const bd = RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setLinvel(vx, vy).setCcdEnabled(true)
       .setAngvel(type === 'bomb' ? -vx * 0.8 : type === 'rocket' ? 0 : -vx * 1.5).setLinearDamping(0).setAngularDamping(0.2)
       .setRotation(type === 'rocket' ? Math.atan2(vy, vx) : 0).setGravityScale(type === 'rocket' ? 0.12 : 1);
     if (type === 'rocket') bd.lockRotations();
     const body = this.world.createRigidBody(bd);
-    const cd = RAPIER.ColliderDesc.ball(r).setDensity(type === 'bomb' || type === 'grenade' ? 4 : 2)
-      .setRestitution(type === 'bomb' || type === 'grenade' ? 0.45 : 0.1).setFriction(0.6)
+    const cd = RAPIER.ColliderDesc.ball(r).setDensity(lob ? 4 : 2)
+      .setRestitution(lob ? 0.45 : 0.1).setFriction(0.6)
       .setCollisionGroups(groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ));
-    if (type !== 'bomb' && type !== 'grenade') cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+    if (!lob) cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
     const col = this.world.createCollider(cd, body);
-    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: type === 'rocket' ? 4 : type === 'grenade' ? GRENADE_FUSE : BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: type === 'rocket' ? Math.atan2(vy, vx) : 0, hashStamp: 0, heldBy: 0, pvx: vx, pvy: vy };
+    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: type === 'rocket' ? 4 : type === 'grenade' ? GRENADE_FUSE : type === 'nuke' ? NUKE_FUSE : BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: type === 'rocket' ? Math.atan2(vy, vx) : 0, hashStamp: 0, heldBy: 0, pvx: vx, pvy: vy };
     this.owner.set(col.handle, p);
     this.projs.push(p);
     this.dynamicCount++;
@@ -1244,6 +1253,55 @@ export class Game {
       this.player.throwAnim = 0.25;
     }
     return p;
+  }
+
+  throwNuke(x: number, y: number, vx: number, vy: number): Projectile | null {
+    if (this.nukeCd > 0) {
+      this.popups.add('Recharging... ' + Math.ceil(this.nukeCd) + ' s', this.player.x, this.player.y + 1.8, '#c8f7c5', 0.7, 1, 'nuke-cd');
+      return null;
+    }
+    const p = this.makeProjectile('nuke', x, y, vx, vy, 0);
+    if (p) {
+      this.nukeCd = NUKE_RECHARGE;
+      this.cooldown = toolDef('nuke').cooldown;
+      this.sound('throw', x, 0.6);
+      this.player.throwAnim = 0.25;
+      this.popups.add('RUN!', this.player.x, this.player.y + 1.8, '#c8f7c5', 1, 1.2, 'nuke-run');
+    }
+    return p;
+  }
+
+  /**
+   * The tiny nuclear bomb: a huge blast, and everything within NUKE_R (about the screen) catches
+   * fire: things, people, trees and buildings, the ground. A mushroom cloud rises.
+   */
+  nukeBlast(x: number, y: number): void {
+    this.nukes++;
+    this.explode(x, y, 2.2, 7.5);
+    this.crime(CRIME.nuke, x);
+    for (const o of this.objs) if (o.alive && Math.abs(o.x - x) < NUKE_R && sameRegion(o.x, x)) addEffect(o.fx, o.mat, FIRE, 0.9);
+    for (const c of this.creatures.list) if (c.alive && !c.dead && Math.abs(c.x - x) < NUKE_R && sameRegion(c.x, x)) c.fx.v[FIRE] = Math.max(c.fx.v[FIRE]!, 0.9);
+    if (roomAt(x) < 0) {
+      for (const it of this.backdrop.items) if (Math.abs(it.x - x) < NUKE_R) it.fire = Math.max(it.fire, 1);
+      this.ground.add('ember', x - NUKE_R, x + NUKE_R, 0.7);
+      this.ground.add('scorch', x - NUKE_R * 0.6, x + NUKE_R * 0.6, 0.6);
+    }
+    this.flash = 1;
+    this.shake.add(1);
+    this.sound('foom', x, 1);
+    this.popups.add('☢ NUKED ☢', x, y + 4, '#c8f7c5', 1.8, 2.2, 'nuke');
+    // the mushroom cloud: a stem of smoke and fire, then a cap
+    const R = this.rng, P = this.particles;
+    const cFire = [color('#fff3b0'), color('#ffd166'), color('#ff8c2a')], cSmoke = [color('#6b625c'), color('#8f8884'), color('#a39b94')];
+    for (let i = 0; i < 70; i++) {
+      const h = R.range(0, 1);
+      P.emit(i % 3 ? P_SMOKE : P_FLAME, x + R.range(-0.8, 0.8), y + h * 2, R.range(-0.5, 0.5), R.range(4, 9), R.range(1.2, 2.4), R.range(0.5, 1.1), i % 3 ? R.pick(cSmoke) : R.pick(cFire), -0.2, 0.6);
+    }
+    for (let i = 0; i < 60; i++) {
+      const a = R.range(0, Math.PI * 2);
+      P.emit(P_SMOKE, x + Math.cos(a) * 1.5, y + 9 + Math.sin(a) * 1.2, Math.cos(a) * R.range(1.5, 4), Math.sin(a) * 1.2 + 2.5, R.range(1.8, 3), R.range(0.9, 1.6), R.pick(cSmoke), -0.1, 0.4);
+    }
+    P.emit(P_RING, x, y, 0, 0, 0.6, NUKE_R, color('#fff7d6'), 0, 0);
   }
 
   throwGrenade(x: number, y: number, vx: number, vy: number): Projectile | null {
@@ -1966,6 +2024,7 @@ export class Game {
     this.dayT = (this.dayT + dt) % DAY_LEN;
     if (this.cooldown > 0) this.cooldown -= dt;
     this.flash = Math.max(0, this.flash - dt * 3);
+    if (this.nukeCd > 0) this.nukeCd -= dt;
 
     if (this.vehicle.driving) this.vehicle.step(dt);
     else if (this.stealth.bin) this.stealth.step();
@@ -2017,6 +2076,12 @@ export class Game {
         if (p.fuse <= 0) {
           this.removeProj(p);
           this.grenadeBlast(p.x, p.y);
+        }
+      } else if (p.type === 'nuke') {
+        p.fuse -= dt;
+        if (p.fuse <= 0) {
+          this.removeProj(p);
+          this.nukeBlast(p.x, p.y);
         }
       } else if (p.type === 'rocket') {
         p.fuse -= dt;
@@ -2082,8 +2147,8 @@ export class Game {
     this.events.drainCollisionEvents((h1, h2, started) => {
       if (!started) return;
       const a = this.owner.get(h1), b = this.owner.get(h2);
-      if (a && a.kind === 'proj' && a.type !== 'bomb' && a.age > 0.03) a.hit = true;
-      if (b && b.kind === 'proj' && b.type !== 'bomb' && b.age > 0.03) b.hit = true;
+      if (a && a.kind === 'proj' && a.type !== 'bomb' && a.type !== 'nuke' && a.type !== 'grenade' && a.age > 0.03) a.hit = true;
+      if (b && b.kind === 'proj' && b.type !== 'bomb' && b.type !== 'nuke' && b.type !== 'grenade' && b.age > 0.03) b.hit = true;
     });
   }
 

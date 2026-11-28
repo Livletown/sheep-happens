@@ -95,10 +95,10 @@ test('bomb every structure type', async ({ page }, info) => {
 test('diagnostics overlay shows stats and survives a reset', async ({ page }, info) => {
   const c = await openGame(page);
   await start(page);
-  await page.evaluate(() => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   await shot(page, info, 'm1-pause-panel');
-  await page.evaluate(() => (document.querySelector('[data-action="diag"]') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
-  await page.evaluate(() => (document.querySelector('[data-action="reset"]') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-action="diag"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-action="reset"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   await step(page, 30);
   await page.waitForTimeout(400);
   const txt = await page.locator('.diag pre').textContent();

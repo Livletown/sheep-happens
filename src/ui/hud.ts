@@ -41,8 +41,29 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: 
   return e;
 }
 
-/** Tap handler that works for touch, pen and mouse, and never lets the event reach the game. */
+/**
+ * Tap handler that works for touch, pen and mouse, and never lets the event reach the game.
+ * Inside the (scrollable) menu a tap fires on release, and only if the finger did not move: a
+ * finger that drags scrolls the menu instead (the browser then cancels the pointer).
+ */
 function onTap(e: HTMLElement, f: () => void): void {
+  if (e.closest('.card.menu')) {
+    let sx = 0, sy = 0, down = false;
+    e.addEventListener('pointerdown', (ev) => {
+      ev.stopPropagation();
+      down = true;
+      sx = ev.clientX;
+      sy = ev.clientY;
+    });
+    e.addEventListener('pointerup', (ev) => {
+      ev.stopPropagation();
+      if (down && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 12) f();
+      down = false;
+    });
+    e.addEventListener('pointercancel', () => (down = false));
+    e.addEventListener('click', (ev) => ev.preventDefault());
+    return;
+  }
   e.addEventListener('pointerdown', (ev) => {
     ev.preventDefault();
     ev.stopPropagation();
@@ -62,6 +83,22 @@ export class Hud {
   private potionDot: HTMLElement;
   private potionBar: HTMLElement;
   private panel: HTMLElement;
+  private menuCard!: HTMLElement;
+  private track!: HTMLElement;
+  private thumb!: HTMLElement;
+
+  /** Size / place the menu scrollbar's thumb (hidden when everything fits). */
+  syncScroll(): void {
+    const c = this.menuCard;
+    if (!c) return;
+    const over = c.scrollHeight - c.clientHeight;
+    this.track.classList.toggle('hidden', over <= 2);
+    if (over <= 2) return;
+    const h = this.track.clientHeight;
+    const th = Math.max(36, (h * c.clientHeight) / c.scrollHeight);
+    this.thumb.style.height = th + 'px';
+    this.thumb.style.transform = 'translateY(' + ((h - th) * (c.scrollTop / over)).toFixed(1) + 'px)';
+  }
   private muteBtn: HTMLButtonElement;
   private diagBtn: HTMLButtonElement;
   private chaosBtn: HTMLButtonElement;
@@ -162,7 +199,39 @@ export class Hud {
     onTap(pause, () => this.setPaused(!this.state.paused));
 
     this.panel = el('div', 'panel hidden', this.root);
-    const card = el('div', 'card menu', this.panel);
+    const wrap = el('div', 'mwrap', this.panel);
+    const card = el('div', 'card menu', wrap);
+    this.menuCard = card;
+    // a scrollbar you can drag (and tap) to reach the end of the menu
+    this.track = el('div', 'mscroll', wrap);
+    this.track.dataset.action = 'scrollbar';
+    this.thumb = el('div', 'mthumb', this.track);
+    card.addEventListener('scroll', () => this.syncScroll(), { passive: true });
+    const drag = (ev: PointerEvent) => {
+      const r = this.track.getBoundingClientRect();
+      const th = this.thumb.offsetHeight;
+      const u = Math.max(0, Math.min(1, (ev.clientY - r.top - th / 2) / Math.max(1, r.height - th)));
+      card.scrollTop = u * (card.scrollHeight - card.clientHeight);
+      this.syncScroll();
+    };
+    let dragging = false;
+    this.track.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      dragging = true;
+      try {
+        this.track.setPointerCapture(ev.pointerId);
+      } catch {
+        /* ignore */
+      }
+      drag(ev);
+    });
+    this.track.addEventListener('pointermove', (ev) => {
+      if (dragging) drag(ev);
+    });
+    const stop = () => (dragging = false);
+    this.track.addEventListener('pointerup', stop);
+    this.track.addEventListener('pointercancel', stop);
     const head = el('div', 'mhead', card);
     el('div', 'title', head, '🍄 The Mushroomer');
     this.moneyEl = el('div', 'mmoney', head, '');
@@ -308,7 +377,11 @@ export class Hud {
     this.state.paused = p;
     this.panel.classList.toggle('hidden', !p);
     this.h.pause(p);
-    if (p) this.refreshMenu();
+    if (p) {
+      this.refreshMenu();
+      this.menuCard.scrollTop = 0;
+      requestAnimationFrame(() => this.syncScroll());
+    }
   }
 
   private tabBtns = new Map<Tab, HTMLButtonElement>();
@@ -328,6 +401,7 @@ export class Hud {
     this.statsPane.classList.toggle('hidden', t !== 'stats');
     this.settingsPane.classList.toggle('hidden', t !== 'settings');
     if (this.state.paused) this.refreshMenu();
+    requestAnimationFrame(() => this.syncScroll());
   }
 
   /** Rebuild the menu's contents (only when it is opened or a tab is picked). */

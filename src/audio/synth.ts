@@ -6,14 +6,30 @@ import type { SoundName, SoundQueue } from '../fx/juice';
 
 /** music volume (under the sound effects) */
 export const MUSIC_VOL = 0.18;
-/** chord progressions (MIDI notes) per mood: calm D G Bm A, chase Dm Bb C A, prison Am Em */
+const D = [62, 66, 69], G = [55, 59, 62], Bm = [59, 62, 66], A = [57, 61, 64];
+const Dm = [62, 65, 69], Bb = [58, 62, 65], C = [60, 64, 67];
+const Am = [57, 60, 64], Em = [52, 55, 59], E = [52, 56, 59];
+/** chord progressions (MIDI notes), one chord per bar: calm (D major), chase (D minor), prison (A minor) */
 const MUSIC_PROG: readonly (readonly (readonly number[])[])[] = [
-  [[62, 66, 69], [55, 59, 62], [59, 62, 66], [57, 61, 64]],
-  [[62, 65, 69], [58, 62, 65], [60, 64, 67], [57, 61, 64]],
-  [[57, 60, 64], [52, 55, 59]],
+  [D, G, Bm, A, D, G, A, D],
+  [Dm, Bb, C, A, Dm, Bb, C, A],
+  [Am, Em, Am, E],
 ];
-const MAJOR_PENTA = [0, 2, 4, 7, 9, 12];
-const MINOR_PENTA = [0, 3, 5, 7, 10, 12];
+/**
+ * The tunes, written out: 8 steps per bar (MIDI note, 0 = the previous note keeps ringing / rest).
+ * Calm: a folk air in two phrases; chase: a driving riff then a falling answer; prison: a slow lament.
+ */
+const MELODY: readonly (readonly number[])[][] = [
+  [
+    [74, 0, 76, 78, 81, 0, 78, 0], [79, 0, 78, 76, 74, 0, 71, 0], [71, 0, 74, 76, 78, 0, 76, 74], [76, 0, 0, 73, 69, 0, 0, 0],
+    [78, 0, 76, 74, 76, 0, 78, 0], [79, 0, 81, 79, 78, 0, 74, 0], [76, 0, 74, 73, 74, 0, 76, 0], [74, 0, 0, 0, 0, 0, 0, 0],
+  ],
+  [
+    [74, 74, 77, 74, 81, 0, 77, 74], [74, 74, 77, 74, 82, 0, 81, 77], [76, 76, 79, 76, 84, 0, 79, 76], [73, 0, 76, 0, 79, 0, 81, 0],
+    [81, 0, 79, 77, 76, 0, 74, 0], [77, 0, 76, 74, 72, 0, 74, 0], [76, 0, 77, 79, 81, 0, 79, 76], [73, 0, 0, 76, 73, 0, 69, 0],
+  ],
+  [[69, 0, 72, 0, 76, 0, 74, 72], [71, 0, 0, 67, 64, 0, 0, 0], [72, 0, 71, 69, 71, 0, 72, 0], [68, 0, 0, 0, 64, 0, 0, 0]],
+];
 
 export class Audio {
   private ctx: AudioContext | null = null;
@@ -103,9 +119,9 @@ export class Audio {
       this.mNext = ctx.currentTime + 0.2;
     }
     if (mood !== this.mMood) {
-      // a new mood starts on the next bar
+      // a new mood starts its tune from the top
       this.mMood = mood;
-      this.mStep = Math.ceil(this.mStep / 8) * 8;
+      this.mStep = 0;
     }
     const beat = mood === 1 ? 0.15 : mood === 2 ? 0.45 : 0.27;
     if (this.mNext < ctx.currentTime) this.mNext = ctx.currentTime + 0.05;
@@ -122,11 +138,6 @@ export class Audio {
     const chord = prog[bar]!;
     const dest = this.musicGain!;
     const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
-    const rnd = (n: number) => {
-      let h = (step * 374761393 + n * 668265263) >>> 0;
-      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
-      return h / 4294967296;
-    };
     // bass on the beat
     if (k === 0 || (k === 4 && mood !== 2) || (mood === 1 && k % 2 === 0)) {
       const g = this.ctx!.createGain();
@@ -135,17 +146,26 @@ export class Audio {
       const o = this.osc('triangle', hz(chord[0]! - 24 + (mood === 1 && k % 4 === 2 ? 7 : 0)), g, t, beat * 4);
       o.onended = () => g.disconnect();
     }
-    // the tune: chord tones and passing notes, more of them when chased
-    if (rnd(1) < (mood === 1 ? 0.8 : mood === 2 ? 0.35 : 0.6)) {
-      const scale = mood === 0 ? MAJOR_PENTA : MINOR_PENTA;
-      const deg = Math.floor(rnd(2) * scale.length);
-      const note = (k === 0 ? chord[Math.floor(rnd(3) * chord.length)]! : chord[0]! + scale[deg]!) + 12;
+    // the tune (written out); a note rings until the next one
+    const line = (MELODY[mood] ?? MELODY[0]!)[bar]!;
+    const note = line[k]!;
+    if (note > 0) {
+      let len = 1;
+      while (k + len < 8 && line[k + len] === 0) len++;
+      const dur = beat * len * 0.92;
       const g = this.ctx!.createGain();
-      const lp = this.filt('lowpass', mood === 1 ? 2200 : 1500, 0.7);
+      const lp = this.filt('lowpass', mood === 1 ? 1700 : 2600, 0.7);
       g.connect(lp);
       lp.connect(dest);
-      this.env(g.gain, t, 0.008, mood === 1 ? 0.22 : 0.28, beat * (mood === 2 ? 3 : 1.8));
-      const o = this.osc(mood === 1 ? 'square' : 'triangle', hz(note), g, t, beat * 3.2);
+      // a pluck that rings (calm, prison), a tight buzz (chase)
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(mood === 1 ? 0.16 : 0.3, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(mood === 1 ? 0.1 : 0.14, t + Math.min(dur, 0.18));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.12);
+      const o = this.osc(mood === 1 ? 'square' : 'triangle', hz(note), g, t, dur + 0.15);
+      // a soft octave above for a warmer, bell-like tone (not when chased)
+      const o2 = mood === 1 ? null : this.osc('sine', hz(note + 12), g, t, dur + 0.15);
+      if (o2) o2.detune.value = 4;
       o.onended = () => {
         g.disconnect();
         lp.disconnect();

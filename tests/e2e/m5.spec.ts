@@ -20,8 +20,9 @@ test('synthesised audio: every sound plays without errors; mute works', async ({
   expect(res.ok).toBe(true);
   expect(res.played).toBe(SOUNDS.length);
   // mute via the pause panel
-  await page.evaluate(() => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   await page.locator('.pbtn', { hasText: 'Sound: on' }).dispatchEvent('pointerdown');
+  await page.locator('.pbtn', { hasText: 'Sound: on' }).dispatchEvent('pointerup');
   expect(await page.evaluate(() => (window as any).__sheep.app.audio.muted)).toBe(true);
   await page.waitForTimeout(600); // let scheduled voices finish
   await noErrors(page, c);
@@ -89,18 +90,22 @@ test('pauses when the tab is hidden and does not simulate the elapsed time on re
 test('pause panel stops the simulation; chaos meter toggles; combo pop-up renders', async ({ page }, info) => {
   const c = await openGame(page, 'seed=9');
   await start(page);
-  await page.evaluate(() => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   const t0 = (await stats(page)).time;
   await page.waitForTimeout(600);
   expect((await stats(page)).time - t0).toBeLessThan(0.05);
   await expect(page.locator('.panel')).toBeVisible();
   await page.locator('.pbtn', { hasText: 'Chaos meter: on' }).dispatchEvent('pointerdown');
+  await page.locator('.pbtn', { hasText: 'Chaos meter: on' }).dispatchEvent('pointerup');
   expect(await page.evaluate(() => (window as any).__sheep.app.input.ui.chaosVisible)).toBe(false);
   await page.locator('.pbtn', { hasText: 'Resume' }).dispatchEvent('pointerdown');
+  await page.locator('.pbtn', { hasText: 'Resume' }).dispatchEvent('pointerup');
   await expect(page.locator('.panel')).toBeHidden();
   await page.locator('.btn.pause').dispatchEvent('pointerdown');
   await page.locator('.pbtn', { hasText: 'Chaos meter: off' }).dispatchEvent('pointerdown');
+  await page.locator('.pbtn', { hasText: 'Chaos meter: off' }).dispatchEvent('pointerup');
   await page.locator('.pbtn', { hasText: 'Resume' }).dispatchEvent('pointerdown');
+  await page.locator('.pbtn', { hasText: 'Resume' }).dispatchEvent('pointerup');
   // combo: kill three sheep at once
   await page.evaluate(() => {
     const s = (window as any).__sheep;

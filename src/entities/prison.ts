@@ -20,8 +20,8 @@ import type { Game } from '../game';
 
 /** the prison is the last room of the interiors (it has no street door: you get there arrested) */
 export const PRISON_ROOM = MAX_ROOMS - 1;
-export const ARREST_COPS = 7;
-export const ARREST_COPS_CUFFED = 4;
+export const ARREST_COPS = 5;
+export const ARREST_COPS_CUFFED = 3;
 export const ARREST_R = 2.6;
 export const GATE_DX = 6.6;
 export const KEY_DX = 11;

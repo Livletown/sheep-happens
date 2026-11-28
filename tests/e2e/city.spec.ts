@@ -223,7 +223,7 @@ test('the potion / weapon you see selected is the one you use, even after a rese
   const before = await page.evaluate(() => ({ p: (window as any).__sheep.game.potion, w: (window as any).__sheep.game.weapons.weapon }));
   expect(before).toEqual({ p: 3, w: 1 });
   // reset the world (pause panel)
-  await page.evaluate(() => (document.querySelector('[data-action="reset"]') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-action="reset"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   await step(page, 5);
   const after = await page.evaluate(() => ({ p: (window as any).__sheep.game.potion, w: (window as any).__sheep.game.weapons.weapon }));
   expect(after).toEqual({ p: 3, w: 1 });

@@ -484,7 +484,7 @@ describe('police', () => {
     expect(w.copsWanted).toBe(3);
     for (let t = 0; t < 4; t++) w.update(1);
     expect(w.stars).toBe(2);
-    for (let t = 0; t < 60; t++) w.update(1);
+    for (let t = 0; t < 120; t++) w.update(1);
     expect(w.stars).toBe(0);
   });
 

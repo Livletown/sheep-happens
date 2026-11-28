@@ -158,6 +158,8 @@ export interface Creature {
   shootCd: number;
   /** police: time until the next tackle / rocket */
   tackleCd: number;
+  /** police at 4-5 stars: time until the next extinguisher spray */
+  sprayCd: number;
   batonCd: number;
   /** zombie / police target */
   targetX: number;
@@ -179,7 +181,7 @@ export interface Creature {
 
 export interface Projectile {
   kind: 'proj';
-  type: 'bomb' | 'potion' | 'rocket' | 'grenade';
+  type: 'bomb' | 'potion' | 'rocket' | 'grenade' | 'nuke';
   /** potion index (data/tools POTIONS) */
   potion: number;
   body: RB;

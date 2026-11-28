@@ -87,9 +87,9 @@ test('a cave, a car drive, night, and the menu (screenshots)', async ({ page }, 
   await shot(page, info, 'world-night');
   // the menu, every tab
   await page.evaluate(() => ((window as any).__sheep.game.dayT = 108));
-  await page.evaluate(() => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })));
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('.btn.pause') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
   for (const tab of ['map', 'collection', 'stats', 'settings']) {
-    await page.evaluate((t) => (document.querySelector('[data-tab="' + t + '"]') as HTMLElement).dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })), tab);
+    await page.evaluate((t) => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-tab="' + t + '"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))), tab);
     await page.waitForTimeout(150);
     await shot(page, info, 'menu-' + tab);
   }
