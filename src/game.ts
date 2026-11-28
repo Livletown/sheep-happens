@@ -40,8 +40,10 @@ import { SectionSystem } from './entities/sections';
 import { Things } from './entities/things';
 import { Jobs } from './entities/jobs';
 import { Vehicle } from './entities/vehicle';
+import { Stealth } from './entities/stealth';
+import { Prison, PRISON_ROOM } from './entities/prison';
 import { BUILDINGS } from './data/buildings';
-import { roomAt } from './core/world';
+import { roomAt, sameRegion } from './core/world';
 import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
 import { tintColor } from './render/colors';
@@ -54,6 +56,8 @@ export function initPhysics(): Promise<void> {
 
 /** a whole day and night (s) */
 export const DAY_LEN = 360;
+/** a crime is seen by people within this distance (m) */
+export const WITNESS_R = 14;
 /** grenade fuse (s) */
 export const GRENADE_FUSE = 1.2;
 /** seconds between two police shouts (all officers share it) */
@@ -146,6 +150,11 @@ export class Game {
   readonly jobs: Jobs;
   /** the car the wizard drives */
   readonly vehicle: Vehicle;
+  /** hiding from the police (bins, cars, invisibility, disguise) */
+  readonly stealth: Stealth;
+  /** arrests, the cell, bear traps */
+  readonly prison: Prison;
+  private policeBlastT = -9;
   buildsStructures = true;
   groundBody!: RAPIER.RigidBody;
   readonly gases: GasSystem;
@@ -235,6 +244,8 @@ export class Game {
     this.things = new Things(this);
     this.jobs = new Jobs(this);
     this.vehicle = new Vehicle(this);
+    this.stealth = new Stealth(this);
+    this.prison = new Prison(this);
     this.particles.collect = () => this.things.collect();
     this.buildGround();
     this.gases = new GasSystem(this);
@@ -268,33 +279,59 @@ export class Game {
   }
   /** Can the door button be used right now (at a street door, or at a room's exit)? */
   canUseDoor(): boolean {
-    if (this.player.dead) return false;
-    if (this.vehicle.driving || this.vehicle.carHere()) return true;
-    return roomAt(this.player.x) >= 0 ? this.rooms.atExit(this.player.x) : !!this.doorHere();
+    return this.doorLabel() !== '';
   }
   useDoor(): boolean {
-    if (!this.canUseDoor()) return false;
-    if (this.vehicle.driving) {
-      this.vehicle.exit();
-      return true;
-    }
-    const car = this.vehicle.carHere();
-    if (car) {
-      this.weapons.triggerUp();
-      if (this.grab) this.grabEnd(0, 0);
-      this.vehicle.enter(car);
-      return true;
-    }
+    const label = this.doorLabel();
+    if (!label) return false;
     this.aimActive = false;
     this.weapons.triggerUp();
     if (this.grab) this.grabEnd(0, 0);
+    switch (label) {
+      case 'ESCAPE':
+        this.prison.escape();
+        return true;
+      case 'GET OUT':
+        if (this.stealth.bin) this.stealth.leaveBin();
+        else this.vehicle.exit();
+        return true;
+      case 'DRIVE': {
+        const car = this.vehicle.carHere();
+        if (car) this.vehicle.enter(car);
+        return !!car;
+      }
+      case 'HIDE': {
+        const bin = this.stealth.binHere();
+        if (bin) this.stealth.enterBin(bin);
+        return !!bin;
+      }
+      case 'DISGUISE':
+        this.stealth.toggleDisguise();
+        return true;
+      case 'VANISH':
+        this.stealth.vanish();
+        return true;
+    }
     return this.rooms.use();
   }
-  /** What the door button does here ('ENTER', 'EXIT', 'UP', 'DOWN', 'DRIVE', 'GET OUT'), or ''. */
+  /**
+   * What the door button does here, or '': ENTER / EXIT / UP / DOWN (buildings), DRIVE / GET OUT
+   * (cars, bins), HIDE (a bin), DISGUISE (by a knocked-out villager), VANISH (an invisibility
+   * draught, when wanted), ESCAPE (the prison's door).
+   */
   doorLabel(): string {
-    if (this.player.dead) return '';
+    if (this.player.dead || this.prison.bustT > 0) return '';
+    if (this.stealth.bin) return 'GET OUT';
+    if (roomAt(this.player.x) === PRISON_ROOM) return this.prison.atExit(this.player.x) ? 'ESCAPE' : '';
     if (this.vehicle.driving) return 'GET OUT';
     if (this.vehicle.carHere()) return 'DRIVE';
+    const base = this.roomLabel();
+    if (base) return base;
+    if (this.stealth.binHere()) return 'HIDE';
+    if (this.stealth.outfitHere()) return 'DISGUISE';
+    return this.stealth.draughts > 0 && this.stealth.invisibleT <= 0 && this.wanted.stars > 0 ? 'VANISH' : '';
+  }
+  private roomLabel(): string {
     if (roomAt(this.player.x) < 0) return this.doorHere() ? 'ENTER' : '';
     const s = this.rooms.spotAt(this.player.x);
     // in a cave or a mine, "up" goes deeper underground
@@ -582,7 +619,7 @@ export class Game {
     }
     this.stats.breaks++;
     this.chaos.add(1);
-    this.wanted.add(CRIME.breakObj);
+    this.crime(CRIME.breakObj, o.x);
     const mat = opts.mat ? MATERIALS[opts.mat] : o.mat;
     const brittle = o.fx.v[FROZEN]! >= FX.frozen.brittleAt || mat.id === 'ice';
     this.sound(brittle ? 'glass' : mat.sound, o.x, clamp(0.4 + power * 0.25, 0.3, 1));
@@ -942,7 +979,7 @@ export class Game {
   explode(x: number, y: number, power: number, radius: number, depth = 0, chain = 0): void {
     this.stats.explosions++;
     this.chaos.add(5);
-    this.wanted.add(CRIME.explosion * Math.min(1.5, power));
+    if (this.blame !== 'police') this.crime(CRIME.explosion * Math.min(1.5, power), x);
     this.gases.heatAt(x, y, radius * 0.6);
     const P = 17 * power; // push impulse (N s)
     const DMG = 38 * power; // equivalent breaking delta-v at the centre
@@ -982,6 +1019,11 @@ export class Game {
       const f = 1 - dist / radius;
       const m = p.body.mass();
       p.body.applyImpulse({ x: (dx / dist) * 12 * f * m, y: ((dy / dist) * 12 * f + 3) * m }, true);
+    }
+    if (this.blame === 'police') {
+      // what a police rocket breaks or kills is on them
+      this.policeBlastT = this.time;
+      for (const c of this.creatures.list) if (c.alive && Math.hypot(c.x - x, c.y - y) < radius + 1) c.policeHitT = 4;
     }
     this.creatures.onExplosion(x, y, radius, power);
     this.player.onExplosion(x, y, radius, power);
@@ -1103,7 +1145,7 @@ export class Game {
       if (this.weapons.slice(o, o.x, o.y, ang, dx * 1.5, dy * 1.5 + 0.5)) {
         cuts++;
         this.sound(o.mat.sound === 'soft' ? 'soft' : o.mat.sound, o.x, 0.6);
-        this.wanted.add(CRIME.breakObj);
+        this.crime(CRIME.breakObj, o.x);
       }
     }
     for (const pr of this.projs) {
@@ -1123,6 +1165,12 @@ export class Game {
 
   launchRocket(x: number, y: number, vx: number, vy: number): Projectile | null {
     return this.makeProjectile('rocket', x, y, vx, vy, 0);
+  }
+  /** A police rocket (4+ stars): it can hit the wizard. */
+  policeRocket(x: number, y: number, vx: number, vy: number): Projectile | null {
+    const p = this.makeProjectile('rocket', x, y, vx, vy, 0);
+    if (p) p.police = true;
+    return p;
   }
 
   /** Start an electric flood fill from this object (taser hit). */
@@ -1524,8 +1572,9 @@ export class Game {
     this.wild.tick(dt);
     this.things.tick(dt);
     this.jobs.tick(dt);
-    // hiding inside a building cools the police down much faster
-    this.wanted.hiding = roomAt(this.player.x) >= 0;
+    // out of sight of the police, the alert drains faster (entities/stealth.ts); bear traps
+    this.stealth.tick(dt);
+    this.prison.tick(dt);
     this.rooms.tick(dt);
     this.ambience();
     this.ground.tick(dt);
@@ -1861,6 +1910,41 @@ export class Game {
 
   // ---------------------------------------------------------------- step
 
+  /** who caused the explosion being applied ('police' rockets are not your crime) */
+  blame: 'wizard' | 'police' = 'wizard';
+  private witnessT = 0;
+  /** crimes nobody saw (tests / stats) */
+  unseen = 0;
+
+  /**
+   * A crime at x counts only if someone sees it: a living person (villager or policeman) within
+   * WITNESS_R in the same place, and the wizard must not be hidden or disguised... a disguised
+   * wizard who misbehaves is recognised (the disguise is blown).
+   */
+  crime(n: number, x: number): void {
+    if (n <= 0 || this.time - this.policeBlastT < 0.2) return;
+    const p = this.player;
+    if (this.stealth.disguised) this.stealth.blow('misbehaving');
+    let witness: Creature | null = null;
+    for (const c of this.creatures.list) {
+      if (!c.alive || c.dead || (c.type !== 'villager' && c.type !== 'police')) continue;
+      if (Math.abs(c.x - x) < WITNESS_R && Math.abs(c.y - p.y) < 6 && sameRegion(c.x, x)) {
+        witness = c;
+        break;
+      }
+    }
+    if (!witness) {
+      this.unseen += n;
+      return;
+    }
+    this.wanted.add(n);
+    this.stealth.seen(p.x);
+    if (this.time - this.witnessT > 4) {
+      this.witnessT = this.time;
+      this.popups.add(witness.type === 'police' ? 'I SAW THAT!' : 'POLICE! HELP!', witness.x, witness.y + 1.5, '#ff9a8a', 0.7, 1.2, 'witness');
+    }
+  }
+
   /** game time of the last police "hey!" (shared by all officers) */
   private lastHey = -1e9;
 
@@ -1884,7 +1968,9 @@ export class Game {
     this.flash = Math.max(0, this.flash - dt * 3);
 
     if (this.vehicle.driving) this.vehicle.step(dt);
+    else if (this.stealth.bin) this.stealth.step();
     else this.player.preStep(dt);
+    this.prison.step(dt);
     this.creatures.preStep(dt);
     this.stepGrab();
     this.weapons.step(dt);
@@ -1940,9 +2026,13 @@ export class Game {
         if (R.chance(0.6)) this.particles.emit(P_FLAME, p.x - (v.x / sp) * 0.25, p.y - (v.y / sp) * 0.25, -v.x * 0.1, -v.y * 0.1, 0.12, 0.14, color('#ffb347'), 0, 3);
         // thrust keeps it flying straight
         if (sp < 24) p.body.applyImpulse({ x: (v.x / sp) * 0.5 * p.body.mass(), y: (v.y / sp) * 0.5 * p.body.mass() }, true);
+        // a police rocket goes off on the wizard (he does not collide with projectiles)
+        if (p.police && Math.hypot(p.x - this.player.x, p.y - this.player.y) < 0.75) p.hit = true;
         if (p.hit || p.fuse <= 0) {
           this.removeProj(p);
-          this.explode(p.x, p.y, 1.25, 4.6);
+          if (p.police) this.blame = 'police';
+          this.explode(p.x, p.y, p.police ? 0.9 : 1.25, p.police ? 3.6 : 4.6);
+          this.blame = 'wizard';
         }
       } else if (p.hit || p.age > 5) this.shatterPotion(p);
     }

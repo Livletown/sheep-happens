@@ -156,6 +156,8 @@ test('fire looks like fire; a burning building burns inside too; police follow y
     g.useDoor();
     g.creatures.policeEnabled = true;
     g.wanted.add(40);
+    // they saw him go in
+    g.stealth.seen(d.doorX);
     const cop = g.creatures.spawn('police', Math.min(95, d.doorX + 6), 0);
     cop.enteringFrom = 0;
   });

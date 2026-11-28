@@ -11,8 +11,9 @@ import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../d
 import { weaponDef } from '../data/tools';
 import { PISTOL as PISTOL_I, AK47 as AK_I, ROCKET as ROCKET_I } from '../data/items';
 import { CRIME } from './police';
+import { SIGHT, FOLLOW_MEMORY } from './stealth';
 import { sectionAt, type SectionDef } from '../data/sections';
-import { HOW, GOSSIP, WILD_GOSSIP } from '../data/discover';
+import { HOW, GOSSIP, WILD_GOSSIP, STEALTH_GOSSIP } from '../data/discover';
 import { itemKey, strainPotion } from '../data/items';
 import { STRAINS } from '../data/fungi';
 import { WORLD_W, regionX0, regionX1, sameRegion, roomAt, roomX0, ROOM_EXIT_DX } from '../core/world';
@@ -28,6 +29,13 @@ import type { Creature, CreaturePart, CreatureType, DeathKind, Ent, StatueData, 
 import type { Shooter } from '../tools/weapons';
 
 const FARM_ANIMALS: readonly CreatureType[] = ['sheep', 'sheep', 'cow', 'chicken'];
+/** policemen walk out of the station when the wizard is this close to it (m), else a squad car */
+export const STATION_RANGE = 60;
+/** tackles: a policeman leaps at the wizard from this range (m) */
+export const TACKLE_R = 3.6;
+/** handcuffs last (s) */
+export const CUFF_T = 5;
+const SEARCH_LINES = ['Where did he go?', 'He was right here!', 'Check the bins!', 'Spread out!'];
 const COP_LINES = ['STOP!', 'POLICE!', 'FREEZE!', 'HALT!', 'HANDS UP!'];
 
 const SCR = { x: 0, y: 0 };
@@ -75,6 +83,18 @@ export class CreatureSystem {
     return { x, dir: left ? 1 : -1 };
   }
 
+  /**
+   * Where a policeman comes from: out of the police station's door when the wizard is within
+   * STATION_RANGE of it, otherwise a squad car drops him just off screen.
+   */
+  policeEntry(): { x: number; dir: number; car: boolean } {
+    const g = this.g, px = g.player.x;
+    const st = g.backdrop.doors.find((d) => d.bid === 'police');
+    if (st && roomAt(px) < 0 && Math.abs(st.doorX - px) < STATION_RANGE) return { x: st.doorX, dir: px >= st.doorX ? 1 : -1, car: false };
+    const o = this.offScreen();
+    return { x: o.x, dir: o.dir, car: true };
+  }
+
   /** People live in the town, animals on the farm. */
   pickType(x = -1): CreatureType {
     const R = this.g.rng;
@@ -112,7 +132,7 @@ export class CreatureSystem {
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
       mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
-      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, armedAt: type === 'police' ? g.wanted.stars : 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10, looted: false,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), tackleCd: g.rng.range(1, 3), batonCd: 0, armedAt: type === 'police' ? g.wanted.stars : 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10, looted: false,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -529,12 +549,12 @@ export class CreatureSystem {
     this.copT -= dt;
     if (this.copT <= 0 && this.policeEnabled) {
       this.copT = 2.2;
-      if (this.cops < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10) {
-        const o = this.offScreen();
+      if (this.cops < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10 && !g.prison.inside) {
+        const o = this.policeEntry();
         const c = this.spawn('police', o.x, o.dir);
         if (c) {
           g.sound('hey', c.x, 0.9);
-          g.popups.add(COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
+          g.popups.add(o.car ? 'SQUAD CAR!' : COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
         }
       }
     }
@@ -559,7 +579,7 @@ export class CreatureSystem {
     const lines: string[] = [];
     for (const h of HOW) if (!g.inv.has(h.item)) lines.push(...(GOSSIP[itemKey(h.item)] ?? []));
     for (const st of STRAINS) if (!g.inv.potions.has(strainPotion(st.id))) lines.push(WILD_GOSSIP[st.id]!);
-    if (lines.length === 0) return;
+    lines.push(g.rng.pick(STEALTH_GOSSIP));
     g.popups.add(g.rng.pick(lines), who.x, who.y + 1.5, '#fffaf0', 0.5, 4.5, 'gossip');
     g.sound('waaah', who.x, 0.25);
     this.gossips++;
@@ -572,7 +592,7 @@ export class CreatureSystem {
   }
   get cops(): number {
     let n = 0;
-    for (const c of this.list) if (c.alive && c.type === 'police' && !c.dead && c.zombie <= 0) n++;
+    for (const c of this.list) if (c.alive && c.type === 'police' && !c.dead && c.zombie <= 0 && c !== this.g.prison.guard) n++;
     return n;
   }
   copT = 2;
@@ -741,8 +761,11 @@ export class CreatureSystem {
    */
   private policeBrain(c: Creature, dt: number): boolean {
     const g = this.g, R = g.rng;
+    // the prison guard just keeps his corridor
+    if (c === g.prison.guard) return false;
     if (c.batonCd > 0) c.batonCd -= dt;
     if (c.shootCd > 0) c.shootCd -= dt;
+    if (c.tackleCd > 0) c.tackleCd -= dt;
     const stars = g.wanted.stars;
     if (stars === 0) {
       // officers stationed indoors (police station) just go about their business
@@ -771,7 +794,12 @@ export class CreatureSystem {
     }
     // panicking (fire nearby, burning) overrides duty
     if (c.state === 'flee' && c.fleeT > 0) return false;
-    const p = g.player;
+    const p = g.player, st = g.stealth;
+    if (!sameRegion(p.x, c.x) && st.sinceSeen > FOLLOW_MEMORY && roomAt(c.x) < 0) {
+      // they did not see where he went: search the street around where he was last seen
+      this.search(c);
+      return true;
+    }
     if (!sameRegion(p.x, c.x)) {
       // the wizard went into a building: go to its door, then follow him in
       const door = g.chaseX(c.x);
@@ -809,14 +837,35 @@ export class CreatureSystem {
     const adx = Math.abs(dx);
     c.state = 'wander';
     c.enteringFrom = 0;
+    // he is hidden / out of sight: search where he was last seen
+    if (st.concealed || adx > SIGHT) {
+      this.search(c);
+      return true;
+    }
     if (adx < 0.95 && Math.abs(dy) < 1.6) {
       c.dir = 0;
       if (c.facing !== Math.sign(dx) && Math.abs(dx) > 0.1) this.turn(c);
       if (c.batonCd <= 0) {
         c.batonCd = 1.4;
-        p.bonk(Math.sign(dx) || 1);
-        g.popups.add('BONK!', p.x, p.y + 1.3, '#9fc3ff', 0.8, 0.7);
+        if (stars >= 2 && p.cuffT <= 0 && R.chance(0.5)) {
+          p.cuffT = CUFF_T;
+          p.stunT = Math.max(p.stunT, 0.5);
+          g.popups.add('CUFFED!', p.x, p.y + 1.3, '#9fc3ff', 1, 1, 'cuffed');
+          g.sound('clang', p.x, 0.7);
+        } else {
+          p.bonk(Math.sign(dx) || 1);
+          g.popups.add('BONK!', p.x, p.y + 1.3, '#9fc3ff', 0.8, 0.7);
+        }
       }
+      return true;
+    }
+    // a flying tackle
+    if (adx < TACKLE_R && adx > 1.2 && Math.abs(dy) < 1.5 && c.tackleCd <= 0 && Math.abs(c.torso.angle) < 0.5) {
+      c.tackleCd = R.range(2.5, 4.5);
+      if (c.facing !== Math.sign(dx)) this.turn(c);
+      const vx = Math.sign(dx) * 8, vy = 3.5;
+      for (const q of c.parts) q.body.setLinvel({ x: vx, y: vy }, true);
+      g.popups.add(R.chance(0.5) ? 'GOTCHA!' : 'HYAAA!', c.x, c.y + 1.4, '#9fc3ff', 0.8, 0.8);
       return true;
     }
     // keep a little distance to shoot when armed (2+ stars), otherwise close in
@@ -827,6 +876,14 @@ export class CreatureSystem {
       c.shootCd = R.range(1.0, 1.8) / (1 + (stars - 2) * 0.25);
       const hx = c.torso.x + c.facing * 0.45, hy = c.torso.y + 0.25;
       const ax = p.x - hx, ay = p.y + 0.2 - hy, l = Math.hypot(ax, ay) || 1;
+      if (stars >= 4 && adx > 6 && R.chance(0.22) && Math.sign(ax) === c.facing) {
+        // the heavy stuff
+        c.shootCd = R.range(3, 5);
+        g.policeRocket(c.torso.x + c.facing * 1.1, hy + 0.1, (ax / l) * 20, (ay / l) * 20);
+        g.sound('rocket', c.x, 0.9);
+        g.popups.add('FIRE IN THE HOLE!', c.x, c.y + 1.4, '#9fc3ff', 0.8, 1);
+        return true;
+      }
       const w = weaponDef(1);
       const taser = stars >= 3 && R.chance(0.5);
       g.weapons.fire(hx, hy, ax / l, ay / l, { ...w, spread: 0.08, damage: 8 }, 'police', c.torso.body, taser);
@@ -834,6 +891,17 @@ export class CreatureSystem {
       if (R.chance(0.3)) g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.7, 0.9);
     }
     return true;
+  }
+
+  /** Not seeing the wizard: go to where he was last seen and look around there. */
+  private search(c: Creature): void {
+    const g = this.g, R = g.rng, st = g.stealth;
+    if (Math.abs(c.targetX - st.lastSeenX) > 14) c.targetX = st.lastSeenX;
+    const d = c.targetX - c.x;
+    if (Math.abs(d) < 0.8) c.targetX = Math.max(1.5, Math.min(ARENA_W - 1.5, st.lastSeenX + R.range(-9, 9)));
+    c.dir = Math.abs(d) < 0.8 ? 0 : Math.sign(d);
+    if (c.dir !== 0 && c.dir !== c.facing && g.time - c.lastTurn > 0.5) this.turn(c);
+    if (R.chance(0.004)) g.popups.add(R.pick(SEARCH_LINES), c.x, c.y + 1.4, '#9fc3ff', 0.6, 1);
   }
 
   /** Move a whole creature (all its parts) to stand at x (through a door). */
@@ -1026,7 +1094,7 @@ export class CreatureSystem {
     }
     c.hp -= amount;
     c.lastSource = src;
-    if (c.type === 'police' && src !== 'impact' && src !== 'shot' && c.policeHitT <= 0) this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
+    if (c.type === 'police' && src !== 'impact' && src !== 'shot' && c.policeHitT <= 0) this.g.crime(CRIME.hurtCop * Math.min(1, amount / 40), c.x);
     if (scream && amount > 8) this.g.sound(this.def(c).voice, c.x, 0.8);
     if (c.hp <= 0) {
       if (src === 'fire') {
@@ -1072,7 +1140,7 @@ export class CreatureSystem {
     g.stats.deaths++;
     g.chaos.add(10);
     // police shooting each other (or a bystander) is not your crime
-    if (c.policeHitT <= 0) g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+    if (c.policeHitT <= 0) g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
     const combo = g.combos.kill(c.type);
     if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     if (kind === 'frozen') {
@@ -1113,7 +1181,7 @@ export class CreatureSystem {
     this.flop(c, 1);
     if (kind === 'elec') c.skeletonT = 0.9;
     if (!counted) {
-      if (c.policeHitT <= 0) g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+      if (c.policeHitT <= 0) g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
       g.stats.deaths++;
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
@@ -1152,7 +1220,7 @@ export class CreatureSystem {
     if (!c.dead) {
       g.stats.deaths++;
       g.chaos.add(10);
-      g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+      g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     }
@@ -1446,5 +1514,5 @@ function hullOf(parts: readonly WorldPart[]): { pts: number[]; parts: StatuePart
 }
 
 function g_addCrime(g: Game, c: Creature, hurt: number): void {
-  g.wanted.add(c.type === 'police' ? CRIME.hurtCop * Math.min(1, hurt / 30) : CRIME.shot);
+  g.crime(c.type === 'police' ? CRIME.hurtCop * Math.min(1, hurt / 30) : CRIME.shot, c.x);
 }

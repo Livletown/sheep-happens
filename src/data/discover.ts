@@ -62,6 +62,15 @@ export const GOSSIP: Record<string, readonly string[]> = {
 };
 
 /** For wild mushrooms: what people say about where they grow. */
+/** hints about getting away from the police */
+export const STEALTH_GOSSIP: readonly string[] = [
+  'My cousin hid from the police in a bin for a whole day. He smelled... different.',
+  'Garden gnomes are magic, you know. Break one and maybe you vanish. Or maybe you just broke a gnome.',
+  "The police only come if somebody sees you. That's why I never look.",
+  "Take a knocked-out fellow's clothes and you're one of us. Just don't run around like a lunatic.",
+  "In the police cells the key sits on the guard's table. He watches it like a hawk. When he looks.",
+  'Five stars? You would have to burn the whole town down for that.',
+];
 export const WILD_GOSSIP: Record<number, string> = {
   [MERULE]: 'Leave wood wet long enough and the dry rot comes. Weird name, dry rot.',
   [CORDYCEPS]: 'Grandpa says the dead grow mushrooms. Grandpa is weird.',

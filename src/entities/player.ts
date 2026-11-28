@@ -10,11 +10,15 @@ import { FIRE, ACID, WET, FROZEN, ELEC } from '../data/effects';
 
 const HALF = 0.42, RADIUS = 0.33;
 
-export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung';
+export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung' | 'shot';
 export const PLAYER_HP = 100;
 /** seconds lying there before a mushroom grows him back */
 export const RESPAWN_T = 3;
-const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!', stung: 'STUNG TO DEATH!' };
+/** speed while handcuffed */
+export const CUFF_SLOW = 0.4;
+/** a police bullet (they shoot to kill now; he sprouts back) */
+export const POLICE_BULLET = 7;
+const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!', stung: 'STUNG TO DEATH!', shot: 'SHOT DOWN!' };
 
 /**
  * The mushroom wizard: rotation-locked capsule with coyote time and jump buffering. He is hurt by
@@ -33,6 +37,10 @@ export class Player {
   grounded = false;
   fireT = 0;
   stunT = 0;
+  /** handcuffed by a policeman: slow, no jumping, no tools */
+  cuffT = 0;
+  /** caught in a bear trap: can't move */
+  trapT = 0;
   runPhase = 0;
   throwAnim = 0;
   squash = 0;
@@ -199,6 +207,8 @@ export class Player {
     this.fx.reset();
     this.toolLock = 0;
     this.stunT = 0;
+    this.cuffT = 0;
+    this.trapT = 0;
     this.graceT = 1.5;
     this.hurtT = 99;
     this.respawn(this.x);
@@ -275,7 +285,7 @@ export class Player {
     const pressed = inp.jump && !this.prevJump;
     this.prevJump = inp.jump;
     let vx = v.x, vy = v.y;
-    if (this.jump.update(dt, this.grounded, pressed && !this.dead && this.fx.v[FROZEN]! < 0.8)) {
+    if (this.jump.update(dt, this.grounded, pressed && !this.dead && this.fx.v[FROZEN]! < 0.8 && this.cuffT <= 0 && this.trapT <= 0)) {
       vy = PLAYER_JUMP_V;
       this.jumpCut = false;
       this.jumps++;
@@ -300,7 +310,7 @@ export class Player {
     let move = clamp(inp.moveX, -1, 1);
     // a burning player runs around a bit on their own
     if (this.burning && Math.abs(move) < 0.1) move = this.facing * 0.6;
-    const target = move * speed;
+    const target = this.trapT > 0 ? 0 : move * speed * (this.cuffT > 0 ? CUFF_SLOW : 1);
     let accel = this.grounded ? 70 * (1 - 0.9 * this.slip) : 28;
     if (this.stunT > 0) {
       this.stunT -= dt;
@@ -333,6 +343,11 @@ export class Player {
     if (this.throwAnim > 0) this.throwAnim -= dt;
     if (this.toolLock > 0) this.toolLock -= dt;
     if (this.shockT > 0) this.shockT -= dt;
+    if (this.trapT > 0) this.trapT -= dt;
+    if (this.cuffT > 0) {
+      this.cuffT -= dt;
+      this.toolLock = Math.max(this.toolLock, 0.1);
+    }
     if (this.graceT > 0) this.graceT -= dt;
     if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
     if (this.dead) {
@@ -403,7 +418,10 @@ export class Player {
       this.toolLock = Math.max(this.toolLock, this.g.ground.wet[this.g.ground.cell(this.x)]! > 0.2 || this.burning ? 0.6 : 1.1);
       this.shockT = 0.6;
       this.g.sound('taser', this.x, 0.8);
-    } else this.g.sound('bounce', this.x, 0.4);
+    } else {
+      this.g.sound('bounce', this.x, 0.4);
+      this.hurt(POLICE_BULLET, 'shot');
+    }
     this.scareBird();
   }
 

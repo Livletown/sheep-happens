@@ -481,10 +481,10 @@ describe('police', () => {
     const w = new Wanted();
     w.add(WANTED_AT[1]! + 1);
     expect(w.stars).toBe(2);
-    expect(w.copsWanted).toBe(2);
+    expect(w.copsWanted).toBe(3);
     for (let t = 0; t < 4; t++) w.update(1);
     expect(w.stars).toBe(2);
-    for (let t = 0; t < 30; t++) w.update(1);
+    for (let t = 0; t < 60; t++) w.update(1);
     expect(w.stars).toBe(0);
   });
 
@@ -493,6 +493,8 @@ describe('police', () => {
     g.creatures.spawnT = 1e9;
     for (const c of g.creatures.list.slice()) g.creatures.remove(c);
     g.creatures.list = [];
+    // someone has to see it
+    g.creatures.spawn('villager', 72, 0)!.enteringFrom = 0;
     for (let k = 0; k < 6; k++) g.explode(60, g.terrain.groundAt(60) + 0.5, 1, 4.2);
     expect(g.wanted.stars).toBeGreaterThanOrEqual(1);
     steps(g, 60 * 4);

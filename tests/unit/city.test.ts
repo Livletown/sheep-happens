@@ -10,7 +10,7 @@ import { TOWN_W } from '../../src/core/config';
 import { roomAt, roomX0, ROOM_W, ROOM_EXIT_DX, ROOM_STAIRS_DX } from '../../src/core/world';
 import { WEAPONS } from '../../src/data/tools';
 import { BACK_TUNING } from '../../src/data/backdrop';
-import { CRIME } from '../../src/entities/police';
+import { CRIME, WANTED_AT } from '../../src/entities/police';
 import type { Obj } from '../../src/entities/types';
 
 beforeAll(async () => {
@@ -85,7 +85,7 @@ describe('exploration: you start with telekinesis only', () => {
   it('kill a policeman: he drops his pistol; armed police drop grenades, SWAT an AK-47', () => {
     const g = town();
     const kill = (stars: number) => {
-      g.wanted.crime = [0, 10, 35, 80][stars]!;
+      g.wanted.crime = [0, WANTED_AT[0], WANTED_AT[1], WANTED_AT[2]][stars]!;
       g.wanted.add(0);
       const c = g.creatures.spawn('police', 20, 0)!;
       c.enteringFrom = 0;

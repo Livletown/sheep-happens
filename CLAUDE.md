@@ -93,6 +93,13 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] New gameplay mechanisms (inspired by similar games / GTA) and features that make it more fun.
 - [MY REQUIREMENT] Proper English names instead of the French mushroom names (e.g. "explosive mushroom"). (Easter eggs were asked, then cancelled: "Forget the easter eggs".)
 
+## 2i. Requirements from the "police" session (2026-11-28, eighth request)
+- [MY REQUIREMENT] Police harder to escalate: "one star is still easy to get, but 5 star is now very hard to get; I should burn the whole city to get that".
+- [MY REQUIREMENT] Policemen spawn from the police office, and "only if someone actually sees me misbehaving".
+- [MY REQUIREMENT] They can imprison him when surrounded (~8 policemen); they jump on him, slow him with handcuffs, tasers, can kill him (he still sprouts back). At 4-5 stars: rocket launchers, traps.
+- [MY REQUIREMENT] Escaping from prison must be possible "without money" and challenging.
+- [MY REQUIREMENT] Hiding: houses, bins, cars, an invisibility potion, a villager disguise ("if I don't act as a villager they know it's me").
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -120,7 +127,7 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Potions are indexed (POTIONS table); indices 0–5 keep the effect ids (index 1 = mérule), 6–10 are the other fungi.
 - [DECISION] Conservation: charred things smoulder to ash (`ASH_RATE`), ash on the ground fertilises grass; rot → rotwood pieces → litter + humus; coprin → ink; acid → slurry (+ H2 from metal); melted ice → water; settling particles (shards, wool, feathers, confetti, casings, ash, ink, drops) land as ground litter/layers; debris faded near the body cap is deposited as litter.
 - [DECISION] Ground = per-cell layers (src/entities/ground.ts), not decals: scorch, ash, ember, crater, wet, ice, ink, acid, mycelium(+strain), lush, soap, fulgurite glass, rubble, litter. Embers spread as a grass fire across unburnt, dry grass.
-- [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). Police never kill the player: baton = short daze (toolLock), bullets push, tasers lock tools longer when wet.
+- [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). Since 2i police bullets hurt (POLICE_BULLET 7 HP, death 'shot'); baton = short daze, tasers lock tools longer when wet.
 - [DECISION] A frozen-solid creature (frozen ≥ 0.8) shatters on any blow ≥ 20 damage.
 - [DECISION] The camera has no look-ahead while a tap/shoot tool (hammer, weapons) is selected, so the wizard stays centred. With look-ahead he sat at the edge of the left-third joystick zone and taps on things to his left moved him instead of hitting (user report: "I could not hit things on my left with the sledge hammer"). Known edge: near the left arena wall the camera is clamped, so the wizard is still left of centre there.
 - [DECISION] Breaks requested during the 10 Hz effect tick (police shots, gas) are processed in the same step, then the object list is compacted.
@@ -183,7 +190,14 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Money: P_COIN particles fly to the wizard (Particles.magnet*) → Things.money (+5 each); HUD shows it; the menu can bribe the police ($100 per star).
 - [DECISION] Jobs (entities/jobs.ts): a villager near the wizard gets a "!", walking up to him starts a random JOBS entry (progress = counter increase, e.g. Game.stats.brokenTags); reward in coins. Rampage: a red skull token per section → 45 s to reach 20 breaks + kills → $300.
 - [DECISION] Driving (entities/vehicle.ts): door button 'DRIVE' next to an upright car; the player collider is disabled and rides along; the car's friction is 0.03 with the Min combine rule while driven (else it slides on its belly), velocity servo to 15 m/s, upright torque; 'GET OUT' exits; a wrecked car throws him out. The player is not drawn while driving (his hat shows in the window).
-- [DECISION] Hiding: Wanted.hiding (inside a room) → calm delay 2 s and 3x faster decay.
+- [DECISION] Hiding: Wanted.hiding (set by Stealth: nobody has seen him for 3 s) → calm delay 2 s and 3x faster decay.
+- [DECISION] Escalation (police.ts): WANTED_AT [10, 70, 220, 520, 1100], CRIME_MAX 1500, CALM_SHARE 0.02; CRIME.buildingFire 40 / buildingBurnt 80 (backdrop, far layer, once per building), escape 15; copsWanted [0,1,3,5,8,10].
+- [DECISION] Witnesses: every crime goes through Game.crime(n, x): it counts only if a living villager / policeman is within WITNESS_R 14 m (same region); otherwise Game.unseen. A witnessed crime marks Stealth.seen and blows a disguise. Police rockets: Game.blame 'police' + policeBlastT, so their blasts / breaks are not his crimes and the creatures hit get policeHitT.
+- [DECISION] Stealth (entities/stealth.ts): police see him within SIGHT 18 m unless concealed (in a bin, invisible, disguised, indoors with no cop in the room, in a stationary car with no cop within 8 m). Not seen → cops search around lastSeenX (CreatureSystem.search); they follow him into a building only if they saw him within FOLLOW_MEMORY 8 s. Bins: door button HIDE / GET OUT (player collider disabled, eyes peek out). Disguise: DISGUISE next to a knocked-out / dead villager (or villager corpse); blown by any crime or by running (|vx| > 4.2), jumping or using a tool within 12 m of a cop. Vanishing draughts: 35 % of broken gnomes (DRAUGHT_CHANCE), button VANISH when wanted, INVISIBLE_T 20 s.
+- [DECISION] Door button priority (Game.doorLabel): GET OUT (bin) > prison ESCAPE > GET OUT / DRIVE (car) > building ENTER/EXIT/UP/DOWN > HIDE > DISGUISE > VANISH.
+- [DECISION] Police tactics: they come out of the police station door when the wizard is within STATION_RANGE 60 m, else a "SQUAD CAR" drops them off screen (CreatureSystem.policeEntry); flying tackle within TACKLE_R 3.6 m (tackleCd); at ≥ 2 stars half the close-range hits are handcuffs (CUFF_T 5 s: speed × CUFF_SLOW 0.4, no jump, no tools); ≥ 4 stars: police rockets (Game.policeRocket, go off within 0.75 m of him since he does not collide with projectiles) and bear traps (Prison.tick, trapT 3 s stuck + 12 HP).
+- [DECISION] Prison (entities/prison.ts): PRISON_ROOM = MAX_ROOMS - 1 (MAX_ROOMS 37, no building uses it). Arrest = ARREST_COPS 7 policemen within 2.6 m (4 if cuffed) → BUSTED → cell: police removed, crime wiped, tools confiscated (Inventory.locked, telekinesis kept). Gate = static collider at GATE_DX; the key lies on the guard's (static) table at KEY_DX: bring it to the gate with telekinesis; if the guard (stationed, policeBrain ignores him) faces it within 6 m while it moves, he takes it back and tazes. Door ESCAPE at PRISON_EXIT_DX → street at the police station, tools returned, CRIME.escape.
+
 - [DECISION] Graphics (render/textures.ts): procedural CanvasPatterns per material (wood, stone, metal, plastic, leaves, hay) overlaid on objects in their own frame; brick / plaster on building facades; soft contact shadow sprites; day/night (Game.dayT, DAY_LEN 360 s, daylight()): sky tint, stars, moon, darkness wash with additive glow sprites (lamps, fires, the staff), lit windows at night; cached vignette. Night darkness is not applied indoors.
 - [DECISION] Menu (ui/hud.ts): tabs Map (sections strip, visited ones named, wizard position), Collection (found items / hints), Stats, Settings (reset, sound, diagnostics, chaos meter keep their data-action attributes); Resume; Bribe button when wanted. Data from App menuInfo() only when opened.
 
@@ -222,6 +236,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Police update (2026-11-28, branch feature/police): see 2i. Tests: 238 unit, 48 e2e x 2 browsers. Perf not re-run.
 - World update (2026-11-28, branch feature/world): see 2h. Perf not re-run (more drawing: textures, shadows, lights).
 - Storeys update (2026-11-28, branch feature/storeys): see 2g. Tests: 225 unit, 46 e2e x 2 browsers (soak in final report). Perf not re-run.
 - Farm update (2026-11-28, branch feature/farm): see 2f. Tests: 218 unit, 44 e2e x 2 browsers (soak in final report). Perf not re-run (the street is 60 % longer and has more objects).

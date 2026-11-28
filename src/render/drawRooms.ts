@@ -8,6 +8,7 @@ import { POTIONS, TOOLS, WEAPONS } from '../data/tools';
 import { strainDef } from '../data/fungi';
 import { ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, roomAt } from '../core/world';
 import type { Game } from '../game';
+import { PRISON_ROOM, GATE_DX, PRISON_EXIT_DX, KEY_DX } from '../entities/prison';
 import type { Renderer } from './renderer';
 import { mix } from './colors';
 import { drawMiniShroom } from './drawGround';
@@ -30,6 +31,10 @@ function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill:
 
 export function drawRoom(R: Renderer, g: Game, i: number): void {
   const ctx = R.ctx;
+  if (i === PRISON_ROOM) {
+    drawPrison(R, g);
+    return;
+  }
   const door = g.rooms.building(i);
   const id: BuildingId = door?.bid ?? 'townhouse';
   const def = BUILDINGS[id];
@@ -462,4 +467,115 @@ export function drawPickups(R: Renderer, g: Game): void {
       R.xfWorld();
     }
   }
+}
+
+/** The cell (barred gate), the corridor with the guard's table and the way out. */
+function drawPrison(R: Renderer, g: Game): void {
+  const ctx = R.ctx, pr = g.prison;
+  const x0 = roomX0(PRISON_ROOM), x1 = x0 + ROOM_W, f = g.rooms.floorY(PRISON_ROOM), top = f + ROOM_H;
+  R.xfWorld();
+  ctx.fillStyle = '#3a3c40';
+  ctx.fillRect(x0 - 3, f - 2, ROOM_W + 6, ROOM_H + 5);
+  // concrete blocks
+  ctx.fillStyle = '#8d9096';
+  ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
+  ctx.strokeStyle = 'rgba(0,0,0,0.14)';
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  for (let y = f + 0.5; y < top; y += 0.5) {
+    ctx.moveTo(x0, y);
+    ctx.lineTo(x1, y);
+  }
+  for (let y = f, r = 0; y < top; y += 0.5, r++) for (let x = x0 + (r % 2) * 0.5; x < x1; x += 1) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y + 0.5);
+  }
+  ctx.stroke();
+  // the cell is darker, with a barred window
+  ctx.fillStyle = 'rgba(30,30,40,0.25)';
+  ctx.fillRect(x0, f - 0.1, GATE_DX, ROOM_H + 0.1);
+  ctx.fillStyle = '#bfe6f5';
+  ctx.fillRect(x0 + 2.4, f + 4.1, 1.2, 0.9);
+  ctx.strokeStyle = '#2b2d31';
+  ctx.lineWidth = 0.07;
+  ctx.beginPath();
+  for (let k = 1; k < 4; k++) {
+    ctx.moveTo(x0 + 2.4 + k * 0.3, f + 4.1);
+    ctx.lineTo(x0 + 2.4 + k * 0.3, f + 5);
+  }
+  ctx.stroke();
+  // tally marks
+  ctx.strokeStyle = 'rgba(40,40,40,0.5)';
+  ctx.lineWidth = 0.03;
+  ctx.beginPath();
+  for (let k = 0; k < Math.min(25, 4 + pr.arrests * 3); k++) {
+    const tx = x0 + 0.6 + (k % 5) * 0.12 + Math.floor(k / 5) * 0.75;
+    if (k % 5 === 4) {
+      ctx.moveTo(tx - 0.5, f + 2.6);
+      ctx.lineTo(tx + 0.05, f + 2.9);
+    } else {
+      ctx.moveTo(tx, f + 2.5);
+      ctx.lineTo(tx, f + 2.95);
+    }
+  }
+  ctx.stroke();
+  text(R, 'POLICE CELLS', x0 + ROOM_W * 0.62, f + 5.35, 0.6, '#2d3a52');
+  R.xfWorld();
+  // the way out
+  const ex = x0 + PRISON_EXIT_DX;
+  const here = pr.atExit(g.player.x);
+  ctx.fillStyle = '#4b5563';
+  ctx.fillRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+  ctx.strokeStyle = here ? '#ffe066' : '#1f2937';
+  ctx.lineWidth = here ? 0.14 : 0.08;
+  ctx.strokeRect(ex - 0.65, f - 0.05, 1.3, 2.3);
+  ctx.fillStyle = '#2f9e5a';
+  ctx.fillRect(ex - 0.45, f + 2.45, 0.9, 0.35);
+  text(R, 'EXIT', ex, f + 2.62, 0.25, '#ffffff');
+  R.xfWorld();
+  // the guard's table
+  ctx.fillStyle = '#8b5e34';
+  ctx.fillRect(x0 + KEY_DX - 0.6, f + 0.72, 1.2, 0.13);
+  ctx.fillRect(x0 + KEY_DX - 0.55, f, 0.1, 0.72);
+  ctx.fillRect(x0 + KEY_DX + 0.45, f, 0.1, 0.72);
+  // the key (glints)
+  const k = pr.key;
+  if (k && k.alive) {
+    ctx.fillStyle = 'rgba(255,220,110,' + (0.35 + 0.25 * Math.sin(R.time * 5)).toFixed(2) + ')';
+    ctx.beginPath();
+    ctx.arc(k.x, k.y, 0.32, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // the barred gate
+  const gx = x0 + GATE_DX;
+  if (!pr.gateOpen) {
+    ctx.strokeStyle = '#2b2d31';
+    ctx.lineWidth = 0.09;
+    ctx.beginPath();
+    for (let k2 = -1; k2 <= 1; k2++) {
+      ctx.moveTo(gx + k2 * 0.04, f);
+      ctx.lineTo(gx + k2 * 0.04, top);
+    }
+    ctx.moveTo(gx - 0.12, f + 1.2);
+    ctx.lineTo(gx + 0.12, f + 1.2);
+    ctx.moveTo(gx - 0.12, f + 3.4);
+    ctx.lineTo(gx + 0.12, f + 3.4);
+    ctx.stroke();
+    // the lock
+    ctx.fillStyle = '#c9a227';
+    ctx.fillRect(gx - 0.12, f + 1.0, 0.24, 0.25);
+  } else {
+    // swung open
+    ctx.strokeStyle = '#2b2d31';
+    ctx.lineWidth = 0.09;
+    ctx.beginPath();
+    ctx.moveTo(gx, f);
+    ctx.lineTo(gx, top);
+    ctx.stroke();
+  }
+  // the ceiling lamp
+  ctx.fillStyle = '#fff2b3';
+  ctx.beginPath();
+  ctx.arc(x0 + 11, top - 0.5, 0.18, 0, Math.PI * 2);
+  ctx.fill();
 }

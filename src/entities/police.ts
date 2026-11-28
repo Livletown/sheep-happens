@@ -5,13 +5,18 @@
  * count as "chaos", so a smouldering ruin doesn't keep the police on alert forever.
  * Pure logic (tested headless).
  */
-export const WANTED_AT = [10, 35, 80, 150, 250] as const;
+/**
+ * One star is easy; five means burning the city down (a burning building is a big crime, see
+ * CRIME.buildingFire / buildingBurnt). Crime only counts when someone SEES it (Game.crime).
+ */
+export const WANTED_AT = [10, 70, 220, 520, 1100] as const;
+export const CRIME_MAX = 1500;
 export const CALM_DELAY = 6;
 /** crime added in one go from this much on counts as chaos (resets the calm timer) */
 export const CHAOS_CRIME = 1;
 /** decay per second once calm: base + share of the current crime */
 export const CALM_BASE = 1.2;
-export const CALM_SHARE = 0.035;
+export const CALM_SHARE = 0.02;
 
 /** What adds how much crime. */
 export const CRIME = {
@@ -21,6 +26,11 @@ export const CRIME = {
   hurtCop: 12,
   killCop: 25,
   shot: 0.3,
+  /** a building catching fire / burnt out (seen) */
+  buildingFire: 40,
+  buildingBurnt: 80,
+  /** escaping from prison */
+  escape: 15,
 } as const;
 
 export class Wanted {
@@ -33,7 +43,7 @@ export class Wanted {
   hiding = false;
 
   add(n: number): void {
-    this.crime = Math.min(400, this.crime + n);
+    this.crime = Math.min(CRIME_MAX, this.crime + n);
     if (n >= CHAOS_CRIME) this.calmT = 0;
     this.refresh();
   }
@@ -62,6 +72,6 @@ export class Wanted {
 
   /** How many officers should be on the map. */
   get copsWanted(): number {
-    return this.stars === 0 ? 0 : Math.min(6, this.stars + (this.stars >= 4 ? 1 : 0));
+    return [0, 1, 3, 5, 8, 10][this.stars] ?? 10;
   }
 }

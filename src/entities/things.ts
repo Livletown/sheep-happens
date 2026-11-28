@@ -22,6 +22,8 @@ export interface Swarm {
   life: number;
 }
 
+/** chance that a broken gnome hides a vanishing draught */
+export const DRAUGHT_CHANCE = 0.35;
 const GNOME_LINES = ['NOT THE GNOME!', 'MY GNOME!', 'GNOOOOO!', 'He had a family!'];
 
 export class Things {
@@ -72,6 +74,12 @@ export class Things {
       case 'gnome':
         g.popups.add(R.pick(GNOME_LINES), o.x, o.y + 1, '#ffffff', 0.8, 1.1);
         g.sound('squeak', o.x, 0.9);
+        // gnomes are secretly magic: some hide a vanishing draught
+        if (R.chance(DRAUGHT_CHANCE)) {
+          g.stealth.draughts++;
+          g.popups.add('A vanishing draught! (VANISH when wanted)', o.x, o.y + 1.8, '#d6c8ff', 0.7, 2, 'draught');
+          g.sound('pop', o.x, 0.8);
+        }
         return false;
       case 'piano':
         g.popups.add('♪ PLONNNG ♪', o.x, o.y + 1.4, '#fffaf0', 1, 1.3);

@@ -29,8 +29,19 @@ export class ChaosBot {
   }
 
   /** Call once per fixed step (dt = 1/60). */
+  /** seconds spent in prison (the bot walks out after a while so the soak keeps the chaos going) */
+  private jailT = 0;
+
   update(g: Game, dt: number): void {
     const R = this.rng;
+    if (g.prison.inside) {
+      this.jailT += dt;
+      if (this.jailT > 8) {
+        this.jailT = 0;
+        g.prison.escape();
+      }
+      return;
+    }
     if (this.heavy) {
       this.waveT -= dt;
       if (this.waveT <= 0) {

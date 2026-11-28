@@ -14,6 +14,7 @@
 import { Rng } from '../core/rng';
 import { ARENA_W, TOWN_W } from '../core/config';
 import { MAX_ROOMS } from '../core/world';
+import { CRIME } from './police';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
 import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, TOWN_SPREAD, FARM_SPREAD, FUNGUS_SPREAD_CHANCE, FUNGUS_SPREAD_RATE, type BackKind } from '../data/backdrop';
 import { BUILDINGS, ENTERABLE, FILLERS, FARM_BUILDINGS, SECTION_SKYLINE, type BuildingId, type BuildingDef } from '../data/buildings';
@@ -66,6 +67,8 @@ export interface BackItem {
   lit: boolean;
   /** like fire: rolled once when a fungus takes hold of it, does it creep to the neighbours? */
   fungusTaken: boolean;
+  /** its burning down was already counted as a crime */
+  burntCounted: boolean;
   fungusSpreads: boolean;
 }
 
@@ -84,7 +87,7 @@ export function windowPos(it: BackItem, c: number, r: number, out: { x: number; 
 const blank = (kind: BackKind, layer: 'far' | 'mid', x: number, w: number, h: number, base: number, R: Rng): BackItem => ({
   kind, layer, bid: null, room: -1, doorX: x, x, w, h, base, seed: R.int(0, 1e6), variant: R.int(0, 2),
   fire: 0, burnt: 0, rot: 0, shroom: 0, strain: MERULE, frost: 0, wet: 0, acid: 0, etched: 0, damage: 0, soot: 0, elec: 0,
-  lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(), spreads: false, lit: false, floors: 0, fungusTaken: false, fungusSpreads: false,
+  lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(), spreads: false, lit: false, floors: 0, fungusTaken: false, fungusSpreads: false, burntCounted: false,
 });
 
 /** crowded places where fire jumps more easily */
@@ -201,7 +204,7 @@ export class Backdrop {
     for (let s = 0; s < 12 && this.inSite(dx, 0.6); s++) dx = cx + (s % 2 ? 1 : -1) * (1 + Math.floor(s / 2)) * 0.8;
     it.doorX = Math.max(x + 1.2, Math.min(x + w - 1.2, dx));
     const floors = def.floors ?? 1;
-    if (this.nextRoom + floors > MAX_ROOMS) return; // (never happens with the data as it is)
+    if (this.nextRoom + floors > MAX_ROOMS - 1) return; // (never happens with the data as it is)
     it.room = this.nextRoom;
     for (let k = 0; k < floors; k++) {
       this.roomBuilding[this.nextRoom + k] = it;
@@ -347,6 +350,7 @@ export class Backdrop {
             // it just caught fire: decide once whether this fire will spread
             it.lit = true;
             it.spreads = g.rng.chance(tu.spreadChance * (urbanAt(it.x) ? TOWN_SPREAD : FARM_SPREAD));
+            if (it.layer === 'far') g.crime(CRIME.buildingFire, it.x);
             this.ignitions++;
           }
           it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
@@ -368,6 +372,10 @@ export class Backdrop {
         if (Math.abs(it.x - cam) < 22) this.flames(it);
       }
       if (it.burnt >= 1 && !it.ruined && tu.canRuin) this.ruin(it);
+      if (it.burnt >= 1 && it.layer === 'far' && !it.burntCounted) {
+        it.burntCounted = true;
+        g.crime(CRIME.buildingBurnt, it.x);
+      }
       if (smoke > 0) it.soot = Math.min(1, it.soot + smoke * 0.004 * dt);
       // ---- fungi
       const rotIn = ss[MERULE]! + ss[ARMILLAIRE]!;

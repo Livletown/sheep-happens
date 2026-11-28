@@ -17,7 +17,30 @@ const OUT = '#2b2622';
 export function drawPlayer(R: Renderer, g: Game, t: number): void {
   const ctx = R.ctx;
   const p = g.player;
+  drawTraps(R, g);
+  if (g.stealth.bin) {
+    // two eyes peeking out from under the lid
+    const b = g.stealth.bin;
+    if (Math.sin(t * 0.9) > -0.3) {
+      R.xfBody(b.x, b.y, b.angle);
+      ctx.fillStyle = '#fffbe8';
+      for (const k of [-0.09, 0.09]) {
+        ctx.beginPath();
+        ctx.arc(k, 0.36, 0.055, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#1b1b1b';
+      for (const k of [-0.09, 0.09]) {
+        ctx.beginPath();
+        ctx.arc(k + Math.sin(t * 1.7) * 0.02, 0.35, 0.025, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      R.xfWorld();
+    }
+    return;
+  }
   if (g.vehicle.driving) return;
+  const disguised = g.stealth.disguised;
   const f = p.facing;
   const sq = p.squash; // +: squashed, -: stretched
   const sx = 1 + sq * 0.5, sy = 1 - sq * 0.5;
@@ -33,6 +56,10 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
     R.xfBody(p.x, feetY, 0);
     if (p.hurtFlash > 0.25) ctx.filter = 'sepia(1) saturate(5) hue-rotate(-40deg)';
     if (p.graceT > 0 && Math.floor(p.graceT * 10) % 2 === 0) ctx.globalAlpha = 0.45;
+    // invisible: only a shimmer
+    if (g.stealth.invisibleT > 0) ctx.globalAlpha = g.stealth.invisibleT < 3 && Math.floor(g.stealth.invisibleT * 6) % 2 === 0 ? 0.4 : 0.14;
+    // a villager's clothes: dull colours (and a cap instead of the hat)
+    else if (disguised && ctx.filter === 'none') ctx.filter = 'saturate(0.25) brightness(0.95) hue-rotate(160deg)';
   }
   ctx.scale(sx, sy);
   ctx.lineJoin = 'round';
@@ -206,9 +233,19 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.ellipse(hx + f * 0.11 + bs * 0.5, hy - 0.38, 0.035, 0.017, f * 0.6, 0, Math.PI * 2);
   ctx.fill();
 
-  // ---- floppy crumpled hat
+  // ---- floppy crumpled hat (a flat cap when disguised)
   const hs = p.hatSwing;
   const bx = hx, by = hy + 0.13;
+  if (disguised && !p.dead) {
+    ctx.fillStyle = '#5b5e66';
+    ctx.strokeStyle = OUT;
+    ctx.lineWidth = 0.03;
+    ctx.beginPath();
+    ctx.ellipse(bx, by - 0.02, 0.21, 0.1, 0, Math.PI, 0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillRect(bx + f * 0.05, by - 0.04, f * 0.2, 0.04);
+  } else {
   ctx.fillStyle = HAT;
   ctx.strokeStyle = OUT;
   ctx.lineWidth = 0.04;
@@ -251,6 +288,7 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.stroke();
   ctx.lineCap = 'round';
   if (p.birdAway <= 0) drawBird(ctx, bx - f * 0.08 + hs * 0.2, by + 0.56, f, t, false);
+  }
 
   // ---- tool arm
   const shX = f * 0.16 + lean, shY = 1.02;
@@ -567,5 +605,31 @@ function drawBird(ctx: CanvasRenderingContext2D, x: number, y: number, f: number
     ctx.moveTo(x + f * 0.16, y + 0.08);
     ctx.lineTo(x + f * 0.22, y + 0.12);
     ctx.stroke();
+  }
+}
+
+/** Bear traps laid by the police (open jaws; snapped shut once sprung). */
+function drawTraps(R: Renderer, g: Game): void {
+  const ctx = R.ctx;
+  for (const tr of g.prison.traps) {
+    const y = g.terrain.groundAt(tr.x);
+    ctx.strokeStyle = '#3b3b3b';
+    ctx.fillStyle = '#6b6b6b';
+    ctx.lineWidth = 0.05;
+    ctx.fillRect(tr.x - 0.32, y, 0.64, 0.05);
+    ctx.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const x = tr.x - 0.28 + k * 0.11;
+      if (tr.armed) {
+        ctx.moveTo(x, y + 0.05);
+        ctx.lineTo(x + 0.05, y + 0.2);
+      } else {
+        ctx.moveTo(x, y + 0.05);
+        ctx.lineTo(tr.x, y + 0.32);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#c9a227';
+    ctx.fillRect(tr.x - 0.05, y + 0.02, 0.1, 0.06);
   }
 }

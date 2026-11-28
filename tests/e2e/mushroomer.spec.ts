@@ -65,7 +65,14 @@ test('the AK-47 kills a cop; the wizard dies in his own fire and sprouts back', 
     const s = (window as any).__sheep, g = s.game;
     g.weapons.weapon = 2; // AK-47
     g.creatures.policeEnabled = false;
-    return s.spawnCreature('police', x + 4);
+    const id = s.spawnCreature('police', x + 4);
+    // no tackles / handcuffs in this test: it is about the rifle
+    const cop = g.creatures.list.find((k: any) => k.id === id);
+    if (cop) {
+      cop.tackleCd = 1e9;
+      cop.batonCd = 1e9;
+    }
+    return id;
   }, x);
   await step(page, 30);
   await page.waitForTimeout(1200);
@@ -74,7 +81,16 @@ test('the AK-47 kills a cop; the wizard dies in his own fire and sprouts back', 
     return s.toScreen(cr.x, cr.y);
   }, id);
   await pointer(page, 'pointerdown', 6, t.x, t.y);
-  await step(page, 60);
+  // keep the sights on him (a wounded cop staggers and runs)
+  for (let k = 0; k < 10; k++) {
+    await step(page, 12);
+    const p = await page.evaluate((id) => {
+      const s = (window as any).__sheep, cr = s.creature(id);
+      return cr && !cr.dead ? s.toScreen(cr.x, cr.y) : null;
+    }, id);
+    if (!p) break;
+    await pointer(page, 'pointermove', 6, p.x, p.y);
+  }
   await pointer(page, 'pointerup', 6, t.x, t.y);
   await step(page, 10);
   await shot(page, info, 'mush-ak-cop');

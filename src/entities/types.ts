@@ -156,6 +156,8 @@ export interface Creature {
   root: RAPIER.ImpulseJoint | null;
   /** police: cooldowns */
   shootCd: number;
+  /** police: time until the next tackle / rocket */
+  tackleCd: number;
   batonCd: number;
   /** zombie / police target */
   targetX: number;
@@ -190,6 +192,8 @@ export interface Projectile {
   pvx: number; pvy: number;
   hashStamp: number;
   heldBy: number;
+  /** fired by the police (a police rocket can hit the wizard; its damage is not his crime) */
+  police?: boolean;
 }
 
 export interface PlayerEnt {

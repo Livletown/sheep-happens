@@ -187,7 +187,7 @@ describe('police alert decays slowly when nothing chaotic happens', () => {
     w.add(WANTED_AT[3]! + 5); // 4 stars
     expect(w.stars).toBe(4);
     const levels: number[] = [];
-    for (let t = 0; t < 60; t += 0.1) {
+    for (let t = 0; t < 120; t += 0.1) {
       if (Math.round(t * 10) % 10 === 0) w.add(0.35); // a plank breaking in a fire each second: not chaos
       w.update(0.1);
       levels.push(w.stars);

@@ -12,6 +12,8 @@ export class Inventory {
   readonly weapons = new Set<number>();
   readonly potions = new Set<number>();
   version = 0;
+  /** in prison: everything but telekinesis is confiscated */
+  locked = false;
 
   constructor(all = false) {
     if (all) this.unlockAll();
@@ -44,6 +46,7 @@ export class Inventory {
 
   /** Can this top-bar tool be used at all? (potion / weapons need at least one found) */
   toolAvailable(t: ToolId): boolean {
+    if (this.locked && t !== 'hand') return false;
     if (t === 'potion') return this.potions.size > 0;
     if (t === 'weapon') return this.weapons.size > 0;
     return this.tools.has(t);

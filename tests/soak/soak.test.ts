@@ -8,6 +8,7 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { Game, initPhysics } from '../../src/game';
+import { WORLD_W } from '../../src/core/world';
 import { ChaosBot } from '../../src/debug/chaosBot';
 import { ARENA_W, BODY_CAP, CREATURE_CAP, DT, KILL_Y } from '../../src/core/config';
 
@@ -67,7 +68,7 @@ for (const seed of [101, 202, 303]) {
           for (const o of g.objs) {
             expect(o.alive).toBe(true);
             expect(o.y).toBeGreaterThan(KILL_Y - 1);
-            expect(o.x > -4 && o.x < ARENA_W + 4).toBe(true);
+            expect(o.x > -4 && o.x < WORLD_W + 4).toBe(true);
           }
           for (const c of g.creatures.list) {
             expect(c.spinT).toBeLessThan(3);

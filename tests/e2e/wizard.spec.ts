@@ -191,7 +191,8 @@ test('wanted: explosions bring the police (stars on screen), and they come for y
     const s = (window as any).__sheep, g = s.game;
     s.clearCreatures();
     s.teleportPlayer(8);
-    g.wanted.add(45);
+    g.wanted.add(75);
+    g.stealth.seen(8);
     const cop = g.creatures.spawn('police', 13, 0);
     cop.enteringFrom = 0;
   });
