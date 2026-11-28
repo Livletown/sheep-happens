@@ -1,6 +1,7 @@
 import { WET, FROZEN, FUNGUS, ACID } from '../data/effects';
 import type { EffectState } from '../effects/state';
 import { tintKey } from '../effects/tick';
+import { strainDef } from '../data/fungi';
 
 function parse(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
@@ -29,9 +30,9 @@ export function tintColor(base: string, fx: EffectState): string {
   const hit = cache.get(key);
   if (hit) return hit;
   let c = base;
-  if (fx.charred) c = mix(c, '#2b2420', 0.72);
+  if (fx.charred) c = mix(mix(c, '#2b2420', 0.72), '#9a9590', 0.55 * Math.floor(fx.ash * 3) / 3);
   const f = q(fx.v[FUNGUS]!);
-  if (f > 0) c = mix(c, '#7b5a8c', 0.28 * f);
+  if (f > 0) c = mix(c, strainDef(fx.strain).tint, 0.4 * f);
   const a = q(fx.v[ACID]!);
   if (a > 0) c = mix(c, '#7fcf3a', 0.3 * a);
   const w = q(fx.v[WET]!);

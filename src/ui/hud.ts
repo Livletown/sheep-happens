@@ -1,10 +1,11 @@
 /** DOM HUD, built once: top bar (tools, potion selector, pause), pause panel, overlays. No per-frame DOM work. */
-import { TOOLS, POTIONS, type ToolId } from '../data/tools';
-import type { EffectId } from '../data/effects';
+import { TOOLS, POTIONS, WEAPONS, type ToolId } from '../data/tools';
+import { strainDef } from '../data/fungi';
 
 export interface HudHandlers {
   tool(t: ToolId): void;
-  potion(p: EffectId): void;
+  potion(p: number): void;
+  weapon(w: number): void;
   pause(open: boolean): void;
   reset(): void;
   mute(m: boolean): void;
@@ -33,7 +34,11 @@ function onTap(e: HTMLElement, f: () => void): void {
 export class Hud {
   readonly root: HTMLElement;
   private toolBtns = new Map<ToolId, HTMLButtonElement>();
-  private potionBtns = new Map<EffectId, HTMLButtonElement>();
+  private potionBtns = new Map<number, HTMLButtonElement>();
+  private weaponBtns = new Map<number, HTMLButtonElement>();
+  private weaponBar!: HTMLElement;
+  private weaponIcon: HTMLElement | undefined;
+  private nameTag!: HTMLElement;
   private potionDot: HTMLElement;
   private potionBar: HTMLElement;
   private panel: HTMLElement;
@@ -41,7 +46,7 @@ export class Hud {
   private diagBtn: HTMLButtonElement;
   private chaosBtn: HTMLButtonElement;
   readonly startOverlay: HTMLElement;
-  state = { tool: 'bomb' as ToolId, potion: 0 as EffectId, paused: false, muted: false, diag: false, chaos: true, potionsOpen: false };
+  state = { tool: 'bomb' as ToolId, potion: 0, weapon: 0, paused: false, muted: false, diag: false, chaos: true, potionsOpen: false, weaponsOpen: false };
 
   constructor(parent: HTMLElement, private h: HudHandlers) {
     this.root = el('div', 'hud', parent);
@@ -51,25 +56,44 @@ export class Hud {
       const b = el('button', 'btn tool', tools);
       b.setAttribute('aria-label', t.label);
       b.dataset.tool = t.id;
-      el('span', 'icon', b, t.icon);
+      const ic = el('span', 'icon', b, t.icon);
       if (t.id === 'potion') {
         this.potionDotEl = el('span', 'pdot', b);
       }
+      if (t.id === 'weapon') this.weaponIcon = ic;
       onTap(b, () => this.selectTool(t.id));
       this.toolBtns.set(t.id, b);
     }
     this.potionDot = this.potionDotEl!;
-    this.potionBar = el('div', 'potions hidden', bar);
-    for (const p of POTIONS) {
-      const b = el('button', 'btn potion', this.potionBar);
+    this.potionBar = el('div', 'potions hidden', this.root);
+    POTIONS.forEach((p, i) => {
+      const b = el('button', 'btn potion' + (p.fungal ? ' fungal' : ''), this.potionBar);
       b.setAttribute('aria-label', p.name + ' potion');
-      b.dataset.potion = String(p.eff);
+      b.title = p.fungal ? p.name + ' (' + strainDef(p.strain).latin + ')' : p.name;
+      b.dataset.potion = String(i);
       const d = el('span', 'flask', b);
       d.style.background = p.color;
       d.style.boxShadow = `inset -4px -4px 0 rgba(0,0,0,0.18), 0 0 0 2px ${p.light}`;
-      onTap(b, () => this.selectPotion(p.eff));
-      this.potionBtns.set(p.eff, b);
-    }
+      if (p.fungal) {
+        const cap = el('span', 'cap', b);
+        cap.style.background = strainDef(p.strain).cap;
+      }
+      el('span', 'plabel', b, p.name);
+      onTap(b, () => this.selectPotion(i));
+      this.potionBtns.set(i, b);
+    });
+    this.weaponBar = el('div', 'potions weapons hidden', this.root);
+    WEAPONS.forEach((w, i) => {
+      const b = el('button', 'btn potion weapon', this.weaponBar);
+      b.setAttribute('aria-label', w.name);
+      b.title = w.name;
+      b.dataset.weapon = String(i);
+      el('span', 'icon', b, w.icon);
+      el('span', 'plabel', b, w.name);
+      onTap(b, () => this.selectWeapon(i));
+      this.weaponBtns.set(i, b);
+    });
+    this.nameTag = el('div', 'nametag hidden', this.root);
     el('div', 'spacer', bar);
     const pause = el('button', 'btn pause', bar, 'II');
     pause.setAttribute('aria-label', 'Pause');
@@ -115,9 +139,11 @@ export class Hud {
     el('div', 'logo', this.startOverlay, 'SHEEP HAPPENS');
     el('div', 'tap', this.startOverlay, 'Tap to smash');
 
-    this.selectPotion(POTIONS[0]!.eff, false);
+    this.selectPotion(0, false);
+    this.selectWeapon(0, false);
     this.selectTool('bomb');
     this.setPotionsOpen(false);
+    this.setWeaponsOpen(false);
   }
   private potionDotEl: HTMLElement | undefined;
 
@@ -125,17 +151,20 @@ export class Hud {
     if (t === 'potion' && this.state.tool === 'potion') {
       this.setPotionsOpen(!this.state.potionsOpen);
     } else this.setPotionsOpen(t === 'potion');
+    if (t === 'weapon' && this.state.tool === 'weapon') this.setWeaponsOpen(!this.state.weaponsOpen);
+    else this.setWeaponsOpen(t === 'weapon');
     this.state.tool = t;
     for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === t);
     this.h.tool(t);
   }
 
-  selectPotion(p: EffectId, switchTool = true): void {
+  selectPotion(p: number, switchTool = true): void {
     this.state.potion = p;
     for (const [id, b] of this.potionBtns) b.classList.toggle('active', id === p);
-    const def = POTIONS.find((x) => x.eff === p)!;
+    const def = POTIONS[p] ?? POTIONS[0]!;
     this.potionDot.style.background = def.color;
     this.h.potion(p);
+    if (switchTool) this.showName(def.fungal ? def.name + ' · ' + strainDef(def.strain).latin : def.name);
     if (switchTool && this.state.tool !== 'potion') {
       this.state.tool = 'potion';
       for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === 'potion');
@@ -144,7 +173,40 @@ export class Hud {
     this.setPotionsOpen(false);
   }
 
+  selectWeapon(w: number, switchTool = true): void {
+    this.state.weapon = w;
+    for (const [id, b] of this.weaponBtns) b.classList.toggle('active', id === w);
+    const def = WEAPONS[w] ?? WEAPONS[0]!;
+    if (this.weaponIcon) this.weaponIcon.textContent = def.icon;
+    this.h.weapon(w);
+    if (switchTool) {
+      this.showName(def.name);
+      if (this.state.tool !== 'weapon') {
+        this.state.tool = 'weapon';
+        for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === 'weapon');
+        this.h.tool('weapon');
+      }
+    }
+    this.setWeaponsOpen(false);
+  }
+
+  setWeaponsOpen(open: boolean): void {
+    this.state.weaponsOpen = open;
+    this.weaponBar.classList.toggle('hidden', !open);
+    if (open) this.setPotionsOpen(false);
+  }
+
+  private nameTimer = 0;
+  /** Short label under the top bar when you pick a potion or a weapon (DOM, only on selection). */
+  showName(text: string): void {
+    this.nameTag.textContent = text;
+    this.nameTag.classList.remove('hidden');
+    clearTimeout(this.nameTimer);
+    this.nameTimer = window.setTimeout(() => this.nameTag.classList.add('hidden'), 1600);
+  }
+
   setPotionsOpen(open: boolean): void {
+    if (open && this.weaponBar) this.setWeaponsOpen(false);
     this.state.potionsOpen = open;
     this.potionBar.classList.toggle('hidden', !open);
   }

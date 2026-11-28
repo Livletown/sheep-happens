@@ -2,7 +2,7 @@
  * Material table. `strength` is the velocity change (m/s) a single impulse must
  * cause in the body to break it (scale-independent).
  */
-export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom';
+export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom' | 'rotwood' | 'amadou' | 'husk';
 
 export interface Material {
   id: MaterialId;
@@ -33,6 +33,10 @@ export const MATERIALS: Record<MaterialId, Material> = {
   flesh: { id: 'flesh', density: 1.0, strength: 999, friction: 0.6, restitution: 0.1, flammability: 0.45, organic: true, conductive: true, acidResist: 0, burnTime: 0, minPieces: 2, maxPieces: 2, palette: ['#ffffff'], outline: '#333333', debris: '#ffffff', sound: 'soft' },
   ice: { id: 'ice', density: 0.9, strength: 3, friction: 0.03, restitution: 0.05, flammability: 0, organic: false, conductive: false, acidResist: 0.3, burnTime: 0, minPieces: 4, maxPieces: 5, palette: ['#d4f1ff', '#c4eaff'], outline: '#ffffff', debris: '#e8f8ff', sound: 'glass' },
   mushroom: { id: 'mushroom', density: 0.5, strength: 7, friction: 0.8, restitution: 0.35, flammability: 0.6, organic: true, conductive: false, acidResist: 0, burnTime: 5, minPieces: 2, maxPieces: 4, palette: ['#e2453c'], outline: '#7d1f19', debris: '#f4e6d2', sound: 'soft' },
+  // what things turn into (nothing disappears): rotten wood from mérule/armillaire, tinder brackets, fungal husks
+  rotwood: { id: 'rotwood', density: 0.55, strength: 2.2, friction: 0.9, restitution: 0.02, flammability: 0.7, organic: true, conductive: false, acidResist: 0, burnTime: 3, minPieces: 2, maxPieces: 4, palette: ['#7a4a26', '#6b3f1f', '#86552c'], outline: '#3d220f', debris: '#5c3a1e', sound: 'soft' },
+  amadou: { id: 'amadou', density: 0.35, strength: 6, friction: 0.8, restitution: 0.1, flammability: 1, organic: true, conductive: false, acidResist: 0, burnTime: 14, minPieces: 2, maxPieces: 3, palette: ['#9a7b5c', '#8c6d4f'], outline: '#4d3826', debris: '#7a5f45', sound: 'soft' },
+  husk: { id: 'husk', density: 0.4, strength: 3, friction: 0.7, restitution: 0.05, flammability: 0.8, organic: true, conductive: false, acidResist: 0, burnTime: 3, minPieces: 3, maxPieces: 4, palette: ['#d9c79a', '#cdb98a'], outline: '#6b5a3a', debris: '#c2ad7c', sound: 'soft' },
 };
 
 export const MATERIAL_IDS = Object.keys(MATERIALS) as MaterialId[];

@@ -28,6 +28,16 @@ beyond a pause panel.
 - [MY REQUIREMENT] (this session) No optional work when the token budget is tight: "don't worry with optional things".
 - Full spec details (materials list, effect lifecycles, interaction rules, tools, deaths, juice, audio list) are implemented as described in REPORT.md and the data tables in `src/data/`.
 
+## 2b. Requirements from the "mushroom wizard" session (2026-11-28)
+- [MY REQUIREMENT] The player "is a mushroom wizard": keep bomb, sledgehammer and telekinesis, but he should look "more like Radagast than a random worker" (scruffy woodland wizard; drawn as an original character, not a copy).
+- [MY REQUIREMENT] "Several types of mushroom potions (approximately 5 or 6)", not just the classic fly agaric: "mérules on people, a zombie mushroom, etc."
+- [MY REQUIREMENT] "Rien ne se perd, rien ne se crée, tout se transforme" is what "destroying everything" means: burnt wood turns into ash, it does not disappear; same for every other effect and their combinations.
+- [MY REQUIREMENT] The ground can't be dug ("that's alright") but must react to effects (a bomb leaves a trace, etc.).
+- [MY REQUIREMENT] Weapons: sword, rocket launcher, AK-47, little pistol, laser pistol.
+- [MY REQUIREMENT] Policemen trying to stop the player.
+- [MY REQUIREMENT] "Don't hesitate to invent things, some mechanisms I would not expect: create surprise!"
+- Bugs reported and fixed: ground drawn ≠ ground collided after "Reset world"; NPC heads "always falling".
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -49,6 +59,15 @@ beyond a pause panel.
 - [DECISION] Local Firefox tests use the installed Firefox via `channel: 'moz-firefox'` (Playwright's bundled Firefox fails here with a SxS "mozglue" error); CI uses bundled Firefox.
 - [DECISION] Perf test also runs a GPU-raster mode (Windows D3D11 flags), because default headless uses SwiftShader software raster, unlike a phone.
 - [DECISION] `window.__sheep` test API ships in the build (needed by the browser tests).
+- [DECISION] Rapier revolute joint limits are NOT used: `JointData.limits` is ignored for revolute joints and `setLimits()` measures the angle with an offset that depends on the mirrored anchors (it pinned right-facing heads to the limit = the "falling heads" bug). Creatures use `softLimits()` (one-sided spring, all states) and `holdHead()` (gravity compensation + PD torque while conscious). Heads have no joint motor.
+- [DECISION] The renderer clears its ground tile cache when the Game object changes (reset), and repaints tiles whose ground cells changed, at most 2 tiles per frame (`Ground.dirty` → stale set).
+- [DECISION] One FUNGUS effect channel + `EffectState.strain` (data/fungi.ts STRAINS table) instead of one channel per species: still six independent intensities, species behaviour is table data. Strains fight for the same host (`FungusSystem.infect`).
+- [DECISION] Potions are indexed (POTIONS table); indices 0–5 keep the effect ids (index 1 = mérule), 6–10 are the other fungi.
+- [DECISION] Conservation: charred things smoulder to ash (`ASH_RATE`), ash on the ground fertilises grass; rot → rotwood pieces → litter + humus; coprin → ink; acid → slurry (+ H2 from metal); melted ice → water; settling particles (shards, wool, feathers, confetti, casings, ash, ink, drops) land as ground litter/layers; debris faded near the body cap is deposited as litter.
+- [DECISION] Ground = per-cell layers (src/entities/ground.ts), not decals: scorch, ash, ember, crater, wet, ice, ink, acid, mycelium(+strain), lush, soap, fulgurite glass, rubble, litter. Embers spread as a grass fire across unburnt, dry grass.
+- [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). The player is never killed: baton = short daze (toolLock), bullets push, tasers lock tools longer when wet.
+- [DECISION] A frozen-solid creature (frozen ≥ 0.8) shatters on any blow ≥ 20 damage.
+- [DECISION] Breaks requested during the 10 Hz effect tick (police shots, gas) are processed in the same step, then the object list is compacted.
 
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
@@ -62,7 +81,8 @@ beyond a pause panel.
 - `src/render/` — renderer (cached sky/hills/ground tiles, objects, effects, batched particles, UI), camera, colors, drawCreature, drawPlayer.
 - `src/fx/` — particles (SoA pool), juice (shake, popups, combos, chaos meter, sound queue).
 - `src/audio/synth.ts` — Web Audio synthesis. `src/ui/hud.ts` — DOM HUD built once. `src/diagnostics/` — overlay, quality ladder.
-- `src/debug/` — testApi (`window.__sheep`), chaosBot (seeded bot for soak/perf).
+- `src/debug/` — testApi (`window.__sheep`, incl. `zoom(k)` and `begin()` for close-up screenshots), chaosBot (seeded bot for soak/perf; uses weapons and all potions).
+- `src/data/fungi.ts` (6 strains), `src/data/tools.ts` (tools, POTIONS, WEAPONS), `src/effects/fungi.ts` (strain behaviour, maturity, armillaire rope links), `src/effects/gases.ts` (spore clouds, hydrogen), `src/entities/ground.ts` (ground layers), `src/entities/police.ts` (wanted level), `src/tools/weapons.ts` (sword slicing, hitscan, laser reflections, rockets), `src/render/drawGround.ts` (ground tiles), `src/render/drawExtras.ts` (links, embers, gases, tracers, laser, sword arc, wanted stars), `src/render/drawPlayer.ts` (the wizard).
 - `build.mjs` (esbuild, inlines JS/CSS, writes manifest, sw.js, PNG icons), `serve.mjs` (static server on 4173).
 - `tests/unit` (Vitest), `tests/e2e` (Playwright), `tests/soak` (Vitest, own config), `tests/perf` (Playwright perf project).
 
@@ -84,6 +104,8 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Mushroom-wizard update on branch `feature/mushroom-wizard`: 167 unit tests, 33 e2e × 2 browsers, soak 3 × 10 min: all passing. Soak cost rose to ~0.93–1.07 ms/step (bot now also shoots, fights police, spreads zombies); perf test not re-run. Real-device feel still unverified.
+
 - M1–M6 done and committed; CI green; the game is live on GitHub Pages.
 - Tests: 127 unit, 27 e2e × 2 browsers, soak 3 × 10 min + body-cap stress: all passing.
 - **Unmet:** perf target p95 ≤ 25 ms at ×4 throttling. Measured heavy chaos ×4 GPU raster: p95 50–67 ms, ~30–37 fps (details in REPORT.md). Unthrottled: 58 fps.

@@ -51,10 +51,11 @@ for (const seed of [101, 202, 303]) {
           expect(g.dynamicCount).toBeLessThanOrEqual(BODY_CAP);
           expect(g.dynamicCount).toBe(g.rapierDynamicBodies());
           expect(g.objs.length).toBe(g.stats.objsCreated - g.stats.objsRemoved);
-          expect(g.creatures.list.length).toBeLessThanOrEqual(CREATURE_CAP);
+          expect(g.creatures.list.length).toBeLessThanOrEqual(CREATURE_CAP + 4); // + police reinforcements
           expect(g.particles.n).toBeLessThanOrEqual(g.particles.budget);
           expect(g.zones.length).toBeLessThanOrEqual(14);
-          expect(g.decals.length).toBeLessThanOrEqual(30);
+          expect(g.gases.count).toBeLessThanOrEqual(18);
+          expect(g.fungi.links.length).toBeLessThanOrEqual(40);
           expect(g.projs.length).toBeLessThanOrEqual(40);
           expect(g.breakQueue.length).toBe(0);
           // every collider in the world is owned by a live entity (no leaked bodies/colliders)

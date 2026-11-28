@@ -5,8 +5,11 @@ import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC } from '../data/effects';
 import { POTIONS, potionFor } from '../data/tools';
 import { RES } from '../entities/terrain';
 import type { Game } from '../game';
-import type { Obj, Projectile, Zone, Decal } from '../entities/types';
-import { COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE } from '../fx/particles';
+import type { Obj, Projectile, Zone } from '../entities/types';
+import { COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT } from '../fx/particles';
+import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
+import { paintGround, DIRT, drawMiniShroom } from './drawGround';
+import { drawWorldExtras } from './drawExtras';
 import { predictTrajectory, throwVelocity } from '../tools/trajectory';
 import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
@@ -23,7 +26,7 @@ export interface UiState {
 
 const TILE = 512;
 const SKY_TOP = '#7ec8f0', SKY_BOT = '#d8f1fb';
-const GRASS = '#6fbf4a', GRASS_DARK = '#4e9a33', DIRT = '#9a6b43', DIRT_DARK = '#7c5232';
+
 
 export class Renderer {
   readonly ctx: CanvasRenderingContext2D;
@@ -33,6 +36,8 @@ export class Renderer {
   private hills: HTMLCanvasElement | null = null;
   private tiles = new Map<number, HTMLCanvasElement>();
   private tileOrder: number[] = [];
+  /** tiles whose ground changed since they were painted (rebuilt a few per frame) */
+  private stale = new Set<number>();
   private tileTop = 0;
   private tileBot = 0;
   private arc = new Float32Array(80);
@@ -58,6 +63,7 @@ export class Renderer {
     this.hills = null;
     this.tiles.clear();
     this.tileOrder.length = 0;
+    this.stale.clear();
   }
 
   // ---------------------------------------------------------------- cached layers
@@ -136,7 +142,7 @@ export class Renderer {
       maxH = Math.max(maxH, h[j]!);
       minH = Math.min(minH, h[j]!);
     }
-    this.tileTop = maxH + 0.6;
+    this.tileTop = maxH + 1;
     this.tileBot = minH - 3;
     const tw = TILE / (cam.ppm * k); // world width of a tile
     const th = (this.tileTop - this.tileBot) * cam.ppm * k;
@@ -146,57 +152,8 @@ export class Renderer {
     const S = cam.ppm * k;
     x.setTransform(S, 0, 0, -S, -x0 * S, this.tileTop * S);
     const a = Math.max(0, Math.floor(x0 / RES) - 1), b = Math.min(h.length - 1, Math.ceil((x0 + tw) / RES) + 1);
-    // dirt
-    x.fillStyle = DIRT;
-    x.beginPath();
-    x.moveTo(a * RES, this.tileBot - 1);
-    for (let j = a; j <= b; j++) x.lineTo(j * RES, h[j]!);
-    x.lineTo(b * RES, this.tileBot - 1);
-    x.closePath();
-    x.fill();
-    // pebbles
-    x.fillStyle = DIRT_DARK;
-    for (let j = a; j <= b; j++) {
-      for (let q = 0; q < 2; q++) {
-        const px = j * RES + hash01(j, q) * RES, py = h[j]! - 0.5 - hash01(j, q + 9) * 2.4;
-        x.beginPath();
-        x.ellipse(px, py, 0.07 + hash01(j, q + 3) * 0.06, 0.05, 0, 0, Math.PI * 2);
-        x.fill();
-      }
-    }
-    // grass band
-    x.strokeStyle = GRASS;
-    x.lineWidth = 0.32;
-    x.lineJoin = 'round';
-    x.beginPath();
-    for (let j = a; j <= b; j++) {
-      if (j === a) x.moveTo(j * RES, h[j]! - 0.1);
-      else x.lineTo(j * RES, h[j]! - 0.1);
-    }
-    x.stroke();
-    x.strokeStyle = GRASS_DARK;
-    x.lineWidth = 0.06;
-    x.beginPath();
-    for (let j = a; j <= b; j++) {
-      if (j === a) x.moveTo(j * RES, h[j]! - 0.27);
-      else x.lineTo(j * RES, h[j]! - 0.27);
-    }
-    x.stroke();
-    // grass tufts
-    x.strokeStyle = GRASS_DARK;
-    x.lineWidth = 0.04;
-    for (let j = a; j <= b; j++) {
-      if (hash01(j, 77) < 0.5) continue;
-      const px = j * RES + hash01(j, 78) * RES, py = g.terrain.groundAt(px);
-      x.beginPath();
-      x.moveTo(px - 0.06, py);
-      x.lineTo(px - 0.1, py + 0.16);
-      x.moveTo(px, py);
-      x.lineTo(px + 0.02, py + 0.2);
-      x.moveTo(px + 0.06, py);
-      x.lineTo(px + 0.12, py + 0.14);
-      x.stroke();
-    }
+    paintGround(x, g, a, b, this.tileBot);
+    this.stale.delete(i);
     this.tiles.set(i, t);
     this.tileOrder.push(i);
     if (this.tileOrder.length > 8) {
@@ -227,7 +184,14 @@ export class Renderer {
   }
 
   render(g: Game, dt: number, ui: UiState): void {
+    if (g !== this.game) {
+      // a new world (reset): the cached ground tiles show the old terrain and must go
+      this.tiles.clear();
+      this.tileOrder.length = 0;
+      this.stale.clear();
+    }
     this.game = g;
+    this.markStaleTiles(g);
     this.frame++;
     this.t += dt;
     const ctx = this.ctx, cam = this.cam;
@@ -246,7 +210,7 @@ export class Renderer {
     // ground tiles
     this.drawGround(g);
     this.worldXf();
-    for (const d of g.decals) this.drawDecal(g, d);
+    drawWorldExtras(this, g, 'back');
     for (const z of g.zones) this.drawZoneBack(z);
 
     // objects
@@ -264,6 +228,8 @@ export class Renderer {
     // player
     this.worldXf();
     drawPlayer(this, g, this.t);
+    this.worldXf();
+    drawWorldExtras(this, g, 'front');
 
     // projectiles
     for (const p of g.projs) if (p.alive) this.drawProj(p);
@@ -290,8 +256,23 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     this.drawPopups(g);
+    drawWorldExtras(this, g, 'hud');
     this.drawControls(ui);
     if (ui.chaosVisible) this.drawChaos(g);
+  }
+
+  /** Ground cells changed: their tiles get repainted (lazily, a few per frame). */
+  private markStaleTiles(g: Game): void {
+    const gr = g.ground;
+    if (!gr.dirtyAny) return;
+    const tw = TILE / (this.cam.ppm * this.k);
+    for (let i = 0; i < gr.n; i++) {
+      if (!gr.dirty[i]) continue;
+      gr.dirty[i] = 0;
+      const a = Math.floor((i * RES - RES) / tw), b = Math.floor(((i + 1) * RES + RES) / tw);
+      for (let k = a; k <= b; k++) if (this.tiles.has(k)) this.stale.add(k);
+    }
+    gr.dirtyAny = false;
   }
 
   private drawGround(g: Game): void {
@@ -300,7 +281,12 @@ export class Renderer {
     const left = cam.x + cam.sx - cam.halfW, right = cam.x + cam.sx + cam.halfW;
     const i0 = Math.max(0, Math.floor(left / tw)), i1 = Math.floor(right / tw);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    let budget = 2;
     for (let i = i0; i <= i1; i++) {
+      if (budget > 0 && this.stale.has(i)) {
+        this.tiles.delete(i);
+        budget--;
+      }
       const t = this.tileFor(i);
       const sx = (i * tw - (cam.x + cam.sx)) * cam.ppm * k + (cam.w / 2) * k;
       const sy = (cam.h / 2 - (this.tileTop - cam.y - cam.sy) * cam.ppm) * k;
@@ -333,16 +319,42 @@ export class Renderer {
     if (fade < 1) ctx.globalAlpha = fade;
     const v = o.fx.v;
     if (o.tag === 'statue' && o.statue) {
-      this.path(o.poly, s);
-      ctx.fillStyle = 'rgba(205,238,255,0.55)';
-      ctx.fill();
+      const ice = o.statue.kind === 'ice';
+      if (ice) {
+        this.path(o.poly, s);
+        ctx.fillStyle = 'rgba(205,238,255,0.55)';
+        ctx.fill();
+      }
       drawStatueParts(this, o);
       this.bodyXf(o.x, o.y, o.angle);
-      this.path(o.poly, s);
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 0.07;
-      ctx.stroke();
+      if (ice) {
+        this.path(o.poly, s);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.07;
+        ctx.stroke();
+      } else if (v[FUNGUS]! > 0.02) this.fungusSpots(g, o, s);
+      if (o.fx.charred) {
+        this.path(o.poly, s);
+        ctx.fillStyle = 'rgba(40,32,28,0.6)';
+        ctx.fill();
+      }
       ctx.globalAlpha = 1;
+      return;
+    }
+    if (o.tag === 'bracket') {
+      this.path(o.poly, s);
+      ctx.fillStyle = o.fill;
+      ctx.fill();
+      ctx.strokeStyle = o.stroke;
+      ctx.lineWidth = 0.035;
+      ctx.stroke();
+      // growth rings of a tinder fungus
+      ctx.strokeStyle = 'rgba(60,40,25,0.5)';
+      ctx.lineWidth = 0.018;
+      ctx.beginPath();
+      for (let k = 1; k <= 2; k++) ctx.ellipse(0, -0.05, 0.22 * (1 - k * 0.3), 0.1 * (1 - k * 0.3), 0, Math.PI, 0, true);
+      ctx.stroke();
+      if (fade < 1) ctx.globalAlpha = 1;
       return;
     }
     if (o.tag === 'mushroom') {
@@ -354,6 +366,11 @@ export class Renderer {
     ctx.fillStyle = o.mat.id === 'glass' ? 'rgba(190,232,242,0.72)' : o.fill;
     if (o.mat.id === 'glass' && v[FROZEN]! > 0.3) ctx.fillStyle = 'rgba(220,244,255,0.85)';
     ctx.fill();
+    if (o.fx.charred && v[FIRE]! > 0.04) {
+      // glowing embers in the charcoal
+      ctx.fillStyle = `rgba(255,120,40,${0.25 + 0.2 * Math.sin(this.t * 6 + o.id)})`;
+      ctx.fill();
+    }
     ctx.strokeStyle = o.stroke;
     ctx.lineWidth = 0.045;
     ctx.stroke(); // same path: one path build per object
@@ -539,23 +556,62 @@ export class Renderer {
       o.spots = new Float32Array(pts);
     }
     const n = Math.min(o.spots.length / 2, Math.ceil(f * 8));
-    ctx.fillStyle = '#8e5bb5';
-    ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      const r = (0.035 + 0.07 * f) * (0.6 + 0.4 * hash01(o.id, i + 50)) * Math.min(1, o.radius * 2);
-      const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
-      ctx.moveTo(x + r, y);
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+    const strain = o.fx.strain, sd = strainDef(strain);
+    const k = Math.min(1, o.radius * 2);
+    if (strain === MERULE) {
+      // mérule: rusty-orange pancakes with a white rim, wrinkled (and weeping)
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.fillStyle = pass === 0 ? sd.stem : sd.cap;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const r = ((0.05 + 0.11 * f) * (0.6 + 0.4 * hash01(o.id, i + 50)) * k) * (pass === 0 ? 1 : 0.72);
+          const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
+          ctx.moveTo(x + r, y);
+          ctx.ellipse(x, y, r, r * 0.8, hash01(o.id, i), 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      ctx.strokeStyle = sd.capDark;
+      ctx.lineWidth = 0.012;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s, r = (0.03 + 0.06 * f) * k;
+        ctx.moveTo(x - r, y);
+        ctx.quadraticCurveTo(x, y + r * 0.6, x + r, y);
+      }
+      ctx.stroke();
+    } else if (strain === ARMILLAIRE || strain === CORDYCEPS) {
+      // dark rhizomorph threads (armillaire) or orange threads (cordyceps) over the surface
+      ctx.strokeStyle = strain === ARMILLAIRE ? 'rgba(45,30,18,0.8)' : 'rgba(255,154,46,0.8)';
+      ctx.lineWidth = 0.02;
+      ctx.beginPath();
+      for (let i = 0; i + 1 < n; i++) {
+        ctx.moveTo(o.spots[i * 2]! * s, o.spots[i * 2 + 1]! * s);
+        ctx.quadraticCurveTo(0, 0, o.spots[i * 2 + 2]! * s, o.spots[i * 2 + 3]! * s);
+      }
+      ctx.stroke();
+      if (strain === ARMILLAIRE && f > 0.3) {
+        // foxfire: the mycelium glows faintly
+        ctx.fillStyle = `rgba(170,255,140,${0.25 + 0.15 * Math.sin(this.t * 2 + o.id)})`;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
+          ctx.moveTo(x + 0.03, y);
+          ctx.arc(x, y, 0.03, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = strain === COPRIN ? 'rgba(30,30,38,0.7)' : sd.tint;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const r = (0.035 + 0.07 * f) * (0.6 + 0.4 * hash01(o.id, i + 50)) * k;
+        const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
+        ctx.moveTo(x + r, y);
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
     }
-    ctx.fill();
-    ctx.fillStyle = '#c9f27b';
-    ctx.beginPath();
-    for (let i = 0; i < n; i += 2) {
-      const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
-      ctx.moveTo(x + 0.02, y);
-      ctx.arc(x, y, 0.02, 0, Math.PI * 2);
-    }
-    ctx.fill();
     void g;
   }
 
@@ -621,7 +677,7 @@ export class Renderer {
     const v = o.fx.v;
     const ctx = this.ctx;
     const r = o.radius * (o.fx.scale / o.builtScale);
-    const needs = v[FIRE]! > 0.03 || (o.mat.organic && v[FUNGUS]! >= 0.6) || (v[FROZEN]! > 0.3 && r > 0.15);
+    const needs = v[FIRE]! > 0.03 || v[FUNGUS]! >= 0.4 || (v[FROZEN]! > 0.3 && r > 0.15);
     if (needs) this.extent(o);
     if (v[FIRE]! > 0.03) {
       const n = Math.max(1, Math.min(5, Math.round((this.extMax - this.extMin) * 2.2 + 1)));
@@ -634,31 +690,7 @@ export class Renderer {
         this.flame(fx, this.surfaceAt(o, fx, true) - 0.08, w, h, i + o.id);
       }
     }
-    if (o.mat.organic && v[FUNGUS]! >= 0.6) {
-      const n = Math.max(1, Math.min(3, Math.round((this.extMax - this.extMin) * 1.6 + 1)));
-      const k = Math.min(1, (v[FUNGUS]! - 0.6) / 0.3);
-      for (let i = 0; i < n; i++) {
-        const mx = this.atX(i, n);
-        const my = this.surfaceAt(o, mx, true) - 0.02;
-        const cs = (0.13 + 0.07 * hash01(o.id, i)) * (0.4 + 0.6 * k);
-        ctx.fillStyle = '#efe3cf';
-        ctx.strokeStyle = '#6b5a4a';
-        ctx.lineWidth = 0.025;
-        ctx.fillRect(mx - cs * 0.22, my, cs * 0.44, cs * 1.1);
-        ctx.strokeRect(mx - cs * 0.22, my, cs * 0.44, cs * 1.1);
-        ctx.fillStyle = i % 2 ? '#b35bd6' : '#d6453a';
-        ctx.beginPath();
-        ctx.arc(mx, my + cs * 1.1, cs, 0, Math.PI);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(mx - cs * 0.4, my + cs * 1.4, cs * 0.17, 0, Math.PI * 2);
-        ctx.arc(mx + cs * 0.3, my + cs * 1.6, cs * 0.14, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
+    if (v[FUNGUS]! >= 0.4) this.fruitingBodies(o, r);
     if (v[FROZEN]! > 0.3 && r > 0.15) {
       const n = Math.max(1, Math.min(4, Math.round((this.extMax - this.extMin) * 2 + 1)));
       ctx.fillStyle = '#eaf8ff';
@@ -696,6 +728,84 @@ export class Renderer {
         ctx.arc(bx, by, br, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      }
+    }
+  }
+
+  /** Mushrooms growing on an object, drawn upright on its real outline, one look per species. */
+  private fruitingBodies(o: Obj, r: number): void {
+    const ctx = this.ctx, v = o.fx.v, strain = o.fx.strain, sd = strainDef(strain);
+    const f = v[FUNGUS]!;
+    const k = Math.min(1, (f - 0.4) / 0.5);
+    const w = this.extMax - this.extMin;
+    if (strain === PUFFBALL) {
+      // white puffballs swelling all over the top: they lift the object like balloons
+      const n = Math.max(1, Math.min(4, Math.round(w * 2 + 1)));
+      for (let i = 0; i < n; i++) {
+        const mx = this.atX(i, n), my = this.surfaceAt(o, mx, true);
+        const pr = (0.1 + 0.25 * k) * (0.7 + 0.3 * hash01(o.id, i)) * Math.min(1.4, 0.6 + r);
+        ctx.fillStyle = sd.cap;
+        ctx.strokeStyle = sd.capDark;
+        ctx.lineWidth = 0.025;
+        ctx.beginPath();
+        ctx.arc(mx, my + pr * 0.85, pr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = sd.capDark;
+        for (let q = 0; q < 3; q++) ctx.fillRect(mx + (hash01(o.id, i * 5 + q) - 0.5) * pr, my + pr * (0.6 + hash01(o.id, q + 9) * 0.6), 0.02, 0.02);
+      }
+      return;
+    }
+    if (strain === AMADOU) {
+      // hoof-shaped tinder brackets sticking out of the sides
+      for (const side of [-1, 1]) {
+        const bx = side < 0 ? this.extMin - w * 0.15 : this.extMax + w * 0.15;
+        const by = o.y + (hash01(o.id, side + 3) - 0.3) * r * 0.6;
+        const bw = (0.12 + 0.16 * k) * Math.min(1.3, 0.6 + r);
+        ctx.fillStyle = sd.cap;
+        ctx.strokeStyle = sd.capDark;
+        ctx.lineWidth = 0.022;
+        ctx.beginPath();
+        ctx.moveTo(bx, by + bw * 0.5);
+        ctx.quadraticCurveTo(bx + side * bw * 1.4, by + bw * 0.45, bx + side * bw * 1.2, by - bw * 0.1);
+        ctx.lineTo(bx, by - bw * 0.15);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(60,40,25,0.6)';
+        ctx.beginPath();
+        ctx.moveTo(bx + side * bw * 0.3, by + bw * 0.3);
+        ctx.lineTo(bx + side * bw * 1, by + bw * 0.25);
+        ctx.stroke();
+      }
+      return;
+    }
+    if (strain === MERULE) return; // mérule spreads flat (drawn as pancakes on the surface)
+    const n = Math.max(1, Math.min(strain === ARMILLAIRE ? 5 : 3, Math.round(w * (strain === ARMILLAIRE ? 3 : 1.6) + 1)));
+    for (let i = 0; i < n; i++) {
+      const mx = this.atX(i, n);
+      const my = this.surfaceAt(o, mx, true) - 0.02;
+      const cs = (0.14 + 0.08 * hash01(o.id, i)) * (0.4 + 0.6 * k);
+      if (strain === CORDYCEPS) {
+        // tall orange clubs
+        ctx.strokeStyle = sd.cap;
+        ctx.lineWidth = cs * 0.35;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.quadraticCurveTo(mx + cs * 0.8 * Math.sin(this.t + i), my + cs * 1.6, mx + cs * 0.3, my + cs * 3 * (0.5 + k * 0.5));
+        ctx.stroke();
+        ctx.lineCap = 'butt';
+        continue;
+      }
+      drawMiniShroom(ctx, strain, mx, my, cs * (strain === ARMILLAIRE ? 1 : 1.3), sd.cap, sd.capDark, sd.stem);
+      if (strain === COPRIN && k > 0.5) {
+        // dripping black ink
+        const ph = (this.t * 0.8 + i * 0.37) % 1;
+        ctx.fillStyle = '#1b1b22';
+        ctx.beginPath();
+        ctx.arc(mx + 0.05, my + cs * 0.6 - ph * 0.3, 0.025, 0, Math.PI * 2);
+        ctx.fill();
       }
     }
   }
@@ -754,6 +864,29 @@ export class Renderer {
         ctx.arc(p.x, p.y, 0.3 + (0.5 - p.fuse) * 0.4, 0, Math.PI * 2);
         ctx.stroke();
       }
+    } else if (p.type === 'rocket') {
+      this.worldXf();
+      const v = p.body.linvel();
+      const a = Math.atan2(v.y, v.x);
+      this.bodyXf(p.x, p.y, a);
+      ctx.fillStyle = '#8a9a5b';
+      ctx.strokeStyle = '#2b2622';
+      ctx.lineWidth = 0.03;
+      ctx.beginPath();
+      ctx.moveTo(0.32, 0);
+      ctx.lineTo(0.16, 0.08);
+      ctx.lineTo(-0.25, 0.08);
+      ctx.lineTo(-0.25, -0.08);
+      ctx.lineTo(0.16, -0.08);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d6423a';
+      ctx.fillRect(-0.32, -0.12, 0.1, 0.24);
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.arc(-0.36, 0, 0.07 + 0.03 * Math.sin(this.t * 40), 0, Math.PI * 2);
+      ctx.fill();
     } else {
       const def = potionFor(p.potion);
       ctx.fillStyle = def.color;
@@ -772,13 +905,17 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(-0.05, 0.02, 0.04, 0, Math.PI * 2);
       ctx.fill();
+      if (def.fungal) {
+        // a little mushroom floating in the flask
+        drawMiniShroom(ctx, def.strain, 0, -0.09, 0.07, strainDef(def.strain).cap, strainDef(def.strain).capDark, strainDef(def.strain).stem);
+      }
     }
     this.worldXf();
   }
 
   private drawZoneBack(z: Zone): void {
     const ctx = this.ctx;
-    const def = potionFor(z.eff);
+    const def = potionFor(z.potion);
     const a = Math.min(1, z.life / 0.5) * Math.min(1, (z.max - z.life) / 0.15 + 0.3);
     ctx.globalAlpha = 0.28 * a;
     ctx.fillStyle = def.color;
@@ -790,7 +927,7 @@ export class Renderer {
 
   private drawZoneFront(z: Zone): void {
     const ctx = this.ctx;
-    const def = potionFor(z.eff);
+    const def = potionFor(z.potion);
     const a = Math.min(1, z.life / 0.5);
     ctx.globalAlpha = 0.85 * a;
     const t = this.t;
@@ -803,7 +940,7 @@ export class Renderer {
       }
     } else if (z.eff === FUNGUS || z.eff === FROZEN || z.eff === ACID || z.eff === WET) {
       // puffy cloud blobs
-      ctx.fillStyle = z.eff === FROZEN ? '#e8f8ff' : def.color;
+      ctx.fillStyle = z.eff === FROZEN ? '#e8f8ff' : z.eff === FUNGUS ? strainDef(z.strain).cap : def.color;
       for (let i = 0; i < 9; i++) {
         const ang = (i / 9) * Math.PI * 2 + t * (0.3 + 0.2 * hash01(z.seed, i)) * (i % 2 ? 1 : -1);
         const rr = z.r * (0.3 + 0.5 * hash01(z.seed, i + 3));
@@ -865,48 +1002,6 @@ export class Renderer {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-  }
-
-  private drawDecal(g: Game, d: Decal): void {
-    const ctx = this.ctx;
-    const a = Math.min(1, d.life / 3) * 0.85;
-    const step = 0.25;
-    ctx.globalAlpha = a;
-    ctx.lineCap = 'round';
-    const col = d.type === 'fungus' ? '#7b4fa0' : d.type === 'puddle' ? '#4a9ae0' : d.type === 'acid' ? '#7fcf3a' : '#3a302b';
-    ctx.strokeStyle = col;
-    ctx.lineWidth = d.type === 'scorch' ? 0.16 : 0.22;
-    if (d.type === 'scorch') ctx.globalAlpha = a * 0.55;
-    ctx.beginPath();
-    for (let x = d.x0; x <= d.x1; x += step) {
-      const y = g.terrain.groundAt(x) + (d.type === 'scorch' ? -0.06 : 0.02);
-      if (x === d.x0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-    if (d.type === 'puddle') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 0.04;
-      ctx.beginPath();
-      const mx = (d.x0 + d.x1) / 2;
-      ctx.moveTo(mx - 0.4, g.terrain.groundAt(mx) + 0.1);
-      ctx.lineTo(mx + 0.3, g.terrain.groundAt(mx) + 0.1);
-      ctx.stroke();
-    } else if (d.type === 'fungus') {
-      for (let i = 0; i < 5; i++) {
-        const x = d.x0 + (d.x1 - d.x0) * hash01(d.seed, i);
-        const y = g.terrain.groundAt(x);
-        const s = 0.08 + 0.06 * hash01(d.seed, i + 9);
-        ctx.fillStyle = '#efe3cf';
-        ctx.fillRect(x - s * 0.25, y, s * 0.5, s * 1.1);
-        ctx.fillStyle = i % 2 ? '#b35bd6' : '#c9f27b';
-        ctx.beginPath();
-        ctx.arc(x, y + s * 1.1, s, 0, Math.PI);
-        ctx.fill();
-      }
-    }
-    ctx.globalAlpha = 1;
-    ctx.lineCap = 'butt';
   }
 
   // ---------------------------------------------------------------- particles
@@ -1027,6 +1122,35 @@ export class Renderer {
           ctx.arc(sx, y, s, 0, TAU);
           break;
         }
+        case P_ASH: {
+          this.batch(1, col, Math.min(1, u * 3));
+          const r = P.rot[i]!;
+          const sw = Math.sin(life * 4 + i) * 0.04;
+          ctx.rect(x + sw - s, y - s * 0.4 * Math.abs(Math.cos(r)), s * 2, s * 0.8 * Math.abs(Math.cos(r)) + 0.01);
+          break;
+        }
+        case P_INK:
+          this.batch(1, col, 1);
+          ctx.moveTo(x + s, y);
+          ctx.ellipse(x, y, s * 0.8, s * 1.2, 0, 0, TAU);
+          break;
+        case P_CASING: {
+          this.batch(1, col, 1);
+          const r = P.rot[i]!, c = Math.cos(r) * s, sn = Math.sin(r) * s;
+          ctx.moveTo(x + c, y + sn);
+          ctx.lineTo(x - sn * 0.5 + c, y + c * 0.5 + sn);
+          ctx.lineTo(x - sn * 0.5 - c, y + c * 0.5 - sn);
+          ctx.lineTo(x - c, y - sn);
+          ctx.closePath();
+          break;
+        }
+        case P_BUBBLE_FLOAT: {
+          this.batch(2, col, Math.min(1, u * 2), 0.018);
+          const bx = x + Math.sin(life * 2 + i) * 0.12;
+          ctx.moveTo(bx + s, y);
+          ctx.arc(bx, y, s, 0, TAU);
+          break;
+        }
       }
     }
     this.flushBatch();
@@ -1041,6 +1165,7 @@ export class Renderer {
     const v = throwVelocity(g.aimX, g.aimY, { x: 0, y: 0 });
     const n = predictTrajectory(h.x, h.y, v.x, v.y, GRAVITY, DT, 4, 40, this.arc, g.terrain.groundAt);
     const col = g.tool === 'potion' ? potionFor(g.potion).color : '#ffffff';
+    void DIRT;
     for (let i = 1; i < n; i++) {
       const x = this.arc[i * 2]!, y = this.arc[i * 2 + 1]!;
       ctx.globalAlpha = 0.9 - (i / n) * 0.6;
@@ -1075,8 +1200,9 @@ export class Renderer {
     ctx.arc(gr.tx, gr.ty, 0.35 + 0.05 * Math.sin(this.t * 10), 0, Math.PI * 2);
     ctx.fill();
     // hand glow from player
-    const hx = g.player.x + g.player.facing * 0.35, hy = g.player.y + 0.4;
-    ctx.strokeStyle = 'rgba(200,170,255,0.35)';
+    // the glow comes from the mushrooms on the wizard's staff
+    const hx = g.player.x - g.player.facing * 0.23, hy = g.player.y + 1.12;
+    ctx.strokeStyle = 'rgba(190,255,170,0.45)';
     ctx.lineWidth = 0.06;
     ctx.beginPath();
     ctx.moveTo(hx, hy);
@@ -1194,3 +1320,4 @@ export class Renderer {
 
 void POTIONS;
 void ACID;
+void FUNGUS;

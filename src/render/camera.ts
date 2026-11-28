@@ -8,11 +8,13 @@ export class Camera {
   h = 400;
   sx = 0; // shake offset (m)
   sy = 0;
+  /** close-up factor (test API / screenshots only) */
+  zoom = 1;
 
   resize(w: number, h: number): void {
     this.w = w;
     this.h = h;
-    this.ppm = h / VIEW_H;
+    this.ppm = (h / VIEW_H) * this.zoom;
   }
   get halfW(): number {
     return this.w / 2 / this.ppm;
@@ -20,7 +22,7 @@ export class Camera {
   follow(tx: number, ty: number, facing: number, dt: number, snap = false): void {
     const lookX = tx + facing * Math.min(2.5, this.halfW * 0.25);
     const goalX = Math.max(this.halfW, Math.min(ARENA_W - this.halfW, lookX));
-    const goalY = ty + VIEW_H * 0.12;
+    const goalY = ty + (VIEW_H * 0.12) / this.zoom;
     const kx = snap ? 1 : 1 - Math.exp(-dt * 4.5);
     const ky = snap ? 1 : 1 - Math.exp(-dt * 3);
     this.x += (goalX - this.x) * kx;

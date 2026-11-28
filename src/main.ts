@@ -52,6 +52,7 @@ export class App {
     this.hud = new Hud(uiRoot, {
       tool: (t) => this.game.setTool(t),
       potion: (p) => (this.game.potion = p),
+      weapon: (w) => (this.game.weapons.weapon = w),
       pause: (open) => {
         this.paused = open;
         if (open) this.input.releaseAll();
@@ -88,12 +89,13 @@ export class App {
   }
 
   newGame(seed: number): void {
-    const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion } : null;
+    const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion, weapon: this.game.weapons.weapon } : null;
     if (this.game) this.game.destroy();
     this.game = new Game({ seed, quality: this.quality });
     if (keepTool) {
       this.game.tool = keepTool.tool;
       this.game.potion = keepTool.potion;
+      this.game.weapons.weapon = keepTool.weapon;
     }
     this.game.particles.setBudget(this.quality.q.particles);
     this.snapCam = true;

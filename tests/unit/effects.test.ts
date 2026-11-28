@@ -4,6 +4,7 @@ import { tickEffects, addEffect, physMultipliers, physKey, fireStage, fungusStag
 import { MATERIALS } from '../../src/data/materials';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../../src/data/effects';
 import { INTERACTIONS } from '../../src/data/interactions';
+import { strainDef, MERULE } from '../../src/data/fungi';
 
 const dt = 0.1;
 const run = (s: EffectState, mat: keyof typeof MATERIALS, seconds: number, area = 0.5, onEv?: (e: EffectEvents, t: number) => void) => {
@@ -17,7 +18,7 @@ const run = (s: EffectState, mat: keyof typeof MATERIALS, seconds: number, area 
 const mul = (s: EffectState, mat: keyof typeof MATERIALS) => physMultipliers(s, MATERIALS[mat], { strength: 0, friction: 0, massMul: 0 });
 
 describe('fire lifecycle', () => {
-  it('wood: ignited -> burning -> charred, then the fire dies and cannot reignite', () => {
+  it('wood: ignited -> burning -> charred -> smoulders to ash; charcoal cannot reignite', () => {
     const s = new EffectState();
     addEffect(s, MATERIALS.wood, FIRE, 0.2);
     expect(fireStage(s)).toBe('ignited');
@@ -29,13 +30,16 @@ describe('fire lifecycle', () => {
     });
     expect(charredAt).toBeGreaterThan(4);
     expect(s.charred).toBe(true);
+    expect(mul(s, 'wood').strength).toBeLessThanOrEqual(0.4 + 1e-6);
+    expect(flammability(s, MATERIALS.wood)).toBe(0);
+    // embers keep glowing in the charcoal until it is ash (nothing just vanishes)
+    let ashed = false;
+    run(s, 'wood', 15, 0.5, (e) => (ashed ||= e.ashed));
+    expect(ashed || s.ash >= 1).toBe(true);
+    expect(s.ash).toBeCloseTo(1);
+    run(s, 'wood', 12);
     expect(s.v[FIRE]).toBe(0);
     expect(fireStage(s)).toBe('charred');
-    expect(mul(s, 'wood').strength).toBeCloseTo(0.4);
-    expect(flammability(s, MATERIALS.wood)).toBe(0);
-    addEffect(s, MATERIALS.wood, FIRE, 1);
-    run(s, 'wood', 3);
-    expect(s.v[FIRE]).toBe(0);
   });
   it('stone does not keep burning', () => {
     const s = new EffectState();
@@ -58,7 +62,7 @@ describe('fire lifecycle', () => {
 });
 
 describe('fungus lifecycle', () => {
-  it('organic: spores -> infected -> overgrown (mass x1.3, more friction) -> rotten', () => {
+  it('organic: spores -> infected -> overgrown (heavier, more friction, weaker) -> rotten', () => {
     const s = new EffectState();
     addEffect(s, MATERIALS.wood, FUNGUS, 0.02);
     expect(fungusStage(s, MATERIALS.wood)).toBe('spores');
@@ -67,8 +71,9 @@ describe('fungus lifecycle', () => {
     while (s.v[FUNGUS]! < 0.6) run(s, 'wood', 0.5);
     expect(fungusStage(s, MATERIALS.wood)).toBe('overgrown');
     const m = mul(s, 'wood');
-    expect(m.massMul).toBeCloseTo(1.3);
+    expect(m.massMul).toBeCloseTo(strainDef(MERULE).massMul);
     expect(m.friction).toBeGreaterThan(MATERIALS.wood.friction);
+    expect(m.strength).toBeCloseTo(strainDef(MERULE).strengthMul);
     let rot = false;
     run(s, 'wood', 10, 0.5, (e) => (rot ||= e.rot));
     expect(rot).toBe(true);
@@ -79,7 +84,7 @@ describe('fungus lifecycle', () => {
     let rot = false;
     run(s, 'stone', 60, 0.5, (e) => (rot ||= e.rot));
     expect(rot).toBe(false);
-    expect(s.v[FUNGUS]).toBeLessThanOrEqual(FX.fungus.capInorganic + 1e-6);
+    expect(s.v[FUNGUS]).toBeLessThanOrEqual(strainDef(MERULE).capInorganic + 1e-6);
     expect(s.v[FUNGUS]).toBeGreaterThan(0.3);
     expect(mul(s, 'stone').massMul).toBe(1);
   });

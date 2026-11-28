@@ -66,11 +66,11 @@ export class Popups {
   }
 }
 
-const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW' };
+const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW', police: 'COP' };
 
 export class Combos {
-  private counts: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0 };
-  private timers: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0 };
+  private counts: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0 };
+  private timers: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0 };
   chainId = 0;
   chainCount = 0;
   chainShown = -1;
@@ -104,7 +104,8 @@ export class Chaos {
 
 export type SoundName =
   | 'explosion' | 'glass' | 'wood' | 'stone' | 'metal' | 'soft' | 'bleat' | 'cluck' | 'moo' | 'waaah'
-  | 'toot' | 'sizzle' | 'zap' | 'splash' | 'throw' | 'hammer' | 'whoosh' | 'pop' | 'bounce' | 'grab' | 'fling' | 'spore' | 'freeze' | 'scream';
+  | 'toot' | 'sizzle' | 'zap' | 'splash' | 'throw' | 'hammer' | 'whoosh' | 'pop' | 'bounce' | 'grab' | 'fling' | 'spore' | 'freeze' | 'scream'
+  | 'gunshot' | 'rifle' | 'rocket' | 'laser' | 'whistle' | 'moan' | 'blub' | 'slash' | 'clang' | 'foom' | 'taser' | 'tweet' | 'crumble';
 
 /** Ring buffer of sound events consumed by the audio layer (no allocation). */
 export class SoundQueue {

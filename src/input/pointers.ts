@@ -124,6 +124,7 @@ export class Input {
     const mode = TOOLS.find((t) => t.id === g.tool)?.mode;
     if (mode === 'throw') g.aimStart();
     else if (mode === 'tap') g.hammer(p.wx, p.wy);
+    else if (mode === 'shoot') g.triggerDown(p.wx, p.wy);
     else if (mode === 'grab') {
       if (g.grabStart(p.wx, p.wy)) {
         this.ui.grabFinger.active = true;
@@ -176,7 +177,7 @@ export class Input {
           this.trackFinger(p);
           g.grabEnd(cancel ? 0 : p.vx, cancel ? 0 : p.vy);
           this.ui.grabFinger.active = false;
-        }
+        } else if (mode === 'shoot') g.triggerUp();
       }
     }
     this.pool.push(p);
@@ -194,6 +195,7 @@ export class Input {
     if (g) {
       g.aimCancel();
       g.grabEnd(0, 0);
+      g.triggerUp();
       g.input.moveX = 0;
       g.input.jump = false;
     }
@@ -234,6 +236,7 @@ export class Input {
       if (p) {
         const mode = TOOLS.find((t) => t.id === g.tool)?.mode;
         if (mode === 'throw') this.updateAim(g, p);
+        else if (mode === 'shoot') g.triggerMove(this.cam.toWorldX(p.x), this.cam.toWorldY(p.y));
         else if (mode === 'grab') {
           this.trackFinger(p);
           g.grabMove(this.cam.toWorldX(p.x), this.cam.toWorldY(p.y));

@@ -62,3 +62,22 @@ body.portrait .rotate {
 }
 .diag pre { margin: 4px 0 0; white-space: pre-wrap; font: inherit; }
 .fatal { position: fixed; inset: 20px; background: #fffaf0; border: 3px solid #2b2622; border-radius: 14px; padding: 16px; font-weight: 700; z-index: 10; }
+/* potion / weapon selectors: a panel under the top bar (11 potions don't fit in the bar on a phone) */
+.hud > .potions {
+  position: absolute; top: calc(max(6px, env(safe-area-inset-top)) + 46px); left: max(8px, env(safe-area-inset-left));
+  max-width: min(560px, calc(100vw - 24px)); flex-wrap: wrap; pointer-events: auto; gap: 6px; padding: 6px 8px;
+}
+.btn.potion { width: auto; min-width: 44px; height: 46px; flex-direction: column; gap: 1px; padding: 2px 5px; }
+.btn.potion .plabel { font-size: 9px; font-weight: 800; line-height: 1; white-space: nowrap; pointer-events: none; }
+.btn.potion .icon { font-size: 18px; font-weight: 900; }
+.btn.potion.fungal .flask { border-radius: 40% 40% 46% 46%; }
+.btn.potion .cap {
+  position: absolute; top: 3px; left: 50%; width: 16px; height: 8px; margin-left: -8px; border-radius: 10px 10px 2px 2px;
+  border: 1.5px solid #2b2622; pointer-events: none;
+}
+.nametag {
+  position: absolute; top: calc(max(6px, env(safe-area-inset-top)) + 46px); left: 50%; transform: translateX(-50%);
+  background: rgba(43,38,34,0.75); color: #fffaf0; font-weight: 800; font-size: 13px; padding: 4px 12px; border-radius: 999px;
+  pointer-events: none; white-space: nowrap;
+}
+.hud > .potions:not(.hidden) ~ .nametag { display: none; }

@@ -8,6 +8,10 @@ export class EffectState {
   scale = 1; // acid shrink
   sporeBurstDone = false;
   exploded = false;
+  /** fungus species (see data/fungi.ts); meaningful while v[FUNGUS] > 0 */
+  strain = 0;
+  /** charred -> ash progress 0..1 (smouldering) */
+  ash = 0;
   // per-tick derived values set by interaction rules
   conductBoost = 1;
   acidDilution = 1;
@@ -20,6 +24,8 @@ export class EffectState {
     this.scale = o.scale;
     this.sporeBurstDone = o.sporeBurstDone;
     this.exploded = false;
+    this.strain = o.strain;
+    this.ash = o.ash;
   }
   reset(): void {
     this.v.fill(0);
@@ -28,6 +34,8 @@ export class EffectState {
     this.scale = 1;
     this.sporeBurstDone = false;
     this.exploded = false;
+    this.strain = 0;
+    this.ash = 0;
     this.conductBoost = 1;
     this.acidDilution = 1;
     this.fungusPaused = false;
@@ -43,7 +51,9 @@ export class EffectEvents {
   explode = false;
   charred = false;
   melted = false;
+  /** smouldered to ash */
+  ashed = false;
   reset(): void {
-    this.steam = this.sporeBurst = this.rot = this.dissolve = this.explode = this.charred = this.melted = false;
+    this.steam = this.sporeBurst = this.rot = this.dissolve = this.explode = this.charred = this.melted = this.ashed = false;
   }
 }

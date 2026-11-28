@@ -408,6 +408,154 @@ export class Audio {
         this.env(g.gain, t, 0.002, 1, 0.12);
         break;
       }
+      case 'gunshot':
+      case 'rifle': {
+        const out = this.out(vol * (name === 'rifle' ? 0.5 : 0.7), pan, 0.3);
+        const bp = this.filt('bandpass', name === 'rifle' ? 1800 : 1200, 0.8);
+        const g = ctx.createGain();
+        this.noiseSrc(bp, t, 0.2, 1.3);
+        bp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.001, 1.2, name === 'rifle' ? 0.08 : 0.14);
+        const g2 = ctx.createGain();
+        const o = this.osc('square', 180, g2, t, 0.08);
+        o.frequency.exponentialRampToValueAtTime(60, t + 0.07);
+        g2.connect(out);
+        this.env(g2.gain, t, 0.001, 0.6, 0.07);
+        break;
+      }
+      case 'rocket': {
+        const out = this.out(vol * 0.6, pan, 1);
+        const bp = this.filt('bandpass', 500, 0.7);
+        bp.frequency.setValueAtTime(300, t);
+        bp.frequency.exponentialRampToValueAtTime(1600, t + 0.6);
+        const g = ctx.createGain();
+        this.noiseSrc(bp, t, 0.9);
+        bp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.02, 1, 0.8);
+        break;
+      }
+      case 'laser': {
+        const out = this.out(vol * 0.25, pan, 0.2);
+        const g = ctx.createGain();
+        const o = this.osc('sawtooth', r(880, 990), g, t, 0.13);
+        o.frequency.exponentialRampToValueAtTime(r(600, 700), t + 0.12);
+        g.connect(out);
+        this.env(g.gain, t, 0.005, 0.6, 0.12);
+        break;
+      }
+      case 'whistle': {
+        // police whistle: trilled high sine
+        const out = this.out(vol * 0.35, pan, 0.6);
+        const g = ctx.createGain();
+        const o = this.osc('sine', 2900, g, t, 0.5);
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 28;
+        const lg = ctx.createGain();
+        lg.gain.value = 180;
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        lfo.start(t);
+        lfo.stop(t + 0.5);
+        g.connect(out);
+        this.env(g.gain, t, 0.01, 1, 0.45);
+        break;
+      }
+      case 'moan': {
+        const out = this.out(vol * 0.35, pan, 1.1);
+        const bp = this.filt('bandpass', 500, 3);
+        bp.connect(out);
+        const g = ctx.createGain();
+        g.connect(bp);
+        const o = this.osc('sawtooth', r(110, 140), g, t, 1);
+        o.frequency.linearRampToValueAtTime(r(80, 95), t + 0.9);
+        this.env(g.gain, t, 0.15, 0.9, 0.85);
+        break;
+      }
+      case 'blub': {
+        const out = this.out(vol * 0.5, pan, 0.4);
+        for (let i = 0; i < 3; i++) {
+          const g = ctx.createGain();
+          const st = t + i * 0.09;
+          const o = this.osc('sine', r(220, 320), g, st, 0.12);
+          o.frequency.exponentialRampToValueAtTime(r(500, 700), st + 0.1);
+          g.connect(out);
+          this.env(g.gain, st, 0.005, 0.8, 0.1);
+        }
+        break;
+      }
+      case 'slash': {
+        const out = this.out(vol * 0.45, pan, 0.3);
+        const hp = this.filt('highpass', 2500);
+        hp.frequency.setValueAtTime(1500, t);
+        hp.frequency.exponentialRampToValueAtTime(6000, t + 0.15);
+        const g = ctx.createGain();
+        this.noiseSrc(hp, t, 0.2);
+        hp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.01, 1, 0.15);
+        break;
+      }
+      case 'clang': {
+        const out = this.out(vol * 0.45, pan, 0.8);
+        for (const fq of [r(1100, 1300), r(2500, 2900), r(3900, 4300)]) {
+          const g = ctx.createGain();
+          this.osc('triangle', fq, g, t, 0.7);
+          g.connect(out);
+          this.env(g.gain, t, 0.001, 0.5, 0.6);
+        }
+        break;
+      }
+      case 'foom': {
+        const out = this.out(vol * 0.8, pan, 0.9);
+        const lp = this.filt('lowpass', 600);
+        lp.frequency.setValueAtTime(2500, t);
+        lp.frequency.exponentialRampToValueAtTime(200, t + 0.7);
+        const g = ctx.createGain();
+        this.noiseSrc(lp, t, 0.8, 0.7);
+        lp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.02, 1.1, 0.7);
+        break;
+      }
+      case 'taser': {
+        const out = this.out(vol * 0.35, pan, 0.5);
+        const g = ctx.createGain();
+        const o = this.osc('square', 55, g, t, 0.45);
+        const mod = this.osc('square', 23, ctx.createGain(), t, 0.45);
+        const mg = ctx.createGain();
+        mg.gain.value = 40;
+        mod.disconnect();
+        mod.connect(mg);
+        mg.connect(o.frequency);
+        g.connect(out);
+        this.env(g.gain, t, 0.002, 0.8, 0.4);
+        break;
+      }
+      case 'tweet': {
+        const out = this.out(vol * 0.25, pan, 0.4);
+        for (let i = 0; i < 2; i++) {
+          const g = ctx.createGain();
+          const st = t + i * 0.12;
+          const o = this.osc('sine', 3200, g, st, 0.09);
+          o.frequency.setValueAtTime(r(2800, 3300), st);
+          o.frequency.exponentialRampToValueAtTime(r(4200, 4800), st + 0.08);
+          g.connect(out);
+          this.env(g.gain, st, 0.005, 0.7, 0.07);
+        }
+        break;
+      }
+      case 'crumble': {
+        const out = this.out(vol * 0.4, pan, 0.6);
+        const lp = this.filt('lowpass', 1200);
+        const g = ctx.createGain();
+        for (let i = 0; i < 4; i++) this.noiseSrc(lp, t + i * 0.06 + r(0, 0.03), 0.08, 0.6);
+        lp.connect(g);
+        g.connect(out);
+        this.env(g.gain, t, 0.01, 0.7, 0.4);
+        break;
+      }
       case 'spore': {
         const out = this.out(vol * 0.35, pan, 0.6);
         const lp = this.filt('lowpass', 800);

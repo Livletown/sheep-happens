@@ -1,6 +1,14 @@
 /** Pooled particle system (struct-of-arrays, fixed capacity, zero allocation per frame). */
 export const P_DOT = 0, P_SHARD = 1, P_SMOKE = 2, P_SPARK = 3, P_FLAME = 4, P_BUBBLE = 5,
-  P_CONFETTI = 6, P_FEATHER = 7, P_WOOL = 8, P_ICE = 9, P_RING = 10, P_DROP = 11, P_SPORE = 12;
+  P_CONFETTI = 6, P_FEATHER = 7, P_WOOL = 8, P_ICE = 9, P_RING = 10, P_DROP = 11, P_SPORE = 12,
+  P_ASH = 13, P_INK = 14, P_CASING = 15, P_BUBBLE_FLOAT = 16;
+
+/** Particle types that settle on the ground (become litter / ash / ink / water) instead of vanishing. */
+const SETTLES = new Uint8Array(17);
+for (const t of [1, 6, 7, 8, 9, 11, 13, 14, 15]) SETTLES[t] = 1;
+/** Types that bounce off the ground. */
+const BOUNCES = new Uint8Array(17);
+for (const t of [0, 1, 6, 9, 11, 15]) BOUNCES[t] = 1;
 
 const colorIndex = new Map<string, number>();
 export const COLORS: string[] = [];
@@ -24,6 +32,8 @@ export class Particles {
   grav: Float32Array; drag: Float32Array;
   type: Uint8Array; col: Uint16Array;
   emitted = 0;
+  /** called when a settling particle comes to rest on the ground (or dies just above it) */
+  land: ((type: number, x: number, col: number, size: number) => void) | null = null;
 
   constructor(cap = 2400) {
     this.cap = cap;
@@ -55,6 +65,9 @@ export class Particles {
     while (i < this.n) {
       const l = this.life[i]! - dt;
       if (l <= 0) {
+        const t = this.type[i]!;
+        // settling particles that run out of life close to the ground still land (nothing vanishes)
+        if (SETTLES[t] && this.land && this.y[i]! - groundAt(this.x[i]!) < 0.6) this.land(t, this.x[i]!, this.col[i]!, this.size[i]!);
         this.kill(i);
         continue;
       }
@@ -63,10 +76,15 @@ export class Particles {
       let vx = this.vx[i]! * d, vy = this.vy[i]! * d + this.grav[i]! * dt;
       let x = this.x[i]! + vx * dt, y = this.y[i]! + vy * dt;
       const t = this.type[i]!;
-      if ((t === P_SHARD || t === P_DOT || t === P_ICE || t === P_CONFETTI || t === P_DROP) && vy < 0) {
+      if ((BOUNCES[t] || SETTLES[t]) && vy < 0) {
         const g = groundAt(x);
         if (y < g) {
           y = g;
+          if (SETTLES[t] && (vy > -3.5 || !BOUNCES[t]) && this.land) {
+            this.land(t, x, this.col[i]!, this.size[i]!);
+            this.kill(i);
+            continue;
+          }
           vy = -vy * 0.3;
           vx *= 0.6;
           this.vrot[i] = this.vrot[i]! * 0.5;

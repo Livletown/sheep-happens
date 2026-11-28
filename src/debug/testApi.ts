@@ -59,6 +59,17 @@ export function installTestApi(app: App): void {
       const c = app.renderer.cam;
       return { x: c.toScreenX(x), y: c.toScreenY(y) };
     },
+    /** close-up camera for screenshots (1 = normal) */
+    zoom(k: number) {
+      app.renderer.cam.zoom = k;
+      app.resize();
+      app.renderer.cam.follow(app.game.player.x, app.game.player.y, app.game.player.facing, 0, true);
+    },
+    /** show the game without the start overlay */
+    begin() {
+      app.started = true;
+      app.hud.hideStart();
+    },
     camera() {
       const c = app.renderer.cam;
       return { x: c.x, y: c.y, ppm: c.ppm, w: c.w, h: c.h };

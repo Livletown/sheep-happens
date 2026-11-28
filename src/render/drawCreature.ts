@@ -5,12 +5,16 @@ import { hash01 } from '../core/rng';
 import type { Creature, CreaturePart, Obj, StatuePart, CreatureType } from '../entities/types';
 import type { Renderer } from './renderer';
 import { mix, shade } from './colors';
+import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
+import { drawMiniShroom } from './drawGround';
+
+type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie';
 
 interface Pal {
   body: string; dark: string; head: string; legs: string; accent: string; outline: string;
 }
 const palCache = new Map<string, Pal>();
-function palette(type: CreatureType, mode: 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice'): Pal {
+function palette(type: CreatureType, mode: Mode): Pal {
   const key = type + mode;
   const hit = palCache.get(key);
   if (hit) return hit;
@@ -22,6 +26,10 @@ function palette(type: CreatureType, mode: 'normal' | 'charred' | 'frozen' | 'we
   else if (mode === 'wet') p = map((s) => shade(s, 0.82));
   else if (mode === 'skeleton') p = { body: '#1d1b1a', dark: '#1d1b1a', head: '#1d1b1a', legs: '#1d1b1a', accent: '#1d1b1a', outline: '#fff7b0' };
   else if (mode === 'ice') p = { ...map((s) => mix(s, '#bfe6fb', 0.7)), outline: '#e8f8ff' };
+  else if (mode === 'crust') p = { ...map((s) => mix(s, '#7a4a26', 0.75)), outline: '#3d220f' };
+  else if (mode === 'husk') p = { ...map((s) => mix(s, '#d9c79a', 0.8)), outline: '#6b5a3a' };
+  else if (mode === 'inked') p = map((s) => mix(s, '#1b1b22', 0.7));
+  else if (mode === 'zombie') p = map((s) => mix(s, '#8f9a5a', 0.35));
   palCache.set(key, p);
   return p;
 }
@@ -53,15 +61,17 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
   ctx.lineWidth = 0.04;
   ctx.strokeStyle = pal.outline;
   if (p.role === 'leg' || p.role === 'arm') {
-    const col = p.role === 'arm' ? (type === 'villager' ? pal.head : pal.legs) : pal.legs;
+    const human = type === 'villager' || type === 'police';
+    const col = p.role === 'arm' ? (human ? pal.head : pal.legs) : pal.legs;
     roundRect(ctx, -p.w / 2, -p.h / 2, p.w, p.h, p.w / 2);
     ctx.fillStyle = col;
     ctx.fill();
     ctx.stroke();
-    if (p.role === 'arm' && type === 'villager') {
-      // sleeve
+    if (p.role === 'arm' && human) {
+      // sleeve (police: long sleeves)
       ctx.fillStyle = pal.body;
-      roundRect(ctx, -p.w / 2 - 0.01, p.h / 2 - 0.2, p.w + 0.02, 0.2, 0.05);
+      const sl = type === 'police' ? 0.34 : 0.2;
+      roundRect(ctx, -p.w / 2 - 0.01, p.h / 2 - sl, p.w + 0.02, sl, 0.05);
       ctx.fill();
       ctx.stroke();
     }
@@ -69,7 +79,7 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
       ctx.fillStyle = '#2b2622';
       ctx.fillRect(-p.w / 2, -p.h / 2, p.w, 0.08);
     }
-    if (p.role === 'leg' && type === 'villager') {
+    if (p.role === 'leg' && (type === 'villager' || type === 'police')) {
       ctx.fillStyle = '#2b2622';
       roundRect(ctx, -p.w / 2 - 0.02 + f * 0.03, -p.h / 2 - 0.02, p.w + 0.06, 0.09, 0.04);
       ctx.fill();
@@ -77,6 +87,15 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
     return;
   }
   if (p.role === 'torso') {
+    if (type === 'sheep' && face.shorn) {
+      // shorn by a sword: a skinny pink sheep (it shivers)
+      const sh = Math.sin(t * 40 + id) * 0.01;
+      roundRect(ctx, -p.w / 2 + 0.12 + sh, -p.h / 2 + 0.1, p.w - 0.24, p.h - 0.18, 0.15);
+      ctx.fillStyle = mix(pal.body, '#f2b8b8', 0.6);
+      ctx.fill();
+      ctx.stroke();
+      return;
+    }
     if (type === 'sheep') {
       ctx.fillStyle = pal.body;
       ctx.beginPath();
@@ -146,7 +165,7 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
       ctx.stroke();
       return;
     }
-    // villager
+    // villager / police
     roundRect(ctx, -p.w / 2, -p.h / 2, p.w, p.h, 0.12);
     ctx.fillStyle = pal.body;
     ctx.fill();
@@ -155,6 +174,20 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
     ctx.fillRect(-p.w / 2, -p.h * 0.18, p.w, 0.08);
     ctx.fillStyle = '#e8c547';
     ctx.fillRect(-0.04, -p.h * 0.18, 0.08, 0.08);
+    if (type === 'police') {
+      // badge, pocket, radio, baton at the belt
+      ctx.fillStyle = pal.accent;
+      ctx.beginPath();
+      ctx.arc(f * 0.1, p.h * 0.18, 0.055, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = pal.outline;
+      ctx.lineWidth = 0.015;
+      ctx.stroke();
+      ctx.fillStyle = '#111827';
+      ctx.fillRect(-f * 0.16 - 0.04, p.h * 0.12, 0.08, 0.14);
+      ctx.fillStyle = '#2b2622';
+      ctx.fillRect(-f * 0.24 - 0.025, -p.h * 0.5, 0.05, 0.34);
+    }
     return;
   }
   // head
@@ -211,6 +244,24 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
     ctx.ellipse(f * p.r * 0.6, -0.09, 0.03, 0.05, 0, 0, Math.PI * 2);
     ctx.fill();
     drawEyes(ctx, f * 0.04, 0.03, f, face, 0.03, pal);
+  } else if (type === 'police') {
+    // police cap with a visor and a badge
+    ctx.fillStyle = '#6b4226';
+    ctx.beginPath();
+    ctx.arc(0, 0.04, p.r, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.fill();
+    ctx.fillStyle = pal.dark;
+    roundRect(ctx, -p.r * 1.0, p.r * 0.45, p.r * 2, 0.2, 0.05);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(f > 0 ? 0 : -p.r * 1.25, p.r * 0.42, p.r * 1.25, 0.06);
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(-0.04, p.r * 0.55, 0.08, 0.08);
+    drawEyes(ctx, f * 0.08, 0.0, f, face, 0.04, pal);
+    // stern moustache
+    ctx.fillStyle = '#4a2f1c';
+    ctx.fillRect(f * 0.02, -0.09, f * 0.15, 0.04);
   } else {
     // villager: hair + hat
     ctx.fillStyle = '#6b4226';
@@ -241,6 +292,8 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
 interface FaceState {
   dead: boolean;
   panic: boolean;
+  zombie: boolean;
+  shorn: boolean;
 }
 
 function drawEyes(ctx: CanvasRenderingContext2D, x: number, y: number, f: number, face: FaceState, r: number, pal: Pal, white = false): void {
@@ -260,6 +313,18 @@ function drawEyes(ctx: CanvasRenderingContext2D, x: number, y: number, f: number
     ctx.fill();
     return;
   }
+  if (face.zombie) {
+    // glowing fungal eyes
+    ctx.fillStyle = '#ffb347';
+    ctx.beginPath();
+    ctx.arc(x, y, r * 1.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff3b0';
+    ctx.beginPath();
+    ctx.arc(x + f * r * 0.2, y, r * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
   ctx.fillStyle = '#ffffff';
   ctx.beginPath();
   ctx.arc(x, y, r * (face.panic ? 1.35 : 1), 0, Math.PI * 2);
@@ -274,23 +339,28 @@ function drawEyes(ctx: CanvasRenderingContext2D, x: number, y: number, f: number
 }
 
 const ORDER: Record<CreaturePart['role'], number> = { arm: 0, leg: 1, torso: 2, head: 3 };
-const FACE: FaceState = { dead: false, panic: false };
-const STATUE_FACE: FaceState = { dead: false, panic: true };
+const FACE: FaceState = { dead: false, panic: false, zombie: false, shorn: false };
+const STATUE_FACE: FaceState = { dead: false, panic: true, zombie: false, shorn: false };
 
 export function drawCreature(R: Renderer, c: Creature, t: number): void {
   const ctx = R.ctx;
   const v = c.fx.v;
   const skeleton = c.skeletonT > 0 && Math.floor(t * 14) % 2 === 0;
-  const mode = skeleton ? 'skeleton' : c.fx.charred ? 'charred' : v[FROZEN]! > 0.35 ? 'frozen' : v[WET]! > 0.3 ? 'wet' : 'normal';
+  const fu = v[FUNGUS]!, strain = c.fx.strain;
+  const mode: Mode = skeleton ? 'skeleton' : c.fx.charred ? 'charred' : v[FROZEN]! > 0.35 ? 'frozen'
+    : strain === COPRIN && fu > 0.5 ? 'inked' : c.zombie > 0 ? 'zombie' : strain === MERULE && fu > 0.75 ? 'crust' : v[WET]! > 0.3 ? 'wet' : 'normal';
   const pal = palette(c.type, mode);
   const face = FACE;
   face.dead = c.dead;
-  face.panic = !c.dead && (c.panicT > 0 || c.state === 'flee' || c.state === 'burnRun' || c.state === 'held');
+  face.zombie = c.zombie > 0 && !c.dead;
+  face.shorn = c.shorn;
+  face.panic = !c.dead && !face.zombie && (c.panicT > 0 || c.state === 'flee' || c.state === 'burnRun' || c.state === 'held');
   let scale = 1;
   if (c.state === 'acidPop') {
     const u = 1 - c.stateT / 1.1;
     scale = Math.max(0.25, 1 - u * 0.75) * (1 + 0.08 * Math.sin(t * 40));
   } else if (v[ACID]! > 0.2) scale = 1 - 0.08 * v[ACID]!;
+  else if (strain === PUFFBALL && fu > 0.4) scale = 1 + (fu - 0.4) * 0.6; // swelling into a balloon
   const cx = c.torso.x, cy = c.torso.y;
   // draw back limbs first
   const parts = c.parts;
@@ -306,29 +376,8 @@ export function drawCreature(R: Renderer, c: Creature, t: number): void {
       if (skeleton) drawBones(ctx, p);
     }
   }
-  // mushroom on the head (fungus)
-  if (v[FUNGUS]! > 0.3 && c.state !== 'acidPop') {
-    const h = c.head;
-    const s = 0.08 + 0.22 * Math.min(1, (v[FUNGUS]! - 0.3) / 0.6);
-    R.xfBody(h.x, h.y, h.angle * 0.5, scale);
-    const top = (h.shape === 'ball' ? h.r : h.h / 2) - 0.02;
-    ctx.fillStyle = '#efe3cf';
-    ctx.strokeStyle = '#2b2622';
-    ctx.lineWidth = 0.03;
-    ctx.fillRect(-s * 0.22, top, s * 0.44, s * 0.9);
-    ctx.strokeRect(-s * 0.22, top, s * 0.44, s * 0.9);
-    ctx.fillStyle = '#d6453a';
-    ctx.beginPath();
-    ctx.arc(0, top + s * 0.9, s, 0, Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(-s * 0.4, top + s * 1.3, s * 0.15, 0, Math.PI * 2);
-    ctx.arc(s * 0.35, top + s * 1.45, s * 0.12, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  // fungus growing on the creature, one look per species
+  if (fu > 0.15 && c.state !== 'acidPop') drawCreatureFungus(R, c, fu, strain, scale, t);
   R.xfWorld();
   // frozen outline sparkle + icicles under torso
   if (v[FROZEN]! > 0.5 && !c.dead) {
@@ -386,6 +435,107 @@ export function drawCreature(R: Renderer, c: Creature, t: number): void {
   }
 }
 
+function drawCreatureFungus(R: Renderer, c: Creature, fu: number, strain: number, scale: number, t: number): void {
+  const ctx = R.ctx, sd = strainDef(strain);
+  const tor = c.torso, h = c.head;
+  const k = Math.min(1, (fu - 0.15) / 0.75);
+  R.xfWorld();
+  const top = (tor.shape === 'ball' ? tor.r : tor.h / 2) * scale;
+  const half = (tor.shape === 'ball' ? tor.r : tor.w / 2) * scale;
+  if (strain === MERULE) {
+    // rusty pancakes with white rims spreading over the body, weeping drops
+    for (let i = 0; i < 2 + Math.round(k * 3); i++) {
+      const px = tor.x + (hash01(c.id, i) - 0.5) * half * 1.6, py = tor.y + (hash01(c.id, i + 7) - 0.4) * top * 1.4;
+      const r = (0.06 + 0.08 * k) * (0.7 + 0.3 * hash01(c.id, i + 3));
+      ctx.fillStyle = sd.stem;
+      ctx.beginPath();
+      ctx.ellipse(px, py, r, r * 0.8, i, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = sd.cap;
+      ctx.beginPath();
+      ctx.ellipse(px, py, r * 0.72, r * 0.58, i, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  if (strain === PUFFBALL) {
+    for (let i = 0; i < 3 + Math.round(k * 3); i++) {
+      const a = (i / 6) * Math.PI * 2 + c.id;
+      const px = tor.x + Math.cos(a) * half * 0.8, py = tor.y + Math.sin(a) * top * 0.8 + top * 0.2;
+      const r = (0.07 + 0.18 * k) * (0.6 + 0.4 * hash01(c.id, i));
+      ctx.fillStyle = sd.cap;
+      ctx.strokeStyle = sd.capDark;
+      ctx.lineWidth = 0.02;
+      ctx.beginPath();
+      ctx.arc(px, py, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    return;
+  }
+  if (strain === CORDYCEPS) {
+    // orange threads; late stage: a stalk erupts from the head
+    if (fu > 0.5) {
+      const hr = h.shape === 'ball' ? h.r : h.h / 2;
+      const len = (fu - 0.5) * 2 * 0.9;
+      ctx.strokeStyle = sd.cap;
+      ctx.lineWidth = 0.07;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(h.x, h.y + hr * 0.6);
+      ctx.quadraticCurveTo(h.x + 0.2 * Math.sin(t * 2 + c.id), h.y + hr + len * 0.6, h.x - c.facing * 0.1, h.y + hr + len);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = sd.capDark;
+      ctx.beginPath();
+      ctx.ellipse(h.x - c.facing * 0.1, h.y + hr + len, 0.06, 0.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+  if (strain === ARMILLAIRE) {
+    // a cluster of honey mushrooms on the back; roots down into the ground when rooted
+    const bx = tor.x - c.facing * half * 0.6, by = tor.y + top * 0.9;
+    for (let i = 0; i < 1 + Math.round(k * 3); i++) drawMiniShroom(ctx, strain, bx + (i - 1) * 0.12, by - 0.02, 0.1 + 0.06 * k, sd.cap, sd.capDark, sd.stem);
+    if (c.root) {
+      ctx.strokeStyle = '#3a2616';
+      ctx.lineWidth = 0.035;
+      ctx.beginPath();
+      for (let i = -1; i <= 1; i++) {
+        ctx.moveTo(tor.x + i * 0.12, tor.y - top);
+        ctx.quadraticCurveTo(tor.x + i * 0.3, tor.y - top - 0.3, tor.x + i * 0.4, tor.y - top - c.standH - 0.05);
+      }
+      ctx.stroke();
+    }
+    return;
+  }
+  if (strain === COPRIN) {
+    const ph = (t * 1.2 + c.id * 0.3) % 1;
+    ctx.fillStyle = '#1b1b22';
+    for (let i = 0; i < 1 + Math.round(k * 2); i++) {
+      ctx.beginPath();
+      ctx.arc(tor.x + (hash01(c.id, i) - 0.5) * half, tor.y - top - ((ph + i * 0.3) % 1) * 0.4, 0.03, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawMiniShroom(ctx, strain, h.x, h.y + (h.shape === 'ball' ? h.r : h.h / 2) - 0.03, 0.09 + 0.07 * k, sd.cap, sd.capDark, sd.stem);
+    return;
+  }
+  if (strain === AMADOU) {
+    const bx = tor.x - c.facing * half, by = tor.y + top * 0.2;
+    const bw = 0.1 + 0.12 * k;
+    ctx.fillStyle = sd.cap;
+    ctx.strokeStyle = sd.capDark;
+    ctx.lineWidth = 0.02;
+    ctx.beginPath();
+    ctx.moveTo(bx, by + bw * 0.5);
+    ctx.quadraticCurveTo(bx - c.facing * bw * 1.4, by + bw * 0.45, bx - c.facing * bw * 1.2, by - bw * 0.1);
+    ctx.lineTo(bx, by - bw * 0.15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+}
+
 function drawBones(ctx: CanvasRenderingContext2D, p: PartLike): void {
   ctx.strokeStyle = '#fff7e0';
   ctx.fillStyle = '#fff7e0';
@@ -423,7 +573,7 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
   const st = o.statue;
   if (!st) return;
   const ctx = R.ctx;
-  const pal = palette(st.type, 'ice');
+  const pal = palette(st.type, st.kind === 'ice' ? 'ice' : st.kind);
   const face = STATUE_FACE;
   const co = Math.cos(o.angle), si = Math.sin(o.angle);
   const parts: StatuePart[] = st.parts;
@@ -433,6 +583,30 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
       const wx = o.x + p.lx * co - p.ly * si, wy = o.y + p.lx * si + p.ly * co;
       R.xfBody(wx, wy, p.la + o.angle);
       drawPart(ctx, st.type, p, pal, st.facing, face, 0, o.id);
+    }
+  }
+  if (st.kind === 'husk') {
+    // the fungus that ate it: a cordyceps stalk out of the head, or honey caps (armillaire)
+    const head = parts.find((q) => q.role === 'head');
+    if (!head) return;
+    const hx = o.x + head.lx * co - head.ly * si, hy = o.y + head.lx * si + head.ly * co;
+    const sd = strainDef(st.strain);
+    R.xfWorld();
+    if (st.strain === CORDYCEPS) {
+      ctx.strokeStyle = sd.cap;
+      ctx.lineWidth = 0.08;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hx, hy);
+      ctx.quadraticCurveTo(hx + 0.25, hy + 0.6, hx + 0.05, hy + 1.1);
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = sd.capDark;
+      ctx.beginPath();
+      ctx.ellipse(hx + 0.05, hy + 1.1, 0.08, 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      for (let i = 0; i < 4; i++) drawMiniShroom(ctx, st.strain, hx + (i - 1.5) * 0.14, hy + 0.1, 0.13, sd.cap, sd.capDark, sd.stem);
     }
   }
 }

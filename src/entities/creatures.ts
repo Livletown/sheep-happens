@@ -4,17 +4,24 @@
  * torque and walking forces, and animates the legs with joint motors.
  */
 import RAPIER from '@dimforge/rapier2d-compat';
-import { ARENA_W, CREATURE_CAP, CREATURE_TARGET, DT, G_CREATURE, G_GROUND, G_OBJ, G_PLAYER, G_PROJ, KILL_Y, groups, MAX_DV } from '../core/config';
+import { ARENA_W, CREATURE_CAP, CREATURE_TARGET, DT, GRAVITY, G_CREATURE, G_GROUND, G_OBJ, G_PLAYER, G_PROJ, KILL_Y, groups, MAX_DV } from '../core/config';
 import { clamp, finite, wrapAngle } from '../core/math';
-import { CREATURES, CREATURE_TYPES, type CreatureDef } from '../data/creatures';
+import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
+import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
+import { weaponDef } from '../data/tools';
+import { CRIME } from './police';
+import { L_CONFETTI } from './ground';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MATERIALS } from '../data/materials';
 import { EffectState, EffectEvents } from '../effects/state';
 import { tickEffects } from '../effects/tick';
 import { convexHull, recenter } from '../fracture/geometry';
-import { color, P_CONFETTI, P_FEATHER, P_WOOL, P_SMOKE, P_FLAME, P_BUBBLE, P_SPORE, P_RING } from '../fx/particles';
+import { color, P_CONFETTI, P_FEATHER, P_WOOL, P_SMOKE, P_FLAME, P_BUBBLE, P_SPORE, P_RING, P_ASH, P_INK, P_DROP } from '../fx/particles';
 import type { Game } from '../game';
 import type { Creature, CreaturePart, CreatureType, DeathKind, Ent, StatueData, StatuePart } from './types';
+import type { Shooter } from '../tools/weapons';
+
+const COP_LINES = ['STOP!', 'POLICE!', 'FREEZE!', 'HALT!', 'HANDS UP!'];
 
 const SCR = { x: 0, y: 0 };
 const FLESH = MATERIALS.flesh;
@@ -50,9 +57,9 @@ export class CreatureSystem {
   pickType(): CreatureType {
     const R = this.g.rng;
     let total = 0;
-    for (const t of CREATURE_TYPES) total += CREATURES[t].weight;
+    for (const t of CIVILIAN_TYPES) total += CREATURES[t].weight;
     let r = R.range(0, total);
-    for (const t of CREATURE_TYPES) {
+    for (const t of CIVILIAN_TYPES) {
       r -= CREATURES[t].weight;
       if (r <= 0) return t;
     }
@@ -61,7 +68,8 @@ export class CreatureSystem {
 
   spawn(type: CreatureType, x: number, enteringFrom: number): Creature | null {
     const g = this.g;
-    if (this.list.length >= CREATURE_CAP) return null;
+    // police may exceed the civilian cap a little (they come for you)
+    if (this.list.length >= CREATURE_CAP + (type === 'police' ? 4 : 0)) return null;
     const def = CREATURES[type];
     if (!g.ensureRoom(def.parts.length)) return null;
     let legH = 0, hipY = 0;
@@ -77,7 +85,8 @@ export class CreatureSystem {
       fx: new EffectState(), hp: def.hp, maxHp: def.hp, state: 'wander', stateT: 0, limpT: 0, dir: enteringFrom || 0, facing: enteringFrom || (g.rng.chance(0.5) ? 1 : -1),
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
-      mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0,
+      mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -123,6 +132,7 @@ export class CreatureSystem {
   remove(c: Creature): void {
     if (!c.alive) return;
     c.alive = false;
+    c.root = null; // removed by Rapier together with the torso body
     const g = this.g;
     if (g.grab && g.grab.ent === c) g.grab = null;
     for (const p of c.parts) {
@@ -161,10 +171,12 @@ export class CreatureSystem {
       const t = c.torso.body;
       const active = !c.dead && c.state !== 'limp' && c.state !== 'held' && c.state !== 'acidPop';
       const frozen = c.fx.v[FROZEN]! >= FX.frozen.brittleAt;
+      this.softLimits(c);
       if (!active) {
         this.motors(c, false, 0);
         continue;
       }
+      this.holdHead(c);
       // hover spring: keep torso at standing height
       const tp = t.translation(SCR);
       const tx = tp.x, ty = tp.y;
@@ -204,15 +216,62 @@ export class CreatureSystem {
       let speed = 0;
       if (!frozen) {
         const def = this.def(c);
-        const sp = c.state === 'flee' || c.state === 'burnRun' ? def.fleeSpeed * (c.state === 'burnRun' ? 1.25 : 1) : def.speed;
-        speed = c.dir * sp * (c.fx.v[FUNGUS]! > 0.5 ? 0.6 : 1);
-        const acc = supported ? 14 : 2.5;
+        const chasing = c.type === 'police' && this.g.wanted.stars > 0 && c.zombie <= 0;
+        const sp = c.state === 'flee' || c.state === 'burnRun' || chasing ? def.fleeSpeed * (c.state === 'burnRun' ? 1.25 : 1) : def.speed;
+        const fu = c.fx.v[FUNGUS]!;
+        const slow = fu > 0.2 ? 1 - (1 - strainDef(c.fx.strain).slow) * fu : 1;
+        speed = c.dir * sp * slow * (c.zombie > 0 ? 0.75 : 1);
+        const acc = supported ? 14 * (1 - 0.88 * c.slip) : 2.5;
         const dvx = clamp(speed - v.x, -acc * dt, acc * dt);
         t.applyImpulse({ x: m * dvx, y: 0 }, true);
         if (c.dir !== 0 && c.dir !== c.facing && supported && Math.abs(a) < 0.5 && g.time - c.lastTurn > 0.7) this.turn(c);
       }
       this.motors(c, !frozen, frozen ? 0 : Math.abs(v.x));
     }
+  }
+
+  /**
+   * Joint limits, enforced here as a stiff one-sided spring. Rapier's revolute limits are not usable:
+   * JointData.limits is ignored and setLimits() measures the angle with an offset that depends on the
+   * mirrored anchors, which pinned heads of right-facing creatures to the limit (the "falling heads").
+   */
+  private softLimits(c: Creature): void {
+    const t = c.torso.body, tr = t.rotation(), tw = t.angvel();
+    const def = this.def(c);
+    for (let i = 0; i < c.parts.length; i++) {
+      const p = c.parts[i]!;
+      if (p.role === 'torso') continue;
+      const lim = def.parts[i]!.lim;
+      const b = p.body;
+      const rel = wrapAngle(b.rotation() - tr);
+      const ex = rel > lim ? rel - lim : rel < -lim ? rel + lim : 0;
+      if (ex === 0) continue;
+      const relW = b.angvel() - tw;
+      const I = b.principalInertia() + b.mass() * 0.04;
+      // only damp motion that pushes further past the limit
+      const dampW = relW * ex > 0 ? relW : 0;
+      const tau = clamp(-ex * 900 - dampW * 40, -900, 900) * I * DT;
+      b.applyTorqueImpulse(tau, true);
+      t.applyTorqueImpulse(-tau, true);
+    }
+  }
+
+  /**
+   * Conscious creatures hold their head up: gravity compensation plus a PD torque towards the
+   * neutral pose (or a nod). Joint motors alone were far too weak, so heads sagged onto the limit.
+   */
+  private holdHead(c: Creature): void {
+    const h = c.head.body, t = c.torso.body;
+    const m = h.mass();
+    h.applyImpulse({ x: 0, y: -GRAVITY * m * DT }, true);
+    const zombie = c.zombie > 0;
+    const nod = c.fx.v[FUNGUS]! > 0.5 || zombie ? Math.sin(this.g.time * (zombie ? 2.5 : 4) + c.id) * (zombie ? 0.3 : 0.35) : 0;
+    const err = wrapAngle(h.rotation() - t.rotation() - nod);
+    const relW = h.angvel() - t.angvel();
+    const I = h.principalInertia() + m * 0.04;
+    const tau = clamp(-err * 260 - relW * 26, -400, 400) * I * DT;
+    h.applyTorqueImpulse(tau, true);
+    t.applyTorqueImpulse(-tau, true);
   }
 
   /** Mirror the ragdoll so it faces the other way (parts + joints). */
@@ -256,19 +315,19 @@ export class CreatureSystem {
       const j = p.joint;
       if (!j) continue;
       if (!on) {
-        j.configureMotorPosition(0, 0, 0.02);
+        if (p.role !== 'head') j.configureMotorPosition(0, 0, 0.02);
         continue;
       }
       if (p.role === 'leg') {
         const tgt = speed > 0.2 ? Math.sin(c.phase + (p.side > 0 ? Math.PI : 0)) * 0.55 : 0;
         j.configureMotorPosition(tgt, 6, 0.5);
       } else if (p.role === 'arm') {
-        const tgt = panic ? Math.sin(g.time * 17 + p.side * 1.7 + c.id) * 2.2 : Math.sin(c.phase + (p.side > 0 ? 0 : Math.PI)) * 0.4 * Math.min(1, speed);
-        j.configureMotorPosition(tgt, 2.5, 0.15);
-      } else if (p.role === 'head') {
-        const tgt = c.fx.v[FUNGUS]! > 0.5 ? Math.sin(g.time * 4 + c.id) * 0.35 : 0;
-        j.configureMotorPosition(tgt, 4, 0.3);
+        let tgt = panic ? Math.sin(g.time * 17 + p.side * 1.7 + c.id) * 2.2 : Math.sin(c.phase + (p.side > 0 ? 0 : Math.PI)) * 0.4 * Math.min(1, speed);
+        // zombies shamble with their arms stretched forward; police point while chasing
+        if (c.zombie > 0) tgt = c.facing * 1.45 + Math.sin(g.time * 3 + p.side) * 0.12;
+        j.configureMotorPosition(tgt, c.zombie > 0 ? 6 : 2.5, 0.15);
       }
+      // the head has no motor: holdHead() keeps it up (motors measure the angle with an offset)
     }
   }
 
@@ -365,27 +424,40 @@ export class CreatureSystem {
           if (v[FIRE]! > 0.05) this.damage(c, 11 * v[FIRE]! * dt, 'fire', false);
           if (v[ACID]! > 0.05) this.damage(c, 18 * v[ACID]! * dt, 'acid', false);
           if (v[FROZEN]! >= 0.8) this.damage(c, 12 * dt, 'frozen', false);
-          if (v[FUNGUS]! > 0.05) this.damage(c, 2.5 * v[FUNGUS]! * dt, 'fungus', false);
-          if (elecBefore >= 0.3 && c.hitCd <= 0) {
+          if (v[FUNGUS]! > 0.05) {
+            const sd = strainDef(c.fx.strain);
+            if (sd.damage > 0) this.damage(c, sd.damage * v[FUNGUS]! * dt, 'fungus', false);
+          }
+          // the damage above can have killed it into a statue (bodies removed)
+          if (c.alive) this.strainTick(c, dt);
+          if (elecBefore >= 0.3 && c.hitCd <= 0 && c.alive) {
             c.hitCd = 0.45;
             c.skeletonT = 0.25;
             this.damage(c, 30 * elecBefore, 'elec', false);
             if (!c.dead) this.limp(c, 0.9);
             g.sound('zap', c.x, 0.6);
           }
-          if (ev.rot && !c.dead) this.die(c, 'fungus');
-          if (v[FIRE]! > 0.3 && c.state === 'wander') this.flee(c, c.x - c.facing, 2);
+          if (ev.rot && !c.dead && c.alive) this.matureOn(c);
+          if (v[FIRE]! > 0.3 && c.state === 'wander' && c.alive) this.flee(c, c.x - c.facing, 2);
         }
         if (ev.steam) g.steam(c.x, c.y + 0.4);
+        if (!c.alive) continue;
         this.visuals(c);
-      }
-      if (c.dead) continue;
+      } else if (c.gscale !== 1) this.setGravity(c, 1);
+      if (c.dead || !c.alive) continue;
       // brain
       if (c.fearPlayerT > 0) c.fearPlayerT -= dt;
       if (c.voiceT > 0) c.voiceT -= dt;
       else {
         c.voiceT = g.rng.range(6, 16) * (c.state === 'flee' ? 0.35 : 1);
         g.sound(this.def(c).voice, c.x, c.state === 'flee' ? 0.7 : 0.35);
+      }
+      if (c.zombie > 0) {
+        this.zombieBrain(c, dt);
+        continue;
+      }
+      if (c.type === 'police' && c.state !== 'limp' && c.state !== 'held' && c.state !== 'burnRun') {
+        if (this.policeBrain(c, dt)) continue;
       }
       if (c.state === 'flee') {
         c.fleeT -= dt;
@@ -396,11 +468,12 @@ export class CreatureSystem {
       } else if (c.state === 'wander') {
         this.wander(c, dt);
         if (c.fearPlayerT > 0 && Math.abs(g.player.x - c.x) < 6) this.flee(c, g.player.x, 1.5);
-        // fear fire nearby
+        // fear fire and zombies nearby
         this.hbuf.length = 0;
-        if (g.burningCount > 0) g.near(c.x, c.y, 3, this.hbuf);
+        g.near(c.x, c.y, 3.2, this.hbuf);
         for (const h of this.hbuf) {
-          if (h !== c && h.fx.v[FIRE]! >= FX.fire.burningAt && Math.abs(h.x - c.x) < 3) {
+          if (h === c || Math.abs(h.x - c.x) > 3) continue;
+          if (h.fx.v[FIRE]! >= FX.fire.burningAt || (h.kind === 'creature' && h.zombie > 0 && !h.dead)) {
             this.flee(c, h.x, 2.5);
             break;
           }
@@ -412,11 +485,286 @@ export class CreatureSystem {
     if (this.spawnT <= 0) {
       this.spawnT = g.rng.range(3.5, 7);
       // reinforcements only when there is room (never pop debris to make space for them)
-      if (this.list.length < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20) {
+      if (this.civilians < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20) {
         const left = g.rng.chance(0.5);
         this.spawn(this.pickType(), left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
       }
     }
+    if (this.list.some((c) => !c.alive)) this.list = this.list.filter((c) => c.alive);
+    // the police come when you are wanted (from the edge closest to you)
+    this.copT -= dt;
+    if (this.copT <= 0 && this.policeEnabled) {
+      this.copT = 2.2;
+      if (this.cops < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10) {
+        const left = g.player.x < ARENA_W / 2;
+        const c = this.spawn('police', left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
+        if (c) {
+          g.sound('whistle', c.x, 0.9);
+          g.popups.add(COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
+        }
+      }
+    }
+  }
+
+  get civilians(): number {
+    let n = 0;
+    for (const c of this.list) if (c.alive && c.type !== 'police') n++;
+    return n;
+  }
+  get cops(): number {
+    let n = 0;
+    for (const c of this.list) if (c.alive && c.type === 'police' && !c.dead && c.zombie <= 0) n++;
+    return n;
+  }
+  copT = 2;
+  /** off in headless tests that run without creatures */
+  policeEnabled = true;
+
+  // ------------------------------------------------------------------ fungus species on creatures
+
+  setGravity(c: Creature, s: number): void {
+    const q = Math.round(s * 10) / 10;
+    if (q === c.gscale) return;
+    c.gscale = q;
+    for (const p of c.parts) p.body.setGravityScale(q, true);
+  }
+
+  private strainTick(c: Creature, dt: number): void {
+    const g = this.g, fu = c.fx.v[FUNGUS]!, R = g.rng;
+    const strain = c.fx.strain;
+    if (c.gscale !== 1 && (strain !== PUFFBALL || fu < 0.5)) this.setGravity(c, 1);
+    if (c.zombie > 0 && (strain !== CORDYCEPS || fu < 0.2)) {
+      c.zombie = 0; // cured (fire burns the fungus out)
+      c.state = 'wander';
+    }
+    if (c.root && (strain !== ARMILLAIRE || fu < 0.3)) this.unroot(c);
+    if (fu < 0.05) return;
+    switch (strain) {
+      case CORDYCEPS:
+        if (fu >= 0.3 && c.zombie <= 0) {
+          c.zombie = 1;
+          c.state = 'wander';
+          c.enteringFrom = 0;
+          g.sound('moan', c.x, 0.7);
+          g.popups.add('BRAAAINS…', c.x, c.y + 1.3, '#ffb347', 0.7, 1.2);
+        }
+        break;
+      case PUFFBALL:
+        if (fu >= 0.5) {
+          // swells up like a balloon and floats away, legs dangling
+          this.setGravity(c, 1 - (fu - 0.5) * 2.9);
+          if (c.gscale < 0.4) {
+            if (c.state !== 'limp') g.sound(this.def(c).voice, c.x, 0.6);
+            c.state = 'limp';
+            c.limpT = Math.max(c.limpT, 0.6);
+            c.panicT = 1;
+          }
+        }
+        break;
+      case ARMILLAIRE:
+        if (fu >= 0.5 && !c.root && c.state !== 'held') this.rootDown(c);
+        if (c.root && R.chance(0.15)) c.dir = R.sign(); // struggles against the roots
+        break;
+      case MERULE:
+        if (fu > 0.4 && R.chance(0.3)) g.particles.emit(P_DROP, c.x + R.range(-0.3, 0.3), c.y, 0, -0.4, 0.8, 0.045, color('#8fc6ff'), -12, 0.2);
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** The fungus on a creature reached maturity. */
+  private matureOn(c: Creature): void {
+    const g = this.g;
+    const sd = strainDef(c.fx.strain);
+    switch (sd.creature) {
+      case 'crust':
+      case 'zombie':
+      case 'rooted':
+        this.die(c, 'fungus');
+        return;
+      case 'ink':
+        this.die(c, 'fungus');
+        return;
+      case 'balloon':
+        // POP: a big spore cloud, and down it comes
+        g.gases.add('spore', c.x, c.y, 1.8, 6, PUFFBALL, 0.7);
+        g.popups.add('POP!', c.x, c.y + 1, '#f4f0e6', 1, 0.9);
+        g.sound('pop', c.x, 1);
+        g.sound('spore', c.x, 0.8);
+        c.fx.v[FUNGUS] = 0;
+        this.setGravity(c, 1);
+        this.limp(c, 1.5);
+        g.chaos.add(4);
+        return;
+      case 'tinder': {
+        // the tinder brackets fall off its back
+        const fx = g.scratchFx;
+        fx.reset();
+        fx.v[FUNGUS] = 0.2;
+        fx.strain = AMADOU;
+        const pts: number[] = [];
+        for (let i = 0; i <= 6; i++) pts.push(Math.cos((i / 6) * Math.PI) * 0.22, Math.sin((i / 6) * Math.PI) * 0.15);
+        const { poly } = recenter(convexHull(pts));
+        g.createObj('amadou', poly, c.x - c.facing * 0.3, c.y + 0.3, 0, 'bracket', { vx: -c.facing * 1.5, vy: 1.5, fx });
+        c.fx.v[FUNGUS] = sd.afterMature;
+        return;
+      }
+    }
+  }
+
+  private rootDown(c: Creature): void {
+    const g = this.g;
+    const t = c.torso;
+    const gx = t.x, gy = g.terrain.groundAt(gx);
+    const len = Math.max(0.3, (t.y - gy) * 1.02);
+    c.root = g.world.createImpulseJoint(RAPIER.JointData.rope(len, { x: 0, y: 0 }, { x: gx, y: gy }), t.body, g.groundBody, true);
+    g.popups.add('ROOTED!', c.x, c.y + 1.2, '#d9a326', 0.7, 1);
+    g.sound(this.def(c).voice, c.x, 0.7);
+  }
+
+  private unroot(c: Creature): void {
+    if (!c.root) return;
+    if (c.alive) this.g.world.removeImpulseJoint(c.root, true);
+    c.root = null;
+  }
+
+  /** Cordyceps zombies: shamble after the nearest healthy creature and infect it; in the end, climb. */
+  private zombieBrain(c: Creature, dt: number): void {
+    const g = this.g;
+    const fu = c.fx.v[FUNGUS]!;
+    if (c.voiceT <= 0) {
+      c.voiceT = g.rng.range(3, 7);
+      g.sound('moan', c.x, 0.45);
+    }
+    if (fu > 0.85) {
+      // "summit disease": walk to the highest ground nearby, then stay there
+      let bx = c.x, by = -Infinity;
+      for (let x = Math.max(2, c.x - 10); x <= Math.min(ARENA_W - 2, c.x + 10); x += 1) {
+        const y = g.terrain.groundAt(x);
+        if (y > by + 0.05) {
+          by = y;
+          bx = x;
+        }
+      }
+      c.targetX = bx;
+      c.dir = Math.abs(bx - c.x) < 0.5 ? 0 : bx > c.x ? 1 : -1;
+      return;
+    }
+    let best: Creature | null = null, bd = 12;
+    for (const o of this.list) {
+      if (o === c || !o.alive || o.dead || o.zombie > 0) continue;
+      const d = Math.abs(o.x - c.x);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    const tx = best ? best.x : Math.abs(g.player.x - c.x) < 9 ? g.player.x : c.x + c.facing * 3;
+    c.dir = Math.abs(tx - c.x) < 0.3 ? 0 : tx > c.x ? 1 : -1;
+    if (best && bd < 0.95 && Math.abs(best.y - c.y) < 1.2) {
+      g.fungi.infect(best.fx, FLESH, CORDYCEPS, 0.12);
+      if (best.state !== 'flee') this.flee(best, c.x, 2);
+      if (g.rng.chance(0.3)) g.sound('moan', c.x, 0.6);
+    }
+    if (!best && Math.abs(g.player.x - c.x) < 0.9 && Math.abs(g.player.y - c.y) < 1.4 && c.batonCd <= 0) {
+      c.batonCd = 1.5;
+      g.player.bonk(Math.sign(g.player.x - c.x) || 1);
+      g.popups.add('SPORES…', c.x, c.y + 1.3, '#ffb347', 0.7, 1);
+    }
+    if (c.batonCd > 0) c.batonCd -= dt;
+  }
+
+  /**
+   * Police: chase the player while you are wanted, baton at close range, shoot from 2 stars on
+   * (tasers from 3 stars). When the heat is off they walk back to the edge and leave.
+   * Returns true when it handled the creature this tick.
+   */
+  private policeBrain(c: Creature, dt: number): boolean {
+    const g = this.g, R = g.rng;
+    if (c.batonCd > 0) c.batonCd -= dt;
+    if (c.shootCd > 0) c.shootCd -= dt;
+    const stars = g.wanted.stars;
+    if (stars === 0) {
+      // off duty: walk out and leave
+      const edge = c.x < ARENA_W / 2 ? 0.8 : ARENA_W - 0.8;
+      c.dir = edge > c.x ? 1 : -1;
+      c.state = 'wander';
+      if (c.x < 1.6 || c.x > ARENA_W - 1.6) this.remove(c);
+      return true;
+    }
+    // panicking (fire nearby, burning) overrides duty
+    if (c.state === 'flee' && c.fleeT > 0) return false;
+    const p = g.player;
+    const dx = p.x - c.x, dy = p.y - c.y;
+    const adx = Math.abs(dx);
+    c.state = 'wander';
+    c.enteringFrom = 0;
+    if (adx < 0.95 && Math.abs(dy) < 1.6) {
+      c.dir = 0;
+      if (c.facing !== Math.sign(dx) && Math.abs(dx) > 0.1) this.turn(c);
+      if (c.batonCd <= 0) {
+        c.batonCd = 1.4;
+        p.bonk(Math.sign(dx) || 1);
+        g.popups.add('BONK!', p.x, p.y + 1.3, '#9fc3ff', 0.8, 0.7);
+      }
+      return true;
+    }
+    // keep a little distance to shoot when armed (2+ stars), otherwise close in
+    const want = stars >= 2 ? 5 : 0.6;
+    c.dir = adx > want ? Math.sign(dx) : adx < want - 2 && stars >= 2 ? -Math.sign(dx) : 0;
+    if (c.dir !== 0 && c.dir !== c.facing && g.time - c.lastTurn > 0.5) this.turn(c);
+    if (stars >= 2 && adx < 16 && c.shootCd <= 0 && Math.abs(c.torso.angle) < 0.6) {
+      c.shootCd = R.range(1.0, 1.8) / (1 + (stars - 2) * 0.25);
+      const hx = c.torso.x + c.facing * 0.45, hy = c.torso.y + 0.25;
+      const ax = p.x - hx, ay = p.y + 0.2 - hy, l = Math.hypot(ax, ay) || 1;
+      const w = weaponDef(1);
+      const taser = stars >= 3 && R.chance(0.5);
+      g.weapons.fire(hx, hy, ax / l, ay / l, { ...w, spread: 0.08, damage: 8 }, 'police', c.torso.body, taser);
+      g.sound(taser ? 'taser' : 'gunshot', c.x, 0.6);
+      if (R.chance(0.3)) g.popups.add(COP_LINES[R.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.7, 0.9);
+    }
+    return true;
+  }
+
+  /** A bullet or laser hit. */
+  shot(c: Creature, hurt: number, who: Shooter): void {
+    if (!c.alive) return;
+    c.hitCd = 0.1;
+    this.damage(c, hurt, 'impact');
+    if (who === 'player') {
+      g_addCrime(this.g, c, hurt);
+      c.fearPlayerT = 6;
+    }
+    if (!c.dead && this.g.rng.chance(0.35)) this.limp(c, 0.8);
+    if (!c.dead && c.type !== 'police') this.flee(c, this.g.player.x, 3);
+  }
+
+  /** Sword: knock back, hurt, shear sheep. Never dismembers. */
+  swordHit(sx: number, sy: number, R: number, dx: number, dy: number): number {
+    let hits = 0;
+    const g = this.g;
+    for (const c of this.list) {
+      if (!c.alive) continue;
+      const ox = c.x - sx, oy = c.y - sy, d = Math.hypot(ox, oy);
+      if (d > R + 0.4 || (d > 0.3 && (ox * dx + oy * dy) / d < 0.1)) continue;
+      hits++;
+      for (const p of c.parts) {
+        const m = p.body.mass();
+        p.body.applyImpulse({ x: dx * 7 * m, y: (dy * 5 + 3) * m }, true);
+      }
+      c.hitCd = 0.25;
+      g.weapons.shear(c);
+      this.damage(c, 30, 'impact');
+      g_addCrime(g, c, 30);
+      if (!c.dead) {
+        this.limp(c, 1.2);
+        c.fleeT = 4;
+        c.fleeX = g.player.x;
+        c.panicT = 2;
+      }
+    }
+    return hits;
   }
 
   private wander(c: Creature, dt: number): void {
@@ -509,11 +857,13 @@ export class CreatureSystem {
     if (c.dead || amount <= 0) return;
     // a hit while frozen solid shatters the ice statue
     if (src === 'impact' && c.fx.v[FROZEN]! >= FX.frozen.brittleAt) {
-      amount *= 2;
+      // frozen solid: a real blow shatters it at once
+      amount = amount >= 20 && c.fx.v[FROZEN]! >= 0.8 ? c.hp + 1 : amount * 2;
       src = 'frozen';
     }
     c.hp -= amount;
     c.lastSource = src;
+    if (c.type === 'police' && src !== 'impact') this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
     if (scream && amount > 8) this.g.sound(this.def(c).voice, c.x, 0.8);
     if (c.hp <= 0) {
       if (src === 'fire') {
@@ -534,18 +884,22 @@ export class CreatureSystem {
     const g = this.g;
     g.stats.deaths++;
     g.chaos.add(10);
+    g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
     const combo = g.combos.kill(c.type);
     if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     if (kind === 'frozen') {
       c.dead = true;
       c.deathKind = 'frozen';
-      this.makeStatue(c);
+      this.makeStatue(c, 'ice');
       return;
     }
     if (kind === 'fungus') {
       c.dead = true;
       c.deathKind = 'fungus';
-      this.makeMushroom(c);
+      const mode = strainDef(c.fx.strain).creature;
+      if (mode === 'ink') this.inkMelt(c);
+      else if (mode === 'zombie' || mode === 'rooted') this.makeStatue(c, 'husk');
+      else this.makeStatue(c, 'crust');
       return;
     }
     if (kind === 'acid') {
@@ -570,6 +924,7 @@ export class CreatureSystem {
     this.flop(c, 1);
     if (kind === 'elec') c.skeletonT = 0.9;
     if (!counted) {
+      g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
       g.stats.deaths++;
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
@@ -600,46 +955,57 @@ export class CreatureSystem {
     return { pts: hull, parts, cx, cy, a: 0 };
   }
 
-  private makeStatue(c: Creature): void {
+  /**
+   * The creature's pose kept as an object: an ice statue (frozen), a brown mérule crust, or a
+   * papery fungal husk (cordyceps stalk / armillaire caps) that keeps fruiting and rotting.
+   */
+  private makeStatue(c: Creature, kind: 'ice' | 'crust' | 'husk'): void {
     const g = this.g;
     const snap = this.snapshotHull(c);
     const { poly } = recenter(snap.pts);
-    const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts };
+    const strain = c.fx.strain;
+    const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts, kind, strain, sporeT: 2 };
     const lv = c.torso.body.linvel();
     this.remove(c);
     const fx = new EffectState();
-    fx.v[FROZEN] = 1;
-    const o = g.createObj('ice', poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue });
-    g.iceBurst(snap.cx, snap.cy, 12);
-    g.sound('freeze', snap.cx, 1);
-    if (!o) this.puff(c, 'frozen');
+    if (kind === 'ice') fx.v[FROZEN] = 1;
+    else {
+      // still infected: it fruits (spores) and slowly rots into rotten wood, litter and humus
+      fx.strain = strain;
+      fx.v[FUNGUS] = kind === 'husk' ? 0.5 : 0.45;
+    }
+    const mat = kind === 'ice' ? 'ice' : kind === 'crust' ? 'rotwood' : 'husk';
+    const o = g.createObj(mat, poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue });
+    if (kind === 'ice') {
+      g.iceBurst(snap.cx, snap.cy, 12);
+      g.sound('freeze', snap.cx, 1);
+    } else {
+      const sd = strainDef(strain);
+      const c1 = color(sd.cap), c2 = color(sd.light);
+      for (let i = 0; i < 20; i++) {
+        const a = g.rng.range(0, Math.PI * 2), sp = g.rng.range(0.5, 2.5);
+        g.particles.emit(P_SPORE, snap.cx, snap.cy + 0.4, Math.cos(a) * sp, Math.sin(a) * sp + 1, g.rng.range(1, 2), g.rng.range(0.05, 0.1), i % 2 ? c1 : c2, 0.3, 0.8);
+      }
+      if (strain === CORDYCEPS) g.gases.add('spore', snap.cx, snap.cy + 0.8, 1.2, 5, CORDYCEPS, 0.5);
+      g.sound('spore', snap.cx, 0.8);
+      g.sound('toot', snap.cx, 0.5);
+    }
+    if (!o) this.puff(c, kind === 'ice' ? 'frozen' : 'fungus');
   }
 
-  private makeMushroom(c: Creature): void {
-    const g = this.g;
+  /** Coprin: the creature deliquesces into a puddle of ink (goofy: a blub and the hat floats). */
+  private inkMelt(c: Creature): void {
+    const g = this.g, R = g.rng;
     const x = c.x, y = c.y;
+    const ci = color('#1b1b22');
+    for (let i = 0; i < 26; i++) {
+      const a = R.range(0, Math.PI * 2), sp = R.range(0.5, 3.5);
+      g.particles.emit(P_INK, x + Math.cos(a) * 0.3, y, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp + 0.5, R.range(0.5, 1.2), R.range(0.05, 0.1), ci, -14, 0.2);
+    }
+    g.ground.add('ink', x - 1, x + 1, 0.6);
+    g.popups.add('BLUB', x, y + 1, '#f4f1ea', 0.8, 1);
+    g.sound('blub', x, 0.9);
     this.remove(c);
-    // giant mushroom silhouette: a convex dome hull (stem drawn inside)
-    const pts: number[] = [];
-    const W = 0.85, H = 1.5;
-    for (let k = 0; k <= 8; k++) {
-      const a = (k / 8) * Math.PI;
-      pts.push(Math.cos(a) * W, 0.75 + Math.sin(a) * 0.65);
-    }
-    pts.push(-0.3, 0, 0.3, 0);
-    const hull = convexHull(pts);
-    const { poly, cx, cy } = recenter(hull);
-    const gy = g.terrain.groundAt(x);
-    void H;
-    g.createObj('mushroom', poly, x, Math.max(gy + 0.02, y - c.standH) + cy, 0, 'mushroom', { breakCd: 1 });
-    void cx;
-    const c1 = color('#b388eb'), c2 = color('#c9f27b');
-    for (let i = 0; i < 24; i++) {
-      const a = g.rng.range(0, Math.PI * 2), sp = g.rng.range(0.5, 3);
-      g.particles.emit(P_SPORE, x, y + 0.5, Math.cos(a) * sp, Math.sin(a) * sp + 1, g.rng.range(1, 2), g.rng.range(0.05, 0.1), i % 2 ? c1 : c2, 0.3, 0.8);
-    }
-    g.sound('spore', x, 0.8);
-    g.sound('toot', x, 0.6);
   }
 
   /** Despawn puff: wool, feathers, confetti, smoke, bubbles... */
@@ -662,7 +1028,13 @@ export class CreatureSystem {
       type = P_WOOL;
       cols = [color('#ffffff'), color('#2b2622')];
     }
-    if (c.fx.charred) cols = [color('#3b3330'), color('#5b5552')];
+    if (c.fx.charred) {
+      // a burnt creature puffs into ash (which settles)
+      type = P_ASH;
+      cols = [color('#3b3330'), color('#9a9590')];
+    }
+    if (kind === 'acid') g.ground.add('acid', x - 0.6, x + 0.6, 0.3);
+    if (c.type === 'police' || c.type === 'villager') g.ground.deposit(x, color(this.def(c).colors.accent), L_CONFETTI);
     const n = 28;
     for (let i = 0; i < n; i++) {
       const a = R.range(0, Math.PI * 2), sp = R.range(1, 5);
@@ -774,8 +1146,13 @@ export class CreatureSystem {
       this.die(c, 'fungus');
       return;
     }
+    void MERULE;
     this.damage(c, c.hp + 1, kind === 'impact' ? 'impact' : kind);
   }
 }
 
 void P_SMOKE;
+
+function g_addCrime(g: Game, c: Creature, hurt: number): void {
+  g.wanted.add(c.type === 'police' ? CRIME.hurtCop * Math.min(1, hurt / 30) : CRIME.shot);
+}

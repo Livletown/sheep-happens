@@ -25,8 +25,8 @@ export interface CreatureDef {
   parts: PartDef[];
   colors: { body: string; dark: string; head: string; legs: string; accent: string };
   puff: 'wool' | 'feathers' | 'confetti' | 'smoke';
-  voice: 'waaah' | 'bleat' | 'cluck' | 'moo';
-  weight: number; // spawn weight
+  voice: 'waaah' | 'bleat' | 'cluck' | 'moo' | 'whistle';
+  weight: number; // spawn weight (0: never spawned at random)
 }
 
 const torso = (shape: 'box' | 'ball', w: number, h: number, r = 0): PartDef => ({ role: 'torso', shape, w, h, r, x: 0, y: 0, ax: 0, ay: 0, lim: 0, side: 0 });
@@ -80,6 +80,21 @@ export const CREATURES: Record<CreatureType, CreatureDef> = {
     colors: { body: '#f7f4ee', dark: '#2b2622', head: '#f7f4ee', legs: '#f7f4ee', accent: '#f2a7ad' },
     puff: 'smoke', voice: 'moo',
   },
+  police: {
+    type: 'police', hp: 120, speed: 2.5, fleeSpeed: 4.8, flock: false, weight: 0,
+    parts: [
+      torso('box', 0.48, 0.74),
+      head('ball', 0, 0, 0.24, 0, 0.61, 0, 0.37),
+      limb('leg', 0.16, 0.56, -0.1, -0.37, -1, 0.7),
+      limb('leg', 0.16, 0.56, 0.1, -0.37, 1, 0.7),
+      limb('arm', 0.12, 0.46, -0.28, 0.3, -1, 2.6),
+      limb('arm', 0.12, 0.46, 0.28, 0.3, 1, 2.6),
+    ],
+    colors: { body: '#1f3f8f', dark: '#14285c', head: '#e9bd94', legs: '#1b2a4a', accent: '#f2c230' },
+    puff: 'confetti', voice: 'whistle',
+  },
 };
 
 export const CREATURE_TYPES = Object.keys(CREATURES) as CreatureType[];
+/** Types that wander in on their own (police only come when you are wanted). */
+export const CIVILIAN_TYPES = CREATURE_TYPES.filter((t) => CREATURES[t].weight > 0);

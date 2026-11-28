@@ -6,7 +6,7 @@
 import { Rng } from '../core/rng';
 import { ARENA_W } from '../core/config';
 import type { Game } from '../game';
-import { POTIONS, type ToolId } from '../data/tools';
+import { POTIONS, WEAPONS, type ToolId } from '../data/tools';
 
 export class ChaosBot {
   private rng: Rng;
@@ -14,6 +14,9 @@ export class ChaosBot {
   private actT = 0;
   private grabT = 0;
   private aimT = -1;
+  private fireT = -1;
+  private fx = 0;
+  private fy = 0;
   actions = 0;
 
   private waveT = 0;
@@ -64,6 +67,18 @@ export class ChaosBot {
       }
       return;
     }
+    // a trigger held: keep firing at a (wobbling) target, then let go
+    if (this.fireT >= 0) {
+      this.fireT -= dt;
+      this.fx += R.range(-0.1, 0.1);
+      this.fy += R.range(-0.08, 0.08);
+      g.triggerMove(this.fx, this.fy);
+      if (this.fireT < 0) {
+        g.triggerUp();
+        this.actions++;
+      }
+      return;
+    }
     // a grab in progress: drag around, then fling
     if (g.grab) {
       this.grabT -= dt;
@@ -80,12 +95,21 @@ export class ChaosBot {
     this.actT = R.range(0.2, 0.7);
     const r = R.next();
     let tool: ToolId;
-    if (r < 0.34) tool = 'bomb';
-    else if (r < 0.7) tool = 'potion';
-    else if (r < 0.85) tool = 'hammer';
-    else tool = 'hand';
+    if (r < 0.25) tool = 'bomb';
+    else if (r < 0.55) tool = 'potion';
+    else if (r < 0.65) tool = 'hammer';
+    else if (r < 0.75) tool = 'hand';
+    else tool = 'weapon';
     if (g.tool !== tool) g.setTool(tool);
-    if (tool === 'potion') g.potion = R.pick(POTIONS).eff;
+    if (tool === 'potion') g.potion = R.int(0, POTIONS.length - 1);
+    if (tool === 'weapon') {
+      g.weapons.weapon = R.int(0, WEAPONS.length - 1);
+      this.fx = g.player.x + R.range(-8, 8);
+      this.fy = g.player.y + R.range(-1, 3);
+      g.triggerDown(this.fx, this.fy);
+      this.fireT = R.range(0.1, 1.2);
+      return;
+    }
     const px = g.player.x, py = g.player.y;
     if (tool === 'bomb' || tool === 'potion') {
       // drag vector in metres (what the touch layer would produce)

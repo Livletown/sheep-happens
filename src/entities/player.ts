@@ -30,6 +30,20 @@ export class Player {
   jumps = 0;
   pvx = 0;
   pvy = 0;
+  /** tools unusable (baton hit, taser) */
+  toolLock = 0;
+  /** slipperiness of the ground underfoot (ice, soap, ink) */
+  slip = 0;
+  /** the bird nesting in the hat: >0 while it has flown off (seconds until it is back) */
+  birdAway = 0;
+  /** bird position while flying (world) */
+  birdX = 0;
+  birdY = 0;
+  /** hat tip swing (drawing) */
+  hatSwing = 0;
+  hatSwingV = 0;
+  /** shocked (taser) visual timer */
+  shockT = 0;
 
   constructor(private g: Game, x: number, y: number) {
     this.x = x;
@@ -47,7 +61,10 @@ export class Player {
     return this.fireT > 0;
   }
   ignite(): void {
-    if (this.fireT <= 0) this.g.sound('scream', this.x, 0.5);
+    if (this.fireT <= 0) {
+      this.g.sound('scream', this.x, 0.5);
+      this.scareBird();
+    }
     this.fireT = 4;
   }
   extinguish(): void {
@@ -97,7 +114,7 @@ export class Player {
     // a burning player runs around a bit on their own
     if (this.burning && Math.abs(move) < 0.1) move = this.facing * 0.6;
     const target = move * speed;
-    let accel = this.grounded ? 70 : 28;
+    let accel = this.grounded ? 70 * (1 - 0.9 * this.slip) : 28;
     if (this.stunT > 0) {
       this.stunT -= dt;
       accel *= 0.12;
@@ -127,6 +144,12 @@ export class Player {
     this.wasGrounded = this.grounded;
     this.squash *= Math.pow(0.0005, dt);
     if (this.throwAnim > 0) this.throwAnim -= dt;
+    if (this.toolLock > 0) this.toolLock -= dt;
+    if (this.shockT > 0) this.shockT -= dt;
+    this.stepBird(dt);
+    // floppy hat: a damped spring driven by acceleration
+    this.hatSwingV += (-(this.vx - this.pvx) * 0.9 - this.hatSwing * 60 - this.hatSwingV * 7) * dt;
+    this.hatSwing = Math.max(-0.9, Math.min(0.9, this.hatSwing + this.hatSwingV * dt));
     this.runPhase += Math.abs(this.vx) * dt * 2.2;
     if (this.fireT > 0) {
       this.fireT -= dt;
@@ -162,6 +185,54 @@ export class Player {
     this.body.setLinvel({ x: v.x + nx * dv, y: Math.max(v.y, 0) + (ny * 0.5 + 0.6) * dv }, true);
     this.stunT = 0.35 + f * 0.3;
     if (f > 0.55) this.ignite();
+    this.scareBird();
+  }
+
+  /** Hit by a police bullet or taser: knocked back; a taser locks the tools (longer when wet). */
+  shot(dx: number, dy: number, taser: boolean): void {
+    const v = this.body.linvel();
+    this.body.setLinvel({ x: v.x + dx * 4, y: v.y + Math.max(0, dy) * 2 + 1.5 }, true);
+    this.stunT = Math.max(this.stunT, 0.3);
+    if (taser) {
+      this.toolLock = Math.max(this.toolLock, this.g.ground.wet[this.g.ground.cell(this.x)]! > 0.2 || this.burning ? 0.6 : 1.1);
+      this.shockT = 0.6;
+      this.g.sound('taser', this.x, 0.8);
+    } else this.g.sound('bounce', this.x, 0.4);
+    this.scareBird();
+  }
+
+  /** Police baton: a bonk, a short stun and no tools for a moment. */
+  bonk(dir: number): void {
+    const v = this.body.linvel();
+    this.body.setLinvel({ x: v.x + dir * 6, y: Math.max(v.y, 0) + 4 }, true);
+    this.stunT = 0.6;
+    this.toolLock = Math.max(this.toolLock, 0.55);
+    this.g.sound('hammer', this.x, 0.6);
+    this.scareBird();
+  }
+
+  scareBird(): void {
+    if (this.birdAway > 0) return;
+    this.birdAway = 4 + this.g.rng.range(0, 3);
+    this.birdX = this.x;
+    this.birdY = this.headY() + 0.5;
+    this.g.sound('tweet', this.x, 0.5);
+  }
+
+  private stepBird(dt: number): void {
+    if (this.birdAway <= 0) return;
+    this.birdAway -= dt;
+    // flies up and away, then comes back to the hat
+    const hx = this.x - this.facing * 0.1, hy = this.headY() + 0.55;
+    if (this.birdAway > 1.6) {
+      this.birdX += (this.facing > 0 ? -1 : 1) * 2.5 * dt + Math.sin(this.birdAway * 9) * 0.02;
+      this.birdY += 2.2 * dt;
+    } else {
+      const k = Math.min(1, dt * 3.5);
+      this.birdX += (hx - this.birdX) * k;
+      this.birdY += (hy - this.birdY) * k;
+    }
+    if (this.birdAway <= 0) this.g.sound('tweet', this.x, 0.3);
   }
 
   /** Top of head, used for flames and UI. */

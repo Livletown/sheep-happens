@@ -1,15 +1,23 @@
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
 import { INTERACTIONS } from '../data/interactions';
 import type { Material } from '../data/materials';
+import { strainDef } from '../data/fungi';
 import type { EffectState, EffectEvents } from './state';
 
 const clamp01 = (x: number) => (x < 0.004 ? 0 : x > 1 ? 1 : x);
 
 /** Effective flammability (wet suppresses, charred cannot reignite). */
 export function flammability(s: EffectState, m: Material): number {
-  if (s.charred || m.flammability <= 0) return 0;
-  return m.flammability * (1 - FX.fire.wetSuppress * s.v[WET]!);
+  if (s.charred) return 0;
+  let f = m.flammability;
+  // tinder fungus (amadou) makes almost anything it grows on burn
+  if (s.v[FUNGUS]! > 0.3) f = Math.min(1, f + strainDef(s.strain).flammability * s.v[FUNGUS]!);
+  if (f <= 0) return 0;
+  return f * (1 - FX.fire.wetSuppress * s.v[WET]!);
 }
+
+/** Smouldering of charred things: they keep glowing and crumble to ash (nothing just vanishes). */
+export const ASH_RATE = 0.22;
 
 /**
  * Pure effect tick for one object. Applies interaction rules, then each effect's own lifecycle.
@@ -47,6 +55,16 @@ export function tickEffects(s: EffectState, m: Material, area: number, dt: numbe
     } else if (fl > 0.05) {
       // flammable but no fuel (creatures): fire holds, slowly dies down
       fire -= 0.12 * dt;
+    } else if (s.charred && m.burnTime > 0) {
+      // embers: a charred object smoulders down to ash
+      fire -= 0.1 * dt * (1 + 2 * v[WET]!);
+      if (fire > 0.04) {
+        s.ash += ASH_RATE * dt * (0.5 + fire);
+        if (s.ash >= 1) {
+          s.ash = 1;
+          ev.ashed = true;
+        }
+      }
     } else {
       fire -= (s.charred ? FX.fire.decayCharred : FX.fire.decayNonFlammable) * dt;
     }
@@ -54,17 +72,20 @@ export function tickEffects(s: EffectState, m: Material, area: number, dt: numbe
   }
 
   // Fungus: spores -> infected -> overgrown -> rotten (organic only)
+  // Fungus: spores -> infected -> overgrown -> mature. Growth rates come from the strain table.
   let fu = v[FUNGUS]!;
   if (fu > 0) {
+    const sd = strainDef(s.strain);
+    const cap = m.organic ? 1 : sd.capInorganic;
     if (!s.fungusPaused && fu >= 0.01) {
-      if (m.organic) fu += FX.fungus.growthOrganic * dt;
-      else if (fu < FX.fungus.capInorganic) fu = Math.min(FX.fungus.capInorganic, fu + FX.fungus.growthInorganic * dt);
+      const rate = m.id === 'flesh' ? sd.growthCreature : m.organic ? sd.growthOrganic : sd.growthInorganic;
+      if (fu < cap) fu = Math.min(cap, fu + rate * dt);
     }
-    if (m.organic && fu >= 1) {
+    if (fu >= 1) {
       fu = 1;
       ev.rot = true;
     }
-    if (!m.organic && fu > FX.fungus.capInorganic) fu = FX.fungus.capInorganic;
+    if (fu > cap) fu = cap;
     v[FUNGUS] = clamp01(fu);
   }
 
@@ -127,29 +148,34 @@ export interface PhysMul {
 /** Physics multipliers from effects on top of the material's base properties. */
 export function physMultipliers(s: EffectState, m: Material, out: PhysMul): PhysMul {
   let strength = 1;
-  if (s.charred) strength *= FX.fire.charredStrength;
+  if (s.charred) strength *= FX.fire.charredStrength * (1 - 0.7 * s.ash);
   const brittle = s.v[FROZEN]! >= FX.frozen.brittleAt;
   if (brittle) strength *= FX.frozen.strengthMul;
-  const overgrown = m.organic && s.v[FUNGUS]! >= FX.fungus.overgrownAt;
+  const overgrown = s.v[FUNGUS]! >= FX.fungus.overgrownAt;
+  const sd = strainDef(s.strain);
   let friction = m.friction;
-  if (overgrown) friction *= FX.fungus.frictionMul;
+  if (overgrown) {
+    friction *= sd.frictionMul;
+    if (m.organic) strength *= sd.strengthMul;
+  }
   if (brittle) friction = FX.frozen.friction;
   out.strength = strength;
   out.friction = friction;
-  out.massMul = (overgrown ? FX.fungus.massMul : 1) * s.scale * s.scale;
+  out.massMul = (overgrown ? sd.massMul : 1) * s.scale * s.scale;
   return out;
 }
 
 /** Integer key that changes only when a physics-relevant threshold is crossed. */
 export function physKey(s: EffectState, m: Material): number {
   const brittle = s.v[FROZEN]! >= FX.frozen.brittleAt ? 1 : 0;
-  const over = m.organic && s.v[FUNGUS]! >= FX.fungus.overgrownAt ? 1 : 0;
+  const over = s.v[FUNGUS]! >= FX.fungus.overgrownAt ? 1 : 0;
   const scaleStep = Math.floor((1 - s.scale) / FX.acid.rebuildStep + 1e-6);
-  return (s.charred ? 1 : 0) | (brittle << 1) | (over << 2) | (scaleStep << 3);
+  const ashStep = s.charred ? Math.floor(s.ash * 3) : 0;
+  return (s.charred ? 1 : 0) | (brittle << 1) | (over << 2) | (ashStep << 3) | (scaleStep << 5);
 }
 
 /** Visual tint key (changes at coarse thresholds only, so colours can be cached). */
 export function tintKey(s: EffectState): number {
   const q = (x: number) => (x < 0.15 ? 0 : x < 0.5 ? 1 : 2);
-  return (s.charred ? 1 : 0) | (q(s.v[WET]!) << 1) | (q(s.v[FROZEN]!) << 3) | (q(s.v[FUNGUS]!) << 5) | (q(s.v[ACID]!) << 7);
+  return (s.charred ? 1 : 0) | (q(s.v[WET]!) << 1) | (q(s.v[FROZEN]!) << 3) | (q(s.v[FUNGUS]!) << 5) | (q(s.v[ACID]!) << 7) | (s.strain << 9) | ((s.charred ? Math.floor(s.ash * 3) : 0) << 12);
 }

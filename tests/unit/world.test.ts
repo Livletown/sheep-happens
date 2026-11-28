@@ -120,9 +120,13 @@ describe('bombs and fracture in the world', () => {
     expect(created.every(Boolean)).toBe(true);
     const ex0 = g.stats.explosions;
     g.explode(x0 - 1, gy + 0.5, 1, 4.2);
-    for (let i = 0; i < 120; i++) g.step();
+    let chainPopup = false;
+    for (let i = 0; i < 120; i++) {
+      g.step();
+      chainPopup ||= g.popups.list.some((p) => p.active && p.text === 'CHAIN REACTION!');
+    }
     expect(g.stats.explosions - ex0).toBeGreaterThanOrEqual(4);
-    expect(g.popups.list.some((p) => p.text === 'CHAIN REACTION!')).toBe(true);
+    expect(chainPopup).toBe(true);
     g.destroy();
   });
 

@@ -128,12 +128,12 @@ describe('potions and zones', () => {
     }
   });
 
-  it('fungus patches on the ground infect objects resting on them', () => {
+  it('mycelium in the ground infects objects resting on it', () => {
     const g = new Game({ seed: 6, creatures: false, structures: false });
     const gy = g.terrain.groundAt(20);
     const o = g.createObj('wood', [-0.4, -0.4, 0.4, -0.4, 0.4, 0.4, -0.4, 0.4], 20, gy + 0.41, 0, 'crate')!;
     for (let i = 0; i < 30; i++) g.step();
-    g.addDecal('fungus', 18, 22, 60);
+    g.ground.addMyc(18, 22, 0, 0.8);
     for (let i = 0; i < 110; i++) g.step();
     expect(o.fx.v[FUNGUS]).toBeGreaterThan(0.2);
     g.destroy();

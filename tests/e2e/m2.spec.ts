@@ -29,12 +29,12 @@ test('potion selector opens and selects', async ({ page }, info) => {
   await start(page);
   await selectTool(page, 'potion');
   await step(page, 2);
-  await expect(page.locator('.potions')).toBeVisible();
+  await expect(page.locator('.potions:not(.weapons)')).toBeVisible();
   await shot(page, info, 'm2-potion-selector');
   await selectPotion(page, 4);
   expect((await stats(page)).potion).toBe(4);
   expect((await stats(page)).tool).toBe('potion');
-  await expect(page.locator('.potions')).toBeHidden();
+  await expect(page.locator('.potions:not(.weapons)')).toBeHidden();
   await noErrors(page, c);
 });
 

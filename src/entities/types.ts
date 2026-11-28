@@ -6,7 +6,7 @@ import type { EffectId } from '../data/effects';
 export type RB = RAPIER.RigidBody;
 export type Col = RAPIER.Collider;
 
-export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube';
+export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket';
 
 export interface Obj {
   kind: 'obj';
@@ -43,6 +43,10 @@ export interface Obj {
   elecStamp: number;
   heldBy: number; // >0 while grabbed
   statue: StatueData | null;
+  /** gravity scale currently set on the body (puffballs make things float) */
+  gscale: number;
+  /** armillaire rhizomorph links attached to this object */
+  links: number;
 }
 
 export interface StatuePart {
@@ -56,6 +60,11 @@ export interface StatueData {
   type: CreatureType;
   facing: number;
   parts: StatuePart[];
+  /** ice statue (frozen), mérule crust, or fungal husk (cordyceps stalk / armillaire caps) */
+  kind: 'ice' | 'crust' | 'husk';
+  strain: number;
+  /** next spore puff (husks) */
+  sporeT: number;
 }
 
 export interface CreaturePart {
@@ -73,7 +82,7 @@ export interface CreaturePart {
   pvx: number; pvy: number;
 }
 
-export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow';
+export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow' | 'police';
 export type CreatureState = 'wander' | 'flee' | 'limp' | 'burnRun' | 'dead' | 'acidPop' | 'held';
 export type DeathKind = 'impact' | 'fire' | 'acid' | 'elec' | 'frozen' | 'fungus';
 
@@ -119,12 +128,28 @@ export interface Creature {
   enteringFrom: number; // walking in from an arena edge (sign of inward direction), 0 otherwise
   lastTurn: number;
   blockedT: number;
+  /** >0 while a zombie fungus controls the creature */
+  zombie: number;
+  /** sheared by a sword (sheep) */
+  shorn: boolean;
+  /** how slippery the ground under it is (ice, soap, ink) 0..1 */
+  slip: number;
+  /** gravity scale on the parts (puffball balloon) */
+  gscale: number;
+  /** armillaire rhizomorph holding it to the ground */
+  root: RAPIER.ImpulseJoint | null;
+  /** police: cooldowns */
+  shootCd: number;
+  batonCd: number;
+  /** zombie / police target */
+  targetX: number;
 }
 
 export interface Projectile {
   kind: 'proj';
-  type: 'bomb' | 'potion';
-  potion: EffectId;
+  type: 'bomb' | 'potion' | 'rocket';
+  /** potion index (data/tools POTIONS) */
+  potion: number;
   body: RB;
   col: Col;
   fuse: number;
@@ -149,21 +174,15 @@ export type Ent = Obj | CreaturePart | Projectile | PlayerEnt | GroundEnt;
 export interface Zone {
   x: number; y: number; r: number;
   eff: EffectId;
+  strain: number;
+  /** potion index (data/tools POTIONS) */
+  potion: number;
   life: number;
   max: number;
   pulseT: number;
   seed: number;
 }
 
-export type DecalType = 'fungus' | 'puddle' | 'scorch' | 'acid';
-export interface Decal {
-  type: DecalType;
-  x0: number;
-  x1: number;
-  life: number;
-  max: number;
-  seed: number;
-}
 
 /** Things the heat / effect spatial hash can contain. */
 export type Hashed = Obj | Creature;

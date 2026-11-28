@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Game, initPhysics } from '../../src/game';
-import { CREATURE_TYPES } from '../../src/data/creatures';
+import { CREATURE_TYPES, CIVILIAN_TYPES } from '../../src/data/creatures';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC } from '../../src/data/effects';
 import { CREATURE_CAP } from '../../src/core/config';
 import type { Creature, CreatureType, DeathKind } from '../../src/entities/types';
@@ -21,7 +21,7 @@ const steps = (g: Game, n: number) => {
 const X = 10;
 
 describe('creature ragdolls', () => {
-  it.each(CREATURE_TYPES)('%s: 3-6 bodies with joints, stands upright and walks', (type) => {
+  it.each(CIVILIAN_TYPES)('%s: 3-6 bodies with joints, stands upright and walks', (type) => {
     const g = world();
     const c = g.creatures.spawn(type, X, 0)!;
     expect(c.parts.length).toBeGreaterThanOrEqual(3);
@@ -102,6 +102,8 @@ describe('creature ragdolls', () => {
   it('sheep flock together', () => {
     const g = world();
     // flat area near the player spawn (raised ledges elsewhere can block sheep)
+    // the wizard stands out of the way (sheep bump into him)
+    g.player.body.setTranslation({ x: 40, y: g.terrain.groundAt(40) + 1.2 }, true);
     const sheep = [g.creatures.spawn('sheep', 3.5, 0)!, g.creatures.spawn('sheep', 8, 0)!, g.creatures.spawn('sheep', 12.5, 0)!];
     const spread0 = Math.max(...sheep.map((s) => s.x)) - Math.min(...sheep.map((s) => s.x));
     steps(g, 60 * 25);
@@ -124,8 +126,11 @@ function expectDeath(g: Game, c: Creature, kind: DeathKind): void {
     return;
   }
   if (kind === 'fungus') {
+    // the default strain (mérule) leaves a crusted brown statue of the creature, made of rotten wood
     expect(c.alive).toBe(false);
-    expect(g.objs.some((o) => o.tag === 'mushroom')).toBe(true);
+    const st = g.objs.find((o) => o.tag === 'statue');
+    expect(st?.statue?.kind).toBe('crust');
+    expect(st?.mat.id).toBe('rotwood');
     void objs0;
     return;
   }
@@ -211,7 +216,7 @@ describe('deaths through real effects (potion zones)', () => {
     g.destroy();
   });
 
-  it('fungus zone: mushroom on the head, wobbly walk, then a giant mushroom', () => {
+  it('mérule zone: crusts over, slows down, then a crusted rotten-wood statue', () => {
     const g = world();
     const c = g.creatures.spawn('villager', X, 0)!;
     steps(g, 30);
@@ -223,7 +228,7 @@ describe('deaths through real effects (potion zones)', () => {
     }
     expect(wobbly).toBe(true);
     expect(c.deathKind).toBe('fungus');
-    expect(g.objs.some((o) => o.tag === 'mushroom')).toBe(true);
+    expect(g.objs.some((o) => o.tag === 'statue' && o.statue?.kind === 'crust')).toBe(true);
     g.destroy();
   });
 

@@ -1,5 +1,20 @@
 # Sheep Happens: build report
 
+## Update 2026-11-28: the mushroom wizard (branch feature/mushroom-wizard)
+
+| Area | What changed |
+|---|---|
+| Bugs | **Invisible/misplaced ground after "Reset world"**: the renderer kept the old world's cached ground tiles; it now drops them when the world changes (browser test checks sky/ground pixels around the real surface after a reset). **Falling heads**: Rapier's revolute limits were never applied (ignored by `JointData`, offset by `setLimits`), so heads hung or spun around the neck; replaced by custom soft joint limits + a head-hold controller (unit test: heads stay within 0.3 rad standing, walking and turning, both facings). |
+| Player | Scruffy woodland wizard: patched robe, wild beard with a twig, floppy crumpled hat with a mushroom, a bird nest and a bird (it flies off on explosions, comes back), staff crowned with glowing mushrooms (telekinesis comes from it). Every tool and weapon is drawn in his hand. |
+| Fungi | Six species (data table): mérule, cordyceps, vesse-de-loup, armillaire, coprin, amadouvier. Different growth rates per material, spread, physics, looks on objects/creatures/ground, maturity (rot to rotten wood, spore spires, balloon burst, ink, falling tinder brackets), creature fates (crust statue, zombie → husk with a stalk, balloon, rooted, ink puddle, tinder). Species fight each other for the same host. |
+| Conservation | Charcoal smoulders to ash; ash lies on the ground and greens the grass; ash + water → soap foam; acid + ash → fizz; ice → water; acid dissolve → slurry (+ hydrogen from metal, which explodes near fire/sparks/laser); rot → rotwood → litter + humus; ink; debris, wool, feathers, confetti, casings settle as litter; explosions blow ash and litter outwards. |
+| Ground | Can't be dug, but keeps everything: craters, scorch, embers (grass fires spread), ash, puddles, ice sheets (slippery), ink, acid etching, mycelium with mushrooms, morels after fires, soap foam, fulgurite glass from lightning and lasers, rubble and litter. |
+| Weapons | Sword (slices objects along the blade, metal clangs, shears sheep), pistol, AK-47 (full auto, recoil, brass casings), rocket launcher, laser pistol (heats, melts ice, reflects off glass/ice/metal, up to 4 bounces). Shooting flying bombs/potions sets them off. |
+| Police | Wanted stars from crime (explosions, breaks, deaths, hurting cops); cops walk in from the nearest edge: baton (short daze), pistols from 2 stars, tasers from 3; they get zombified, burnt, frozen like everyone; they leave when you lie low. Never kills the player. |
+| Surprises | Morels after fires, soap foam, hydrogen FOOM, laser mirrors, sheep shearing, balloon creatures, zombie summit disease, rhizomorph ropes that yank things back, grass fires, the hat bird, shell-casing litter, fulgurite. |
+
+Tests at this update: typecheck clean; **167 unit tests**, **33 browser tests × Chromium + Firefox = 66**, soak 3 seeds × 10 simulated minutes + body-cap stress: all pass (0 NaN, heap flat ~23–24 MB). Soak cost per step: 0.93–1.07 ms (was 0.53–0.65 ms; the bot now does much more). The ×4-throttled perf test was not re-run for this update.
+
 ## What was built
 
 A 2D physics destruction sandbox for phone browsers, landscape, built to the spec in milestones
