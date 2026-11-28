@@ -6,7 +6,7 @@ import type { EffectId } from '../data/effects';
 export type RB = RAPIER.RigidBody;
 export type Col = RAPIER.Collider;
 
-export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket';
+export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket' | 'car' | 'bin' | 'bush' | 'booth' | 'hydrant';
 
 export interface Obj {
   kind: 'obj';
@@ -49,6 +49,9 @@ export interface Obj {
   links: number;
   /** potion index that spills out as a cloud when it breaks (jars, bottles) */
   payload?: number;
+  /** something to find inside: released when it breaks (or, with `releaseOn`, when that happens to it) */
+  holds?: import('../data/items').Item;
+  releaseOn?: 'elec' | 'fire';
 }
 
 export interface StatuePart {
@@ -161,11 +164,17 @@ export interface Creature {
   doorT: number;
   /** game time of its last scream (throttle) */
   lastScream: number;
+  /** something it carries (the baker's fire potion); police carry their weapons */
+  carries?: import('../data/items').Item;
+  /** it has dropped what it carried */
+  looted: boolean;
+  /** police: the wanted level when he was sent (decides his kit) */
+  armedAt: number;
 }
 
 export interface Projectile {
   kind: 'proj';
-  type: 'bomb' | 'potion' | 'rocket';
+  type: 'bomb' | 'potion' | 'rocket' | 'grenade';
   /** potion index (data/tools POTIONS) */
   potion: number;
   body: RB;

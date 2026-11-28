@@ -68,6 +68,7 @@ export class Audio {
   private fireGain: GainNode | null = null;
   private acidGain: GainNode | null = null;
   private crackleT = 0;
+  private fireSmooth = 0;
 
   /** Two looping noise voices (fire roar, acid fizz), created once, faded in and out by ambience(). */
   private ensureAmbience(): void {
@@ -81,23 +82,9 @@ export class Audio {
       s.start();
       return s;
     };
-    // fire: a deep, wavering roar
+    // (no fire roar: fire is heard by its crackles)
     const fg = ctx.createGain();
     fg.gain.value = 0;
-    const lp = this.filt('lowpass', 420, 0.7);
-    loop(0.6).connect(lp);
-    const wob = ctx.createGain();
-    wob.gain.value = 1;
-    lp.connect(wob);
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 0.7;
-    const lg = ctx.createGain();
-    lg.gain.value = 0.35;
-    lfo.connect(lg);
-    lg.connect(wob.gain);
-    lfo.start();
-    wob.connect(fg);
-    fg.connect(this.master);
     // acid: a thin, bubbling fizz
     const ag = ctx.createGain();
     ag.gain.value = 0;
@@ -128,11 +115,13 @@ export class Audio {
     try {
       this.ensureAmbience();
       const now = this.ctx.currentTime;
-      this.fireGain?.gain.setTargetAtTime(Math.min(1, fire) * 0.55, now, 0.25);
+      // the roar was too choppy: fire is heard by its crackles only
+      this.fireGain?.gain.setTargetAtTime(0, now, 0.25);
       this.acidGain?.gain.setTargetAtTime(Math.min(1, acid) * 0.16, now, 0.2);
       this.crackleT -= dt;
       if (fire > 0.05 && this.crackleT <= 0 && this.voices < this.maxVoices - 2) {
-        this.crackleT = (0.04 + Math.random() * 0.25) / Math.min(1, fire + 0.2);
+        this.fireSmooth += (fire - this.fireSmooth) * 0.05;
+        this.crackleT = (0.03 + Math.random() * 0.22) / Math.min(1, this.fireSmooth + 0.25);
         this.play('crackle', 0.25 + Math.random() * 0.5 * Math.min(1, fire), Math.random() * 1.2 - 0.6);
       }
     } catch {

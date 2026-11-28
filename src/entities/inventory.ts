@@ -20,6 +20,7 @@ export class Inventory {
   unlockAll(): void {
     this.tools.add('bomb');
     this.tools.add('hammer');
+    this.tools.add('grenade');
     WEAPONS.forEach((_, i) => this.weapons.add(i));
     POTIONS.forEach((_, i) => this.potions.add(i));
     this.version++;

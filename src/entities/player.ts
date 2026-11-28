@@ -383,7 +383,7 @@ export class Player {
     const v = this.body.linvel();
     this.body.setLinvel({ x: v.x + nx * dv, y: Math.max(v.y, 0) + (ny * 0.5 + 0.6) * dv }, true);
     this.stunT = 0.35 + f * 0.3;
-    if (f > 0.55) this.ignite();
+    if (f > 0.55 && this.g.blastFire) this.ignite();
     // his own bombs hurt him too
     if (!this.dead) {
       // damage only inside the blast radius itself (the push reaches further)

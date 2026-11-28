@@ -1,18 +1,27 @@
 /**
- * Where things are found, and the hints the menus show for what you have not found yet.
- * Mushroom potions are never lying around: each species only grows wild when you create its
- * conditions in the world, and you learn its potion by picking it.
+ * How things are got, and the hints the menus show for what you have not got yet. Nothing lies
+ * around: every find appears through a condition. A policeman you kill drops his gun; things hidden
+ * in containers fall out when you break, burn or jolt them; mushroom potions grow wild only where
+ * you created their conditions.
  */
 import { MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from './fungi';
-import { BUILDINGS, ENTERABLE } from './buildings';
-import { itemKey, type Item, WATER_POTION, FROST_POTION } from './items';
+import { itemKey, type Item, FIRE_POTION, ACID_POTION, WATER_POTION, FROST_POTION, LIGHTNING_POTION, SWORD, PISTOL, AK47, ROCKET, LASER } from './items';
 
-/** Finds lying outside, in the street. */
-export const OUTDOOR: readonly { item: Item; where: 'shed' | 'tower' | 'fountain' | 'icecart'; hint: string }[] = [
-  { item: { kind: 'tool', id: 'hammer' }, where: 'shed', hint: 'Left behind by the builders, near the shed.' },
-  { item: { kind: 'tool', id: 'bomb' }, where: 'tower', hint: 'The demolition crew keeps them by the old tower.' },
-  { item: { kind: 'potion', i: WATER_POTION }, where: 'fountain', hint: 'Fill a flask at the fountain.' },
-  { item: { kind: 'potion', i: FROST_POTION }, where: 'icecart', hint: 'The ice-cream cart is very, very cold.' },
+/** The condition for every find (also the hint on its locked button). */
+export const HOW: readonly { item: Item; hint: string }[] = [
+  { item: { kind: 'weapon', i: PISTOL }, hint: 'Every policeman carries one. Take it from him.' },
+  { item: { kind: 'tool', id: 'grenade' }, hint: 'Armed police (2 stars) carry grenades.' },
+  { item: { kind: 'weapon', i: AK47 }, hint: 'SWAT-level police (3 stars) carry them. Or crack the pawn shop safe.' },
+  { item: { kind: 'weapon', i: SWORD }, hint: "Behind the glass of the museum's display case." },
+  { item: { kind: 'weapon', i: ROCKET }, hint: "Among the fireworks shop's boxes. They need a spark." },
+  { item: { kind: 'weapon', i: LASER }, hint: "The laboratory's tesla coil hides it. Give it a jolt." },
+  { item: { kind: 'tool', id: 'hammer' }, hint: "In the builders' toolbox, in the farm shed." },
+  { item: { kind: 'tool', id: 'bomb' }, hint: 'In the dynamite crate at the farm quarry.' },
+  { item: { kind: 'potion', i: FIRE_POTION }, hint: 'The baker always keeps one on him.' },
+  { item: { kind: 'potion', i: WATER_POTION }, hint: 'Break a fire hydrant in the street.' },
+  { item: { kind: 'potion', i: ACID_POTION }, hint: "In the apothecary's jars." },
+  { item: { kind: 'potion', i: FROST_POTION }, hint: 'Inside the ice-cream cart, if it gets hot or smashed.' },
+  { item: { kind: 'potion', i: LIGHTNING_POTION }, hint: "The power station's fuse box." },
 ];
 
 /** How each wild mushroom shows up (the conditions are checked in entities/wild.ts). */
@@ -25,19 +34,10 @@ export const WILD_HINTS: Record<number, string> = {
   [AMADOU]: 'Amadouvier: grows on a tree scarred by fire or lightning.',
 };
 
-const BUILDING_NAMES: Record<string, string> = {
-  police: 'the police station', bakery: 'the bakery', apothecary: 'the apothecary', museum: 'the museum',
-  pawnshop: 'the pawn shop', fireworks: 'the fireworks shop', lab: 'the laboratory', powerhouse: 'the power station',
-};
-
-/** "Where do I find this?" (shown on locked buttons). */
+/** "How do I get this?" (shown on locked buttons). */
 export function hintFor(it: Item, strain?: number): string {
   if (strain !== undefined && WILD_HINTS[strain]) return WILD_HINTS[strain]!;
   const k = itemKey(it);
-  for (const o of OUTDOOR) if (itemKey(o.item) === k) return o.hint;
-  for (const id of ENTERABLE) {
-    const r = BUILDINGS[id].room;
-    if (r && itemKey(r.item) === k) return 'Somewhere inside ' + BUILDING_NAMES[id] + '.';
-  }
-  return 'Somewhere in town.';
+  for (const h of HOW) if (itemKey(h.item) === k) return h.hint;
+  return 'Somewhere in town, or on the farm.';
 }

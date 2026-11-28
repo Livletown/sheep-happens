@@ -54,8 +54,9 @@ test('reset world: the ground you see is the ground you stand on (tiles redrawn)
     // above the surface: the town behind (never the dirt colour); below: dirt
     const dirt = (p: [number, number, number]) => Math.abs(p[0] - 154) + Math.abs(p[1] - 107) + Math.abs(p[2] - 67);
     expect(dirt(a), `not dirt above the surface at x=${col.sx} rgb=${a.join(",")}`).toBeGreaterThan(12); // the dirt is one flat colour
-    expect(b[0], `ground below the surface at x=${col.sx}`).toBeGreaterThan(b[2] + 20); // brownish (dirt, pebbles)
-    expect(b[0], `ground below the surface at x=${col.sx}`).toBeGreaterThan(b[2]); // brownish
+    // below: earth (farm) or the road's gravel (town), never sky
+    expect(b[2] - b[0], `ground below the surface at x=${col.sx}`).toBeLessThan(10);
+    expect(b[0] + b[1] + b[2], `ground below the surface at x=${col.sx}`).toBeLessThan(560);
   }
   await noErrors(page, c);
 });

@@ -14,6 +14,7 @@ import type { Game } from '../game';
 import type { Renderer } from './renderer';
 import { mix } from './colors';
 import { drawMiniShroom } from './drawGround';
+import { drawMerule } from './drawFungi';
 
 const HAZE = '#cfe3ec';
 const LEAF = ['#6ea95a', '#5f9e52', '#7ab565'];
@@ -47,6 +48,9 @@ export function drawBackdrop(R: Renderer, g: Game): void {
       case 'fountain': drawFountain(R, it); break;
       case 'icecart': drawIceCart(R, it); break;
       case 'haycart': drawHayCart(R, it); break;
+      case 'haystack': drawHaystack(R, it); break;
+      case 'scarecrow': drawScarecrow(R, it); break;
+      case 'fence': drawFence(R, it); break;
     }
   }
 }
@@ -121,6 +125,15 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
         }
         break;
       }
+      case 'dome':
+        ctx.moveTo(x0, top);
+        ctx.quadraticCurveTo(it.x, top + it.w * 0.75, x1, top);
+        break;
+      case 'mill':
+        ctx.moveTo(x0 - 0.3, top);
+        ctx.lineTo(x1 + 0.3, top);
+        ctx.lineTo(it.x, top + 1.8);
+        break;
       case 'clock':
         ctx.moveTo(x0 - 0.2, top);
         ctx.lineTo(x1 + 0.2, top);
@@ -132,6 +145,27 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    if (def.roof === 'mill' && it.burnt < 0.8) {
+      // the windmill's sails turn (faster with an explosion's wind, not at all once burnt)
+      const hx = it.x, hy = top + 0.6, a0 = t * 0.6 + it.seed;
+      ctx.strokeStyle = tone('#6b5a44', it, haze);
+      ctx.fillStyle = tone('#f2ead8', it, haze);
+      ctx.lineWidth = 0.14;
+      for (let k = 0; k < 4; k++) {
+        const a = a0 + (k * Math.PI) / 2, ca = Math.cos(a), sa = Math.sin(a);
+        ctx.beginPath();
+        ctx.moveTo(hx, hy);
+        ctx.lineTo(hx + ca * 4.2, hy + sa * 4.2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(hx + ca * 1.2 - sa * 0.1, hy + sa * 1.2 + ca * 0.1);
+        ctx.lineTo(hx + ca * 4.1 - sa * 0.1, hy + sa * 4.1 + ca * 0.1);
+        ctx.lineTo(hx + ca * 4.1 - sa * 0.8, hy + sa * 4.1 + ca * 0.8);
+        ctx.lineTo(hx + ca * 1.2 - sa * 0.6, hy + sa * 1.2 + ca * 0.6);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
     if (def.roof === 'clock') {
       ctx.fillStyle = tone('#f4ecdc', it, haze);
       ctx.beginPath();
@@ -155,6 +189,24 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
   // cornice + ground-floor band
   ctx.fillStyle = trim;
   ctx.fillRect(x0, it.base + 2.75, it.w, 0.25);
+  if (def.roof === 'dome') {
+    // a silo: steel rings and a ladder, no windows
+    ctx.strokeStyle = tone('#8a9096', it, haze);
+    ctx.lineWidth = 0.06;
+    ctx.beginPath();
+    for (let yy = it.base + 1; yy < top; yy += 1.3) {
+      ctx.moveTo(x0, yy);
+      ctx.lineTo(x1, yy);
+    }
+    ctx.moveTo(x1 - 0.5, it.base);
+    ctx.lineTo(x1 - 0.5, top);
+    ctx.moveTo(x1 - 0.2, it.base);
+    ctx.lineTo(x1 - 0.2, top);
+    ctx.stroke();
+    wallDetails(R, it, x0, x1, it.base, top);
+    if (it.fire > 0.3) R.flame(it.x, top - 1, 0.6, 1.5 * it.fire, it.seed);
+    return;
+  }
   // windows on the floors
   const { cols, rows } = windowGrid(it);
   const fireRows = it.fire > 0.3 ? Math.ceil((it.fire + it.burnt) * rows) : 0;
@@ -231,18 +283,12 @@ function wallDetails(R: Renderer, it: BackItem, x0: number, x1: number, base: nu
   const ctx = R.ctx;
   const w = x1 - x0, hgt = top - base;
   if (it.rot > 0.12) {
-    const n = Math.round(it.rot * 9);
+    // dry rot creeping up the facade (mycelium first, then the weeping fruiting bodies)
+    const n = Math.round(it.rot * 8);
     for (let k = 0; k < n; k++) {
       const px = x0 + hash01(it.seed, k + 30) * w, py = base + hash01(it.seed, k + 31) * hgt * Math.min(1, it.rot * 1.1);
-      const r = 0.25 + hash01(it.seed, k + 32) * 0.45 * it.rot;
-      ctx.fillStyle = 'rgba(255,240,215,0.75)';
-      ctx.beginPath();
-      ctx.arc(px, py, r * 1.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#9a5a26';
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
+      const r = 0.3 + hash01(it.seed, k + 32) * 0.5 * it.rot;
+      drawMerule(ctx, px, py, r, it.seed + k * 7, Math.min(1, it.rot * 1.3 - k * 0.04));
     }
   }
   if (it.shroom > 0.15) {
@@ -545,4 +591,78 @@ function drawHayCart(R: Renderer, it: BackItem): void {
     ctx.fill();
   }
   if (it.fire > 0.3) R.flame(it.x, b + 0.9, 0.5, 0.9 + it.fire * 1.2, it.seed);
+}
+
+function drawHaystack(R: Renderer, it: BackItem): void {
+  const ctx = R.ctx;
+  const b = it.base;
+  if (it.burnt > 0.85) {
+    ctx.fillStyle = tone('#3b3330', it, 0.1);
+    ctx.beginPath();
+    ctx.ellipse(it.x, b, it.w * 0.45, 0.3, 0, Math.PI, 0, true);
+    ctx.fill();
+  } else {
+    const h = it.h * (1 - it.burnt * 0.6) * (it.ruined ? 0.5 : 1);
+    ctx.fillStyle = tone('#e3c24d', it, 0.1);
+    ctx.beginPath();
+    ctx.moveTo(it.x - it.w / 2, b - 0.1);
+    ctx.quadraticCurveTo(it.x - it.w * 0.45, b + h * 0.9, it.x, b + h);
+    ctx.quadraticCurveTo(it.x + it.w * 0.45, b + h * 0.9, it.x + it.w / 2, b - 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = tone('#b8962e', it, 0.1);
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    for (let k = 1; k < 4; k++) {
+      ctx.moveTo(it.x - it.w * 0.4 + k * 0.1, b + (h * k) / 4);
+      ctx.lineTo(it.x + it.w * 0.4 - k * 0.1, b + (h * k) / 4);
+    }
+    ctx.stroke();
+  }
+  if (it.fire > 0.3) R.flame(it.x, b + 0.4, 0.6, 1 + it.fire * 1.4, it.seed);
+}
+
+function drawScarecrow(R: Renderer, it: BackItem): void {
+  const ctx = R.ctx, t = R.time;
+  const b = it.base;
+  ctx.save();
+  ctx.translate(it.x, b);
+  ctx.rotate(it.ruined ? it.fallDir * 1.2 * it.ruin : Math.sin(t * 0.9 + it.seed) * 0.03);
+  ctx.fillStyle = tone('#7d5b43', it, 0.1);
+  ctx.fillRect(-0.05, -0.2, 0.1, it.h);
+  ctx.fillRect(-0.6, it.h * 0.62, 1.2, 0.08);
+  if (it.burnt < 0.7) {
+    ctx.fillStyle = tone('#6b8ac9', it, 0.1); // the old shirt
+    ctx.fillRect(-0.32, it.h * 0.35, 0.64, 0.45);
+    ctx.fillStyle = tone('#e8d29a', it, 0.1); // the sack head
+    ctx.beginPath();
+    ctx.arc(0, it.h * 0.95, 0.22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = tone('#5a4a3a', it, 0.1); // the hat
+    ctx.fillRect(-0.3, it.h * 1.08, 0.6, 0.06);
+    ctx.fillRect(-0.16, it.h * 1.1, 0.32, 0.18);
+  }
+  ctx.restore();
+  if (it.fire > 0.3) R.flame(it.x, b + it.h * 0.5, 0.3, 0.6 + it.fire, it.seed);
+}
+
+function drawFence(R: Renderer, it: BackItem): void {
+  const ctx = R.ctx;
+  const b = it.base, x0 = it.x - it.w / 2;
+  ctx.fillStyle = tone('#9a7048', it, 0.1);
+  const n = 4;
+  for (let k = 0; k < n; k++) {
+    const px = x0 + (k * it.w) / (n - 1);
+    const lean = it.ruined ? (k % 2 ? 0.25 : -0.2) * it.ruin : 0;
+    ctx.save();
+    ctx.translate(px, b);
+    ctx.rotate(lean);
+    ctx.fillRect(-0.06, -0.15, 0.12, it.h);
+    ctx.restore();
+  }
+  if (!it.ruined || it.ruin < 0.5) {
+    ctx.fillRect(x0 - 0.1, b + it.h * 0.35, it.w + 0.2, 0.09);
+    ctx.fillRect(x0 - 0.1, b + it.h * 0.75, it.w + 0.2, 0.09);
+  }
+  if (it.fire > 0.3) R.flame(it.x, b + 0.3, 0.4, 0.6 + it.fire, it.seed);
 }

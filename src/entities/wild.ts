@@ -14,6 +14,7 @@ import { MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU, STRAIN_COUNT }
 import { strainPotion } from '../data/items';
 import { RES } from './terrain';
 import { isIndoor } from '../core/world';
+import { ARENA_W } from '../core/config';
 import type { Obj } from './types';
 import type { Game } from '../game';
 
@@ -65,7 +66,7 @@ export class WildMushrooms {
       case ARMILLAIRE:
         for (const it of g.backdrop.items) {
           if (it.kind === 'tree' && it.ruined && it.burnt < 0.6) {
-            const x = Math.max(1, Math.min(99, it.x + it.fallDir * 1.6));
+            const x = Math.max(1, Math.min(ARENA_W - 1, it.x + it.fallDir * 1.6));
             return [x, t.groundAt(x) + 0.3];
           }
         }
@@ -79,7 +80,7 @@ export class WildMushrooms {
       case PUFFBALL:
       case COPRIN: {
         // scan the street ground from a random place
-        const n = Math.floor(100 / RES);
+        const n = Math.floor(ARENA_W / RES);
         const start = g.rng.int(0, n - 1);
         for (let k = 0; k < n; k++) {
           const i = (start + k) % n;

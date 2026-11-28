@@ -4,7 +4,7 @@
  */
 import RAPIER from '@dimforge/rapier2d-compat';
 import {
-  DT, EFFECT_EVERY, EFFECT_DT, GRAVITY, ARENA_W, KILL_Y, WALL_H, BODY_CAP, MAX_LINVEL, MAX_ANGVEL,
+  DT, EFFECT_EVERY, EFFECT_DT, GRAVITY, ARENA_W, TOWN_W, KILL_Y, WALL_H, BODY_CAP, MAX_LINVEL, MAX_ANGVEL,
   MAX_DV, MIN_PIECE_AREA, MAX_BREAKS_PER_STEP, SOLVER_ITERATIONS, G_GROUND, G_OBJ, G_CREATURE, G_PLAYER, G_PROJ, groups,
   BOMB_FUSE, ZONE_RADIUS, ZONE_LIFE, FLING_MAX,
 } from './core/config';
@@ -36,7 +36,6 @@ import { Inventory } from './entities/inventory';
 import { Pickups } from './entities/pickups';
 import { RoomSystem } from './entities/rooms';
 import { WildMushrooms } from './entities/wild';
-import { OUTDOOR } from './data/discover';
 import { roomAt } from './core/world';
 import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
@@ -47,6 +46,11 @@ export function initPhysics(): Promise<void> {
   if (!rapierReady) rapierReady = RAPIER.init();
   return rapierReady;
 }
+
+/** grenade fuse (s) */
+export const GRENADE_FUSE = 1.2;
+/** seconds between two police shouts (all officers share it) */
+export const HEY_COOLDOWN = 20;
 
 export interface GameOptions {
   seed: number;
@@ -219,30 +223,7 @@ export class Game {
     if (opts.structures !== false) this.buildStructures();
     if (opts.creatures !== false) this.creatures.spawnInitial();
     else this.creatures.policeEnabled = false;
-    if (opts.explore) {
-      this.tool = 'hand';
-      this.placeOutdoorFinds();
-    }
-  }
-
-  /** Tools and potions lying in the street: by the shed, by the tower, at the fountain, at the ice-cream cart. */
-  private placeOutdoorFinds(): void {
-    const t = this.terrain;
-    for (const o of OUTDOOR) {
-      let x: number | null = null;
-      if (o.where === 'fountain' || o.where === 'icecart') {
-        const it = this.backdrop.find(o.where);
-        if (it) x = it.x;
-      } else {
-        const site = t.sites.find((s) => s.kind === o.where) ?? t.sites[o.where === 'shed' ? 0 : t.sites.length - 1];
-        if (site) x = site.x0 - 0.6;
-      }
-      if (x === null) x = o.where === 'shed' ? 11 : 30;
-      x = Math.max(2, Math.min(ARENA_W - 2, x));
-      // never two finds on the same spot
-      for (let k = 0; k < 8 && this.pickups.list.some((p) => Math.abs(p.x - x!) < 1.6); k++) x = Math.min(ARENA_W - 2, x + 1.7);
-      this.pickups.add(o.item, x, t.groundAt(x) + 0.55);
-    }
+    if (opts.explore) this.tool = 'hand';
   }
 
   // ---------------------------------------------------------------- doors, exploration
@@ -325,23 +306,29 @@ export class Game {
     for (const s of this.terrain.sites) {
       STRUCTURES[s.kind].build(s.cx, s.y, this.rng, specs);
     }
-    // a few scattered crates / TNT barrels on flat spots between structures
-    const scattered = this.rng.int(3, 5);
-    for (let k = 0, tries = 0; k < scattered && tries < 60; tries++) {
-      const x = this.rng.range(14, ARENA_W - 4);
+    // a few scattered things on flat spots between structures: fire hydrants (water inside!) and
+    // bins in the town, crates on the farm
+    const scattered = this.rng.int(5, 7);
+    let hydrants = 0;
+    for (let k = 0, tries = 0; k < scattered && tries < 80; tries++) {
+      const x = hydrants < 2 ? this.rng.range(14, TOWN_W - 6) : this.rng.range(14, ARENA_W - 4);
       if (Math.abs(this.terrain.slopeAt(x - 0.4)) > 0.08 || Math.abs(this.terrain.slopeAt(x + 0.4)) > 0.08) continue;
       if (this.terrain.sites.some((s) => x > s.x0 - 0.8 && x < s.x1 + 0.8)) continue;
       if (specs.some((p) => Math.abs(p.x - x) < 1.2)) continue;
       const gy = Math.max(this.terrain.groundAt(x - 0.4), this.terrain.groundAt(x + 0.4), this.terrain.groundAt(x));
-      if (this.rng.chance(0.5)) specs.push({ mat: 'wood', poly: rectPoly(0.75, 0.75), x, y: gy + 0.38, tag: 'crate' });
-      else {
-        const b: PieceSpec[] = [];
-        STRUCTURES.tnt.build(x, gy, this.rng, b);
-        specs.push(b[1]!); // single barrel
-      }
+      if (x < TOWN_W) {
+        if (hydrants < 2) {
+          specs.push({ mat: 'castiron', poly: rectPoly(0.34, 0.72), x, y: gy + 0.37, tag: 'hydrant', payload: 3, holds: { kind: 'potion', i: 3 } });
+          hydrants++;
+        } else specs.push({ mat: 'plastic', poly: rectPoly(0.6, 0.9), x, y: gy + 0.46, tag: 'bin' });
+      } else specs.push({ mat: 'wood', poly: rectPoly(0.75, 0.75), x, y: gy + 0.38, tag: 'crate' });
       k++;
     }
-    for (const p of specs) this.createObj(p.mat, p.poly, p.x, p.y, 0, p.tag, { structure: true });
+    for (const p of specs) {
+      const o = this.createObj(p.mat, p.poly, p.x, p.y, 0, p.tag, { structure: true });
+      if (o && p.holds) o.holds = p.holds;
+      if (o && p.payload !== undefined) o.payload = p.payload;
+    }
     this.settle(70);
   }
 
@@ -421,6 +408,7 @@ export class Game {
 
   removeObj(o: Obj): void {
     if (!o.alive) return;
+    this.release(o);
     o.alive = false;
     if (this.grab && this.grab.ent === o) this.grab = null;
     this.owner.delete(o.col.handle);
@@ -723,8 +711,19 @@ export class Game {
         // flies
         P.emit(P_DOT, o.x + R.range(-0.4, 0.4), o.y + o.radius * 0.6, R.range(-1.5, 1.5), R.range(-0.5, 1.5), 0.8, 0.025, color('#1b1b22'), 0, 0.2);
       }
-      if (st.decay >= 1) this.decompose(o);
+      // they never vanish: a dried-out corpse just stays where it fell
+      if (st.decay > 1) st.decay = 1;
     }
+  }
+
+  /** An ice statue has melted: the body that was frozen inside stays, soaked. */
+  private thawCorpse(o: Obj): void {
+    const st = o.statue!;
+    const fx = new EffectState();
+    fx.v[WET] = 0.8;
+    const statue: StatueData = { ...st, kind: 'corpse', decay: 0, bleed: 0 };
+    const poly: number[] = Array.from(o.poly);
+    this.createObj('flesh', poly, o.x, o.y, o.angle, 'statue', { fx, breakCd: 0.5, statue });
   }
 
   /** A corpse is gone: bones on the ground, humus that greens the grass (or ash if it was burnt). */
@@ -775,6 +774,15 @@ export class Game {
     }
     this.amb.fire = Math.min(1, fire);
     this.amb.acid = Math.min(1, acid);
+  }
+
+  /** What an object held falls out (it broke, burnt, dissolved... or got its jolt). */
+  release(o: Obj): void {
+    const it = o.holds;
+    if (!it) return;
+    o.holds = undefined;
+    const y = Math.max(o.y, this.terrain.groundAt(o.x) + 0.5);
+    this.pickups.add(it, o.x, y);
   }
 
   /** A jar / bottle with something in it breaks: its contents spill out as a cloud. */
@@ -878,6 +886,19 @@ export class Game {
     this.pendingExplosions.push({ x, y, t: delay, power, radius, depth, chain });
   }
 
+  /** false while a no-fire blast (grenade) is being applied */
+  blastFire = true;
+
+  /** A little grenade: smaller, and it starts no fire (no flames, no embers). */
+  grenadeBlast(x: number, y: number): void {
+    this.blastFire = false;
+    try {
+      this.explode(x, y, 0.8, 3.2);
+    } finally {
+      this.blastFire = true;
+    }
+  }
+
   explode(x: number, y: number, power: number, radius: number, depth = 0, chain = 0): void {
     this.stats.explosions++;
     this.chaos.add(5);
@@ -903,7 +924,7 @@ export class Game {
       const dv = Math.min(MAX_DV, (P * f * f) / m);
       o.body.applyImpulse({ x: nx * dv * m, y: (ny * 0.8 + 0.35) * dv * m }, true);
       o.body.applyTorqueImpulse(this.rng.range(-1, 1) * dv * m * 0.05, true);
-      addEffect(o.fx, o.mat, FIRE, 0.45 * f);
+      if (this.blastFire) addEffect(o.fx, o.mat, FIRE, 0.45 * f);
       if (o.mat.id === 'tnt' && f > 0.25 && !o.fx.exploded) {
         o.fx.exploded = true;
         this.queueExplosion(o.x, o.y, 0.08 + this.rng.range(0, 0.12), 1.35, 5, depth + 1, chain);
@@ -929,7 +950,7 @@ export class Game {
     const g = this.terrain.groundAt(x);
     if (y - g < radius * 0.5) {
       const k = 1 - Math.max(0, y - g) / (radius * 0.5);
-      this.ground.blast(x, radius, power * k);
+      this.ground.blast(x, radius, power * k, this.blastFire);
       this.ground.kickLitter(x - radius * 0.4, x + radius * 0.4, (lx, col, kind) => {
         const R = this.rng, side = lx < x ? -1 : 1;
         const t = kind === L_WOOL ? P_WOOL : kind === L_FEATHER ? P_FEATHER : kind === L_CASING ? P_CASING : kind === L_CONFETTI ? P_CONFETTI : P_SHARD;
@@ -1100,25 +1121,26 @@ export class Game {
     const v = throwVelocity(this.aimX, this.aimY, SCRATCH2);
     const h = this.hand(SCRATCH);
     if (this.tool === 'bomb') this.throwBomb(h.x, h.y, v.x, v.y);
+    else if (this.tool === 'grenade') this.throwGrenade(h.x, h.y, v.x, v.y);
     else if (this.tool === 'potion') this.throwPotion(this.potion, h.x, h.y, v.x, v.y);
     else return false;
     return true;
   }
 
-  private makeProjectile(type: 'bomb' | 'potion' | 'rocket', x: number, y: number, vx: number, vy: number, potion: number): Projectile | null {
+  private makeProjectile(type: 'bomb' | 'potion' | 'rocket' | 'grenade', x: number, y: number, vx: number, vy: number, potion: number): Projectile | null {
     if (!this.ensureRoom(1)) return null;
-    const r = type === 'bomb' ? 0.2 : type === 'rocket' ? 0.12 : 0.15;
+    const r = type === 'bomb' ? 0.2 : type === 'rocket' ? 0.12 : type === 'grenade' ? 0.13 : 0.15;
     const bd = RAPIER.RigidBodyDesc.dynamic().setTranslation(x, y).setLinvel(vx, vy).setCcdEnabled(true)
       .setAngvel(type === 'bomb' ? -vx * 0.8 : type === 'rocket' ? 0 : -vx * 1.5).setLinearDamping(0).setAngularDamping(0.2)
       .setRotation(type === 'rocket' ? Math.atan2(vy, vx) : 0).setGravityScale(type === 'rocket' ? 0.12 : 1);
     if (type === 'rocket') bd.lockRotations();
     const body = this.world.createRigidBody(bd);
-    const cd = RAPIER.ColliderDesc.ball(r).setDensity(type === 'bomb' ? 4 : 2)
-      .setRestitution(type === 'bomb' ? 0.55 : 0.1).setFriction(0.6)
+    const cd = RAPIER.ColliderDesc.ball(r).setDensity(type === 'bomb' || type === 'grenade' ? 4 : 2)
+      .setRestitution(type === 'bomb' || type === 'grenade' ? 0.45 : 0.1).setFriction(0.6)
       .setCollisionGroups(groups(G_PROJ, G_GROUND | G_OBJ | G_CREATURE | G_PROJ));
-    if (type !== 'bomb') cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
+    if (type !== 'bomb' && type !== 'grenade') cd.setActiveEvents(RAPIER.ActiveEvents.COLLISION_EVENTS);
     const col = this.world.createCollider(cd, body);
-    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: type === 'rocket' ? 4 : BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: type === 'rocket' ? Math.atan2(vy, vx) : 0, hashStamp: 0, heldBy: 0, pvx: vx, pvy: vy };
+    const p: Projectile = { kind: 'proj', type, potion, body, col, fuse: type === 'rocket' ? 4 : type === 'grenade' ? GRENADE_FUSE : BOMB_FUSE, age: 0, alive: true, hit: false, x, y, angle: type === 'rocket' ? Math.atan2(vy, vx) : 0, hashStamp: 0, heldBy: 0, pvx: vx, pvy: vy };
     this.owner.set(col.handle, p);
     this.projs.push(p);
     this.dynamicCount++;
@@ -1130,6 +1152,16 @@ export class Game {
     const p = this.makeProjectile('bomb', x, y, vx, vy, FIRE);
     if (p) {
       this.cooldown = TOOLS[0]!.cooldown;
+      this.sound('throw', x, 0.6);
+      this.player.throwAnim = 0.25;
+    }
+    return p;
+  }
+
+  throwGrenade(x: number, y: number, vx: number, vy: number): Projectile | null {
+    const p = this.makeProjectile('grenade', x, y, vx, vy, 0);
+    if (p) {
+      this.cooldown = toolDef('grenade').cooldown;
       this.sound('throw', x, 0.6);
       this.player.throwAnim = 0.25;
     }
@@ -1475,6 +1507,10 @@ export class Game {
       if (!o.alive) continue;
       if (o.breakCd > 0) o.breakCd -= dt;
       const v = o.fx.v;
+      if (o.holds) {
+        if (this.rng.chance(0.08)) this.particles.emit(P_SPARK, o.x + this.rng.range(-o.radius, o.radius) * 0.5, o.y + o.radius * 0.4, 0, 0.6, 0.35, 0.04, color('#fff6c2'), 0, 1);
+        if ((o.releaseOn === 'elec' && v[ELEC]! > 0.4) || (o.releaseOn === 'fire' && v[FIRE]! > 0.4)) this.release(o);
+      }
       if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! + v[5]! <= 0) continue;
       ev.reset();
       tickEffects(o.fx, o.mat, o.baseArea, dt, ev);
@@ -1517,6 +1553,7 @@ export class Game {
       }
       if ((o.tag === 'statue' && o.mat.id === 'ice' && v[FROZEN]! < 0.25) || (o.tag === 'cube' && v[FROZEN]! < 0.3)) {
         this.steam(o.x, o.y);
+        if (o.tag === 'statue' && o.statue) this.thawCorpse(o);
         // melted ice is water on the ground
         this.ground.add('wet', o.x - o.radius - 0.4, o.x + o.radius + 0.4, o.tag === 'statue' ? 0.8 : 0.25);
         this.sound('splash', o.x, 0.5);
@@ -1765,8 +1802,16 @@ export class Game {
 
   // ---------------------------------------------------------------- step
 
+  /** game time of the last police "hey!" (shared by all officers) */
+  private lastHey = -1e9;
+
   sound(name: SoundName, x: number, vol = 1): void {
     if (this.settling) return;
+    if (name === 'hey') {
+      // the police shout at most once every 20 s, all officers together
+      if (this.time - this.lastHey < HEY_COOLDOWN) return;
+      this.lastHey = this.time;
+    }
     this.sounds.push(name, x, vol);
   }
 
@@ -1818,6 +1863,12 @@ export class Game {
         if (p.fuse <= 0) {
           this.removeProj(p);
           this.explode(p.x, p.y, 1, 4.2);
+        }
+      } else if (p.type === 'grenade') {
+        p.fuse -= dt;
+        if (p.fuse <= 0) {
+          this.removeProj(p);
+          this.grenadeBlast(p.x, p.y);
         }
       } else if (p.type === 'rocket') {
         p.fuse -= dt;

@@ -41,6 +41,10 @@ export class RoomSystem {
         const x = x0 + f.x + k * (f.w + (f.gap ?? 0.05));
         const o = g.createObj(f.mat, rectPoly(f.w, f.h), x, floor + (f.y ?? 0) + f.h / 2 + 0.005, 0, f.tag ?? 'block', { structure: true });
         if (o && f.payload !== undefined) o.payload = f.payload;
+        if (o && f.holds) {
+          o.holds = f.holds;
+          o.releaseOn = f.releaseOn;
+        }
         // placed exactly at rest: let it sleep until something hits it
         o?.body.sleep();
       }
@@ -50,9 +54,9 @@ export class RoomSystem {
       if (c) {
         c.enteringFrom = 0;
         c.stationed = true;
+        if (n.carries) c.carries = n.carries;
       }
     }
-    g.pickups.add(def.item, x0 + def.itemX, floor + def.itemY);
   }
 
   /**

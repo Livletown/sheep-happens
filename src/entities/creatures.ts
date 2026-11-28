@@ -4,11 +4,12 @@
  * torque and walking forces, and animates the legs with joint motors.
  */
 import RAPIER from '@dimforge/rapier2d-compat';
-import { ARENA_W, CREATURE_CAP, CREATURE_TARGET, DT, GRAVITY, G_CREATURE, G_GROUND, G_OBJ, G_PLAYER, G_PROJ, KILL_Y, groups, MAX_DV } from '../core/config';
+import { ARENA_W, TOWN_W, CREATURE_CAP, CREATURE_TARGET, DT, GRAVITY, G_CREATURE, G_GROUND, G_OBJ, G_PLAYER, G_PROJ, KILL_Y, groups, MAX_DV } from '../core/config';
 import { clamp, finite, wrapAngle } from '../core/math';
 import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
 import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
 import { weaponDef } from '../data/tools';
+import { PISTOL as PISTOL_I, AK47 as AK_I } from '../data/items';
 import { CRIME } from './police';
 import { WORLD_W, regionX0, regionX1, sameRegion, roomAt, roomX0, ROOM_EXIT_DX } from '../core/world';
 import { L_CONFETTI, L_CHIP } from './ground';
@@ -22,6 +23,7 @@ import type { Game } from '../game';
 import type { Creature, CreaturePart, CreatureType, DeathKind, Ent, StatueData, StatuePart } from './types';
 import type { Shooter } from '../tools/weapons';
 
+const FARM_ANIMALS: readonly CreatureType[] = ['sheep', 'sheep', 'cow', 'chicken'];
 const COP_LINES = ['STOP!', 'POLICE!', 'FREEZE!', 'HALT!', 'HANDS UP!'];
 
 const SCR = { x: 0, y: 0 };
@@ -51,12 +53,17 @@ export class CreatureSystem {
       const x = R.range(16, ARENA_W - 5);
       if (this.g.terrain.sites.some((s) => x > s.x0 - 0.3 && x < s.x1 + 0.3)) continue;
       if (this.list.some((c) => Math.abs(c.x - x) < 1.6)) continue;
-      if (this.spawn(this.pickType(), x, 0)) i++;
+      if (this.spawn(this.pickType(x), x, 0)) i++;
     }
   }
 
-  pickType(): CreatureType {
+  /** People live in the town, animals on the farm. */
+  pickType(x = -1): CreatureType {
     const R = this.g.rng;
+    if (x >= 0) {
+      if (x < TOWN_W) return R.chance(0.85) ? 'villager' : 'chicken';
+      return R.pick(FARM_ANIMALS);
+    }
     let total = 0;
     for (const t of CIVILIAN_TYPES) total += CREATURES[t].weight;
     let r = R.range(0, total);
@@ -87,7 +94,7 @@ export class CreatureSystem {
       wanderT: g.rng.range(0.5, 3), fleeT: 0, fleeX: 0, fearPlayerT: 0, phase: g.rng.range(0, 6), alive: true, dead: false,
       deathKind: 'impact', lastSource: 'impact', lastSourceT: 0, skeletonT: 0, panicT: 0, stuckT: 0, spinT: 0, hashStamp: 0,
       mass: 0, standH, x, y: ty, elecStamp: 0, hitCd: 0.5, born: g.time, voiceT: g.rng.range(2, 8), deathT: 0, heldBy: 0, enteringFrom, lastTurn: -10, blockedT: 0, zombie: 0,
-      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10,
+      shorn: false, slip: 0, gscale: 1, root: null, shootCd: g.rng.range(1, 2), batonCd: 0, armedAt: type === 'police' ? g.wanted.stars : 0, targetX: x, policeHitT: 0, stationed: false, doorT: 0, lastScream: -10, looted: false,
     };
     const grp = groups(G_CREATURE, G_GROUND | G_OBJ | G_PLAYER | G_PROJ);
     const f = c.facing;
@@ -496,7 +503,7 @@ export class CreatureSystem {
       // reinforcements only when there is room (never pop debris to make space for them)
       if (this.civilians < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20) {
         const left = g.rng.chance(0.5);
-        this.spawn(this.pickType(), left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
+        this.spawn(this.pickType(left ? 1 : ARENA_W - 1), left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
       }
     }
     if (this.list.some((c) => !c.alive)) this.list = this.list.filter((c) => c.alive);
@@ -974,9 +981,30 @@ export class CreatureSystem {
     }
   }
 
+  /**
+   * What a dead creature leaves you: a policeman his pistol (armed police from 2 stars also have
+   * grenades, SWAT-level ones from 3 stars an AK-47), the baker his fire potion...
+   */
+  dropLoot(c: Creature): void {
+    if (c.looted) return;
+    c.looted = true;
+    const g = this.g, inv = g.inv;
+    let it = c.carries ?? null;
+    if (c.type === 'police') {
+      const stars = Math.max(g.wanted.stars, c.armedAt);
+      if (!inv.weapons.has(PISTOL_I)) it = { kind: 'weapon', i: PISTOL_I };
+      else if (stars >= 3 && !inv.weapons.has(AK_I)) it = { kind: 'weapon', i: AK_I };
+      else if (stars >= 2 && !inv.tools.has('grenade')) it = { kind: 'tool', id: 'grenade' };
+      else if (!it) return;
+    }
+    if (!it) return;
+    g.pickups.add(it, c.x, Math.max(c.y, g.terrain.groundAt(c.x) + 0.5));
+  }
+
   private die(c: Creature, kind: DeathKind): void {
     if (c.dead) return;
     const g = this.g;
+    this.dropLoot(c);
     g.stats.deaths++;
     g.chaos.add(10);
     // police shooting each other (or a bystander) is not your crime
@@ -1012,6 +1040,7 @@ export class CreatureSystem {
   /** Limp ragdoll with X eyes for 3 s, then a puff. */
   private finalDeath(c: Creature, kind: DeathKind, counted: boolean): void {
     const g = this.g;
+    this.dropLoot(c);
     c.dead = true;
     c.hp = 0;
     c.deathKind = kind;
@@ -1060,6 +1089,7 @@ export class CreatureSystem {
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     }
+    this.dropLoot(c);
     c.dead = true;
     c.hp = 0;
     c.deathKind = 'sliced';
@@ -1240,7 +1270,7 @@ export class CreatureSystem {
         c.torso.body.applyTorqueImpulse(this.g.rng.range(-1, 1) * c.mass * 0.4 * f, true);
         c.hitCd = 0.25;
         this.damage(c, 75 * f * f * power + 10 * f, 'impact');
-        if (f > 0.5) c.fx.v[FIRE] = Math.max(c.fx.v[FIRE]!, 0.35);
+        if (f > 0.5 && this.g.blastFire) c.fx.v[FIRE] = Math.max(c.fx.v[FIRE]!, 0.35);
         if (!c.dead) {
           this.limp(c, 1 + f);
           c.fleeT = 4;

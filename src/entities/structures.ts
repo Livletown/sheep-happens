@@ -2,6 +2,7 @@ import type { MaterialId } from '../data/materials';
 import type { Rng } from '../core/rng';
 import { rectPoly, regularPoly, type Poly } from '../fracture/geometry';
 import type { ObjTag } from './types';
+import type { Item } from '../data/items';
 
 /** A piece to spawn: polygon centred on its centroid, at world position (x,y). */
 export interface PieceSpec {
@@ -10,9 +11,18 @@ export interface PieceSpec {
   x: number;
   y: number;
   tag: ObjTag;
+  /** something to find inside (released when it breaks) */
+  holds?: Item;
+  /** potion that spills out when it breaks (fire hydrant: water) */
+  payload?: number;
 }
 
-export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt';
+export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt' | 'quarry' | 'car' | 'bins' | 'bushes' | 'booth';
+
+/** what stands in the town's street / in the farmland */
+export const TOWN_KINDS: readonly StructureKind[] = ['car', 'bins', 'bushes', 'booth'];
+export const FARM_KINDS: readonly StructureKind[] = ['hut', 'tower', 'greenhouse', 'shed', 'hay'];
+export const FARM_EXTRAS: readonly StructureKind[] = ['fence', 'crates', 'hay', 'quarry'];
 
 export interface StructureDef {
   width: number;
@@ -64,8 +74,7 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       const top = gy + rows * (logH + GAP);
       const beamTop = box(out, 'wood', cx, top, 3.5, 0.24);
       roof(out, 'wood', cx, beamTop, 3.9, 1.25);
-      if (rng.chance(0.6)) crate(out, cx + rng.range(-0.4, 0.4), gy, 0.7);
-      else barrel(out, cx, gy);
+      crate(out, cx + rng.range(-0.4, 0.4), gy, 0.7);
     },
   },
   tower: {
@@ -106,7 +115,9 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       box(out, 'metal', cx - 1.4, gy, 0.16, wallH);
       box(out, 'metal', cx + 1.4, gy, 0.16, wallH);
       box(out, 'metal', cx, gy + wallH + GAP, 3.1, 0.15);
-      barrel(out, cx - 0.4, gy);
+      // the builders' toolbox: the sledgehammer is inside
+      box(out, 'wood', cx - 0.45, gy, 0.8, 0.45, 'crate');
+      out[out.length - 1]!.holds = { kind: 'tool', id: 'hammer' };
       crate(out, cx + 0.5, gy, 0.7);
     },
   },
@@ -136,8 +147,56 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       crate(out, cx - 0.85, gy);
       const t = crate(out, cx, gy);
       crate(out, cx - 0.42, t);
-      if (rng.chance(0.7)) barrel(out, cx + 0.95, gy);
-      else crate(out, cx + 0.9, gy, 0.6);
+      crate(out, cx + 0.9, gy, 0.6);
+    },
+  },
+  quarry: {
+    width: 3.4,
+    build(cx, gy, _rng, out) {
+      // a little stone quarry with the demolition crew's dynamite crate (the bombs are inside)
+      box(out, 'stone', cx - 1.0, gy, 1.2, 0.8);
+      box(out, 'stone', cx - 1.0, gy + 0.8 + GAP, 0.9, 0.6);
+      box(out, 'stone', cx + 1.2, gy, 0.8, 0.6);
+      box(out, 'wood', cx + 0.25, gy, 0.75, 0.55, 'crate');
+      out[out.length - 1]!.holds = { kind: 'tool', id: 'bomb' };
+    },
+  },
+  car: {
+    width: 3.4,
+    build(cx, gy, rng, out) {
+      // a parked car: the steel body (wheels drawn on it) and its glass cabin on top
+      const dir = rng.sign();
+      const body = [-1.45, -0.32, 1.45, -0.32, 1.45, 0.12, 1.3, 0.32, -1.3, 0.32, -1.45, 0.12];
+      out.push({ mat: 'carbody', poly: body, x: cx, y: gy + 0.32 + 0.12 + GAP, tag: 'car' });
+      const cab = [-0.75, -0.25, 0.75, -0.25, 0.55, 0.25, -0.55, 0.25];
+      out.push({ mat: 'glass', poly: cab, x: cx - dir * 0.15, y: gy + 0.76 + 0.25 + 2 * GAP, tag: 'block' });
+    },
+  },
+  bins: {
+    width: 2.6,
+    build(cx, gy, rng, out) {
+      const n = rng.int(2, 3);
+      for (let i = 0; i < n; i++) box(out, 'plastic', cx - 0.75 + i * 0.75, gy, 0.6, 0.9, 'bin');
+    },
+  },
+  bushes: {
+    width: 3.2,
+    build(cx, gy, rng, out) {
+      const n = rng.int(2, 3);
+      let x = cx - 1.3;
+      for (let i = 0; i < n; i++) {
+        const w = rng.range(0.8, 1.0), h = rng.range(0.7, 0.95);
+        out.push({ mat: 'leaves', poly: regularPoly(8, w / 2, h / 2, Math.PI / 8), x: x + w / 2, y: gy + h / 2 + GAP, tag: 'bush' });
+        x += w + 0.06;
+      }
+    },
+  },
+  booth: {
+    width: 1.8,
+    build(cx, gy, _rng, out) {
+      // a red phone booth: glass box under a steel roof
+      box(out, 'glass', cx, gy, 0.95, 2.0, 'booth');
+      box(out, 'castiron', cx, gy + 2.0 + GAP, 1.1, 0.18);
     },
   },
   tnt: {

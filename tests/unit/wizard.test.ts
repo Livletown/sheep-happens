@@ -427,7 +427,7 @@ describe('weapons', () => {
     g.destroy();
   });
 
-  it('the sword cuts a policeman in half: two bleeding halves that decompose into bones', () => {
+  it('the sword cuts a policeman in half: two bleeding halves that stay where they fell', () => {
     const g = world(77);
     const c = g.creatures.spawn('police', g.player.x - 1.2, 0)!;
     c.enteringFrom = 0;
@@ -441,10 +441,10 @@ describe('weapons', () => {
     expect(halves().every((o) => o.statue!.parts.some((p) => (p.cut ?? 0) > 0))).toBe(true);
     steps(g, 90);
     expect(g.ground.total('blood')).toBeGreaterThan(0.2);
-    const litter0 = g.ground.litterCount();
-    for (let i = 0; i < 60 * 50 && halves().length > 0; i++) g.step();
-    expect(halves().length).toBe(0);
-    expect(g.ground.litterCount()).toBeGreaterThan(litter0);
+    // corpses never vanish: a minute later they have dried out but are still there
+    for (let i = 0; i < 60 * 60; i++) g.step();
+    expect(halves().length).toBe(2);
+    expect(halves().every((o) => (o.statue!.decay ?? 0) >= 1)).toBe(true);
     g.destroy();
   });
 

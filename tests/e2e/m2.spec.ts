@@ -76,6 +76,11 @@ test('lightning conducts through wet things and sets off TNT', async ({ page }, 
   const s0 = await stats(page);
   const site = s0.sites.find((s: any) => s.kind === 'shed');
   await page.evaluate((x) => (window as any).__sheep.teleportPlayer(x), site.cx - 5.5);
+  // a TNT barrel in the metal shed (nothing explosive lies around any more: we bring it)
+  await page.evaluate((site) => {
+    const g = (window as any).__sheep.game;
+    g.createObj('tnt', [-0.3, -0.4, 0.3, -0.4, 0.3, 0.4, -0.3, 0.4], site.cx + 0.45, site.y + 0.41, 0, 'tnt');
+  }, site);
   await step(page, 10);
   const ex0 = (await stats(page)).explosions;
   await selectTool(page, 'potion');

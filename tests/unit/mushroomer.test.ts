@@ -9,6 +9,7 @@ import { PLAYER_HP, RESPAWN_T } from '../../src/entities/player';
 import { computeLayout, zoneAt } from '../../src/input/gestures';
 import { EFFECT_DT } from '../../src/core/config';
 import { BACK_TUNING } from '../../src/data/backdrop';
+import { TOWN_W } from '../../src/core/config';
 import type { Obj } from '../../src/entities/types';
 
 beforeAll(async () => {
@@ -211,10 +212,10 @@ describe('police alert decays slowly when nothing chaotic happens', () => {
 describe('the town reacts to the world in front of it', () => {
   it('a row of buildings hides the horizon; every enterable building once; trees, benches, lamps, fountain, ice-cream cart', () => {
     const g = world();
-    const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
-    // edge to edge over the whole street
+    const far = g.backdrop.items.filter((i) => i.layer === 'far' && i.x < TOWN_W).sort((a, b) => a.x - b.x);
+    // edge to edge over the whole town (the farm's buildings stand apart)
     expect(far[0]!.x - far[0]!.w / 2).toBeLessThan(0);
-    expect(far[far.length - 1]!.x + far[far.length - 1]!.w / 2).toBeGreaterThan(100);
+    expect(far[far.length - 1]!.x + far[far.length - 1]!.w / 2).toBeGreaterThan(TOWN_W);
     for (let k = 1; k < far.length; k++) expect(far[k]!.x - far[k]!.w / 2 - (far[k - 1]!.x + far[k - 1]!.w / 2)).toBeLessThan(0.01);
     expect(far.every((b) => b.h >= 7)).toBe(true);
     const ids = g.backdrop.doors.map((d) => d.bid).sort();
@@ -236,10 +237,35 @@ describe('the town reacts to the world in front of it', () => {
     g.destroy();
   });
 
-  it('fire passes from a burning building to its neighbours', () => {
+  it('a building fire spreads only if its one roll said so (rarely)', () => {
     const g = world();
     const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
+    // the roll: about one fire in ten spreads
+    let spreads = 0;
+    for (let k = 0; k < 200; k++) {
+      const it = far[k % far.length]!;
+      it.lit = false;
+      it.fire = BACK_TUNING.building.igniteAt;
+      it.burnt = 0;
+      g.backdrop.tick(0.1);
+      if (it.spreads) spreads++;
+      it.fire = 0;
+    }
+    expect(spreads).toBeGreaterThan(5);
+    expect(spreads).toBeLessThan(45);
+    // a fire that did not roll it never reaches the neighbours
+    const a = far[3]!;
+    a.fire = 1;
+    a.lit = true;
+    a.spreads = false;
+    for (let i = 0; i < 60 * 60; i++) {
+      a.fire = 1;
+      g.step();
+    }
+    expect(far[2]!.fire + far[4]!.fire).toBeLessThan(0.05);
+    // one that did, does (slowly)
     const b = far[3]!;
+    b.spreads = true;
     b.fire = 1;
     for (let i = 0; i < 60 * 60; i++) {
       b.fire = 1;
@@ -298,6 +324,8 @@ describe('the town reacts to the world in front of it', () => {
     const far = g.backdrop.items.filter((i) => i.layer === 'far').sort((a, b) => a.x - b.x);
     const b = far[4]!;
     b.fire = 1;
+    b.lit = true;
+    b.spreads = true;
     for (let i = 0; i < 60 * 20; i++) {
       b.fire = 1;
       g.step();

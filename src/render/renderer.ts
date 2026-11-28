@@ -1,5 +1,5 @@
 /** Canvas 2D renderer: flat vector shapes, thin dark outlines, cached sky and ground layers. */
-import { ARENA_W, GRAVITY, DT, MAX_DPR } from '../core/config';
+import { ARENA_W, TOWN_W, GRAVITY, DT, MAX_DPR } from '../core/config';
 import { hash01 } from '../core/rng';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC } from '../data/effects';
 import { POTIONS, potionFor } from '../data/tools';
@@ -8,13 +8,14 @@ import type { Game } from '../game';
 import type { Obj, Projectile, Zone } from '../entities/types';
 import { COLORS, color, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from '../fx/particles';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
-import { paintGround, DIRT, drawMiniShroom } from './drawGround';
+import { paintGround, DIRT, GRAVEL, drawMiniShroom } from './drawGround';
 import { drawWorldExtras } from './drawExtras';
 import { predictTrajectory, throwVelocity } from '../tools/trajectory';
 import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
 import { drawPlayer } from './drawPlayer';
 import { drawBackdrop } from './drawBackdrop';
+import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
 import { roomAt } from '../core/world';
 import type { Layout } from '../input/gestures';
@@ -316,7 +317,7 @@ export class Renderer {
     // below the tiles: solid dirt
     const yb = (cam.h / 2 - (this.tileBot - cam.y - cam.sy) * cam.ppm) * k;
     if (yb < this.canvas.height) {
-      ctx.fillStyle = DIRT;
+      ctx.fillStyle = cam.x < TOWN_W - cam.halfW * 0.5 ? GRAVEL : DIRT;
       ctx.fillRect(0, Math.floor(yb) - 1, this.canvas.width, this.canvas.height - yb + 2);
     }
     void g;
@@ -422,6 +423,66 @@ export class Renderer {
   private detail(o: Obj, s: number): void {
     const ctx = this.ctx, p = o.poly;
     const r = o.radius * s;
+    if (o.tag === 'car') {
+      // wheels, windows line, lights (in the body's frame, which is ~2.9 x 0.64)
+      const burnt = o.fx.charred;
+      ctx.fillStyle = '#1f1d1c';
+      for (const wx of [-0.9, 0.9]) {
+        ctx.beginPath();
+        ctx.arc(wx * s, -0.2 * s, 0.27 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = burnt ? '#3b3330' : '#9aa0a6';
+        ctx.beginPath();
+        ctx.arc(wx * s, -0.2 * s, 0.12 * s, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#1f1d1c';
+      }
+      ctx.fillStyle = '#fff3b0';
+      ctx.fillRect(1.32 * s, 0.0, 0.12 * s, 0.12 * s);
+      ctx.fillStyle = '#d64541';
+      ctx.fillRect(-1.44 * s, 0.0, 0.1 * s, 0.12 * s);
+      ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+      ctx.lineWidth = 0.03;
+      ctx.beginPath();
+      ctx.moveTo(-0.1 * s, -0.25 * s);
+      ctx.lineTo(-0.1 * s, 0.28 * s);
+      ctx.stroke();
+      return;
+    }
+    if (o.tag === 'bin') {
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(-0.32 * s, 0.33 * s, 0.64 * s, 0.1 * s);
+      ctx.fillRect(-0.08 * s, 0.43 * s, 0.16 * s, 0.04 * s);
+      ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+      ctx.lineWidth = 0.025;
+      ctx.beginPath();
+      for (const vx of [-0.15, 0, 0.15]) {
+        ctx.moveTo(vx * s, -0.35 * s);
+        ctx.lineTo(vx * s, 0.25 * s);
+      }
+      ctx.stroke();
+      return;
+    }
+    if (o.tag === 'bush') {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      for (let k = 0; k < 6; k++) {
+        ctx.beginPath();
+        ctx.arc((hash01(o.id, k) - 0.5) * r * 1.2, (hash01(o.id, k + 7) - 0.3) * r * 0.8, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+    if (o.tag === 'hydrant') {
+      ctx.fillStyle = '#e8e2d6';
+      ctx.fillRect(-0.2 * s, 0.2 * s, 0.4 * s, 0.08 * s);
+      ctx.fillRect(-0.26 * s, -0.02 * s, 0.52 * s, 0.1 * s);
+      return;
+    }
+    if (o.holds && o.holds.kind === 'tool' && o.holds.id === 'bomb') {
+      // the dynamite crate
+      ctx.fillStyle = '#c0392b';
+      ctx.fillRect(-0.3 * s, -0.08 * s, 0.6 * s, 0.16 * s);
+    }
     if (o.tag === 'tnt' && o.mat.id === 'tnt') {
       ctx.fillStyle = '#f4efe6';
       ctx.fillRect(-0.3 * s, -0.08 * s, 0.6 * s, 0.16 * s);
@@ -580,27 +641,12 @@ export class Renderer {
     const strain = o.fx.strain, sd = strainDef(strain);
     const k = Math.min(1, o.radius * 2);
     if (strain === MERULE) {
-      // mérule: rusty-orange pancakes with a white rim, wrinkled (and weeping)
-      for (let pass = 0; pass < 2; pass++) {
-        ctx.fillStyle = pass === 0 ? sd.stem : sd.cap;
-        ctx.beginPath();
-        for (let i = 0; i < n; i++) {
-          const r = ((0.05 + 0.11 * f) * (0.6 + 0.4 * hash01(o.id, i + 50)) * k) * (pass === 0 ? 1 : 0.72);
-          const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s;
-          ctx.moveTo(x + r, y);
-          ctx.ellipse(x, y, r, r * 0.8, hash01(o.id, i), 0, Math.PI * 2);
-        }
-        ctx.fill();
+      // mérule (dry rot): creeping mycelium, then flat rust-brown fruiting bodies with white margins
+      const m = Math.min(n, 4);
+      for (let i = 0; i < m; i++) {
+        const r = (0.07 + 0.13 * f) * (0.6 + 0.4 * hash01(o.id, i + 50)) * k;
+        drawMerule(ctx, o.spots[i * 2]! * s, o.spots[i * 2 + 1]! * s, r, o.id * 13 + i, f * (0.7 + 0.3 * hash01(o.id, i + 51)));
       }
-      ctx.strokeStyle = sd.capDark;
-      ctx.lineWidth = 0.012;
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const x = o.spots[i * 2]! * s, y = o.spots[i * 2 + 1]! * s, r = (0.03 + 0.06 * f) * k;
-        ctx.moveTo(x - r, y);
-        ctx.quadraticCurveTo(x, y + r * 0.6, x + r, y);
-      }
-      ctx.stroke();
     } else if (strain === ARMILLAIRE || strain === CORDYCEPS) {
       // dark rhizomorph threads (armillaire) or orange threads (cordyceps) over the surface
       ctx.strokeStyle = strain === ARMILLAIRE ? 'rgba(45,30,18,0.8)' : 'rgba(255,154,46,0.8)';
@@ -868,6 +914,31 @@ export class Renderer {
   private drawProj(p: Projectile): void {
     const ctx = this.ctx;
     this.bodyXf(p.x, p.y, p.angle);
+    if (p.type === 'grenade') {
+      ctx.fillStyle = '#4d6b2e';
+      ctx.strokeStyle = '#1f2a14';
+      ctx.lineWidth = 0.03;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.11, 0.14, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#33461f';
+      ctx.beginPath();
+      ctx.moveTo(-0.11, 0);
+      ctx.lineTo(0.11, 0);
+      ctx.moveTo(0, -0.14);
+      ctx.lineTo(0, 0.14);
+      ctx.stroke();
+      ctx.fillStyle = '#8a8f96';
+      ctx.fillRect(-0.04, 0.12, 0.08, 0.06);
+      if (p.fuse < 0.4 && Math.sin(this.t * 30) > 0) {
+        ctx.fillStyle = '#ff5a3c';
+        ctx.beginPath();
+        ctx.arc(0, 0, 0.05, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
     if (p.type === 'bomb') {
       ctx.fillStyle = '#2b2b33';
       ctx.strokeStyle = '#111';

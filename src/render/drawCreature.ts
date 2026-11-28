@@ -7,6 +7,7 @@ import type { Renderer } from './renderer';
 import { mix, shade } from './colors';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
 import { drawMiniShroom } from './drawGround';
+import { drawMerule } from './drawFungi';
 
 type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie' | 'pale' | 'rotten';
 
@@ -469,18 +470,11 @@ function drawCreatureFungus(R: Renderer, c: Creature, fu: number, strain: number
   const top = (tor.shape === 'ball' ? tor.r : tor.h / 2) * scale;
   const half = (tor.shape === 'ball' ? tor.r : tor.w / 2) * scale;
   if (strain === MERULE) {
-    // rusty pancakes with white rims spreading over the body, weeping drops
+    // dry rot spreading over the body
     for (let i = 0; i < 2 + Math.round(k * 3); i++) {
       const px = tor.x + (hash01(c.id, i) - 0.5) * half * 1.6, py = tor.y + (hash01(c.id, i + 7) - 0.4) * top * 1.4;
-      const r = (0.06 + 0.08 * k) * (0.7 + 0.3 * hash01(c.id, i + 3));
-      ctx.fillStyle = sd.stem;
-      ctx.beginPath();
-      ctx.ellipse(px, py, r, r * 0.8, i, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = sd.cap;
-      ctx.beginPath();
-      ctx.ellipse(px, py, r * 0.72, r * 0.58, i, 0, Math.PI * 2);
-      ctx.fill();
+      const r = (0.09 + 0.1 * k) * (0.7 + 0.3 * hash01(c.id, i + 3));
+      drawMerule(ctx, px, py, r, c.id * 17 + i, k);
     }
     return;
   }

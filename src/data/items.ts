@@ -6,7 +6,7 @@
 import { POTIONS, WEAPONS, TOOLS } from './tools';
 import { STRAINS, type StrainId } from './fungi';
 
-export type Item = { kind: 'tool'; id: 'bomb' | 'hammer' } | { kind: 'weapon'; i: number } | { kind: 'potion'; i: number };
+export type Item = { kind: 'tool'; id: 'bomb' | 'hammer' | 'grenade' } | { kind: 'weapon'; i: number } | { kind: 'potion'; i: number };
 
 export const FIRE_POTION = 0, MERULE_POTION = 1, ACID_POTION = 2, WATER_POTION = 3, FROST_POTION = 4, LIGHTNING_POTION = 5;
 export const SWORD = 0, PISTOL = 1, AK47 = 2, ROCKET = 3, LASER = 4;

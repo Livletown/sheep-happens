@@ -2,7 +2,7 @@
  * Material table. `strength` is the velocity change (m/s) a single impulse must
  * cause in the body to break it (scale-independent).
  */
-export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom' | 'rotwood' | 'amadou' | 'husk' | 'charcoal';
+export type MaterialId = 'wood' | 'stone' | 'metal' | 'glass' | 'hay' | 'tnt' | 'flesh' | 'ice' | 'mushroom' | 'rotwood' | 'amadou' | 'husk' | 'charcoal' | 'carbody' | 'plastic' | 'leaves' | 'castiron';
 
 export interface Material {
   id: MaterialId;
@@ -40,6 +40,11 @@ export const MATERIALS: Record<MaterialId, Material> = {
   amadou: { id: 'amadou', density: 0.35, strength: 6, friction: 0.8, restitution: 0.1, flammability: 1, organic: true, conductive: false, acidResist: 0, burnTime: 14, minPieces: 2, maxPieces: 3, palette: ['#9a7b5c', '#8c6d4f'], outline: '#4d3826', debris: '#7a5f45', powder: '#a88a6a', sound: 'soft' },
   // charcoal: what charred wood cracks into; it smoulders on and crumbles to ash
   charcoal: { id: 'charcoal', density: 0.35, strength: 3, friction: 0.8, restitution: 0.05, flammability: 0.2, organic: true, conductive: true, acidResist: 0.3, burnTime: 4, minPieces: 2, maxPieces: 3, palette: ['#2e2a28', '#3a3431'], outline: '#141110', debris: '#2b2624', powder: '#3b3634', sound: 'soft' },
+  // the town: car bodies (painted steel), plastic bins, bushes, cast-iron fire hydrants
+  carbody: { id: 'carbody', density: 1.6, strength: 15, friction: 0.6, restitution: 0.15, flammability: 0, organic: false, conductive: true, acidResist: 0.25, burnTime: 0, minPieces: 2, maxPieces: 3, palette: ['#d64541', '#3b7dd8', '#f2c14e', '#4caf72', '#e8e8e8', '#7d5ba6'], outline: '#2b2622', debris: '#8a8f96', powder: '#a0522d', sound: 'metal' },
+  plastic: { id: 'plastic', density: 0.5, strength: 5, friction: 0.6, restitution: 0.25, flammability: 0.55, organic: false, conductive: false, acidResist: 0.4, burnTime: 5, minPieces: 2, maxPieces: 3, palette: ['#2f7d4a', '#3b5f8a', '#5a5f66'], outline: '#1f2a24', debris: '#3a4a40', powder: '#9aa39c', sound: 'soft' },
+  leaves: { id: 'leaves', density: 0.25, strength: 7, friction: 0.9, restitution: 0.05, flammability: 0.9, organic: true, conductive: false, acidResist: 0, burnTime: 3, minPieces: 2, maxPieces: 4, palette: ['#4f8f3a', '#5d9e45', '#447f33'], outline: '#2b4a22', debris: '#5d9e45', powder: '#6b7a3a', sound: 'soft' },
+  castiron: { id: 'castiron', density: 3.2, strength: 7, friction: 0.6, restitution: 0.1, flammability: 0, organic: false, conductive: true, acidResist: 0.2, burnTime: 0, minPieces: 2, maxPieces: 3, palette: ['#c0392b'], outline: '#5a1a14', debris: '#7a2a22', powder: '#a0522d', sound: 'metal' },
   husk: { id: 'husk', density: 0.4, strength: 3, friction: 0.7, restitution: 0.05, flammability: 0.8, organic: true, conductive: false, acidResist: 0, burnTime: 3, minPieces: 3, maxPieces: 4, palette: ['#d9c79a', '#cdb98a'], outline: '#6b5a3a', debris: '#c2ad7c', powder: '#d9c79a', sound: 'soft' },
 };
 

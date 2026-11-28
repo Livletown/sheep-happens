@@ -1,7 +1,7 @@
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, type EffectId } from './effects';
 import { STRAINS, MERULE, type StrainId } from './fungi';
 
-export type ToolId = 'bomb' | 'potion' | 'hammer' | 'hand' | 'weapon';
+export type ToolId = 'bomb' | 'potion' | 'hammer' | 'hand' | 'weapon' | 'grenade';
 
 export interface ToolDef {
   id: ToolId;
@@ -18,6 +18,8 @@ export const TOOLS: readonly ToolDef[] = [
   { id: 'hammer', label: 'Hammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
   { id: 'hand', label: 'Telekinesis', icon: '✋', mode: 'grab', cooldown: 0 },
   { id: 'weapon', label: 'Weapons', icon: '⚔️', mode: 'shoot', cooldown: 0 },
+  // a little grenade: a sharp blast that breaks and throws things, but starts no fire
+  { id: 'grenade', label: 'Grenade', icon: '🍍', mode: 'throw', cooldown: 0.35 },
 ];
 
 export function toolDef(id: ToolId): ToolDef {

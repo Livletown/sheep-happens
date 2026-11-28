@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Game, initPhysics } from '../../src/game';
 import { STRUCTURES, type StructureKind } from '../../src/entities/structures';
-import { ARENA_W } from '../../src/core/config';
+import { ARENA_W, TOWN_W } from '../../src/core/config';
 import { Rng } from '../../src/core/rng';
 import { area } from '../../src/fracture/geometry';
 
@@ -10,12 +10,12 @@ beforeAll(async () => {
 });
 
 describe('world generation', () => {
-  it('generates 5-8 non-overlapping structures inside the arena for many seeds', () => {
+  it('generates the town and farm structures, non-overlapping, for many seeds', () => {
     for (let seed = 1; seed <= 40; seed++) {
       const g = new Game({ seed, creatures: false, structures: false });
       const sites = g.terrain.sites;
-      expect(sites.length).toBeGreaterThanOrEqual(5);
-      expect(sites.length).toBeLessThanOrEqual(8);
+      expect(sites.length).toBeGreaterThanOrEqual(12);
+      expect(sites.length).toBeLessThanOrEqual(14);
       for (let i = 0; i < sites.length; i++) {
         const s = sites[i]!;
         expect(s.x0).toBeGreaterThan(10);
@@ -23,7 +23,10 @@ describe('world generation', () => {
         if (i > 0) expect(s.x0).toBeGreaterThanOrEqual(sites[i - 1]!.x1);
       }
       expect(sites.filter((s) => s.raised).length).toBe(2);
-      for (const k of ['hut', 'tower', 'greenhouse', 'shed', 'hay'] as const) expect(sites.some((s) => s.kind === k)).toBe(true);
+      for (const k of ['hut', 'tower', 'greenhouse', 'shed', 'hay', 'quarry'] as const) expect(sites.some((s) => s.kind === k && s.x0 >= TOWN_W)).toBe(true);
+      for (const k of ['car', 'bins', 'bushes', 'booth'] as const) expect(sites.some((s) => s.kind === k && s.x1 <= TOWN_W)).toBe(true);
+      // ledges only on the farm
+      expect(sites.filter((s) => s.raised).every((s) => s.x0 >= TOWN_W)).toBe(true);
       g.destroy();
     }
   });
@@ -111,8 +114,6 @@ describe('bombs and fracture in the world', () => {
 
   it('TNT chain reaction propagates', () => {
     const g = new Game({ seed: 5, creatures: false });
-    const tnts = g.objs.filter((o) => o.mat.id === 'tnt');
-    expect(tnts.length).toBeGreaterThan(0);
     // line up 4 extra TNT barrels near the player and set one off
     const x0 = 6;
     const gy = g.terrain.groundAt(x0);

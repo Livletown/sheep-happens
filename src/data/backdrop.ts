@@ -2,7 +2,7 @@
  * The town behind the street: how fast each kind of scenery reacts to what happens in front of it.
  * All rates per second; "exposure" values are 0..1 samples of the foreground (see entities/backdrop).
  */
-export type BackKind = 'building' | 'tree' | 'bench' | 'lamp' | 'fountain' | 'icecart' | 'haycart';
+export type BackKind = 'building' | 'tree' | 'bench' | 'lamp' | 'fountain' | 'icecart' | 'haycart' | 'haystack' | 'scarecrow' | 'fence';
 
 export interface BackTuning {
   /** heat needed to catch fire, and seconds of full fire to burn out (0: does not burn) */
@@ -23,22 +23,27 @@ export interface BackTuning {
   blastStrip: number;
   /** can it fall / collapse? (buildings never do: they stay a shell that hides the horizon) */
   canRuin: boolean;
+  /** chance, rolled once when it catches fire, that this fire will pass to its neighbours */
+  spreadChance: number;
 }
 
 const T = (o: Partial<BackTuning>): BackTuning => ({
   igniteAt: 0.3, burnTime: 30, heatGain: 0.35, rotGain: 0.05, shroomGain: 0.06, frostGain: 0.25, wetGain: 0.3, acidGain: 0.2,
-  blastDamage: 0.5, blastStrip: 0.5, canRuin: true, ...o,
+  blastDamage: 0.5, blastStrip: 0.5, canRuin: true, spreadChance: 0.3, ...o,
 });
 
 export const BACK_TUNING: Record<BackKind, BackTuning> = {
   // buildings are tough: it takes a real blaze in front of them (a burning hut, a grass fire), not
   // one fire potion, to set them alight; several bombs to gut them; lots of mérule to rot them
-  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false }),
+  building: T({ igniteAt: 0.5, burnTime: 90, heatGain: 0.1, rotGain: 0.012, shroomGain: 0.03, frostGain: 0.06, wetGain: 0.1, acidGain: 0.05, blastDamage: 0.11, blastStrip: 0.2, canRuin: false, spreadChance: 0.1 }),
   tree: T({ igniteAt: 0.4, burnTime: 30, heatGain: 0.22, rotGain: 0.025, shroomGain: 0.05, frostGain: 0.15, wetGain: 0.2, acidGain: 0.1, blastDamage: 0.2, blastStrip: 0.45 }),
   bench: T({ igniteAt: 0.35, burnTime: 15, heatGain: 0.3, rotGain: 0.03, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.35 }),
   lamp: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0, frostGain: 0.15, acidGain: 0.1, blastDamage: 0.3 }),
   fountain: T({ igniteAt: 9, burnTime: 0, heatGain: 0, rotGain: 0.01, frostGain: 0.25, acidGain: 0.1, blastDamage: 0.15, canRuin: false }),
   icecart: T({ igniteAt: 0.45, burnTime: 18, heatGain: 0.2, frostGain: 0, acidGain: 0.1, blastDamage: 0.3, canRuin: false }),
+  haystack: T({ igniteAt: 0.25, burnTime: 14, heatGain: 0.5, rotGain: 0.03, acidGain: 0.1, blastDamage: 0.35 }),
+  scarecrow: T({ igniteAt: 0.3, burnTime: 10, heatGain: 0.4, rotGain: 0.03, acidGain: 0.1, blastDamage: 0.5 }),
+  fence: T({ igniteAt: 0.4, burnTime: 15, heatGain: 0.25, rotGain: 0.03, acidGain: 0.1, blastDamage: 0.4 }),
   haycart: T({ igniteAt: 0.3, burnTime: 12, heatGain: 0.45, rotGain: 0.03, acidGain: 0.1, blastDamage: 0.35 }),
 };
 

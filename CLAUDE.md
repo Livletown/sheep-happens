@@ -65,6 +65,17 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Picking up a new item must NOT change the selected tool.
 - [MY REQUIREMENT] Sounds: people screaming, fire burning, acid dissolving. No police whistles.
 
+## 2f. Requirements from the "farm" session (2026-11-28, fifth request)
+- [MY REQUIREMENT] Policemen say "hey" at most once every 20 s, cooldown shared by all of them.
+- [MY REQUIREMENT] Asphalt ("bitume") instead of grass and dirt in the town; no bombs (TNT) in front of the buildings; town objects are bins, cars, bushes... not wood / metal / hay.
+- [MY REQUIREMENT] A farmland outside the town, with other objects.
+- [MY REQUIREMENT] "Every object should appear only through conditions (eg kill a policeman to get a gun)."
+- [MY REQUIREMENT] Dead people never disappear: their corpse stays.
+- [MY REQUIREMENT] Little grenades that explode without creating fire.
+- [MY REQUIREMENT] No fire "roar" sound (it was choppy); the crackles stay.
+- [MY REQUIREMENT] Fire should not spread between buildings in general: a small chance, rolled once when the fire starts.
+- [MY REQUIREMENT] A more realistic mérule look.
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -125,6 +136,16 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Finding an item never changes the selection (HUD.onFound only shows a message).
 - [DECISION] Audio: police voice 'hey' (shout), no whistle; humans 'shriek' when panicking / burning (≤ 1 per 1.1 s each); Game.amb {fire, acid} measured at 10 Hz around the wizard drives two looping noise voices (fire roar + random crackles, acid fizz) via Audio.ambience().
 
+- [DECISION] Street = ARENA_W 160: town 0..TOWN_W (100, asphalt + gravel drawn by drawGround `paved()`, gentle hills, sites car / bins / bushes / booth + 2 fire hydrants and bins; people spawn here), farm TOWN_W..ARENA_W (grass, sites hut / tower / greenhouse / shed (toolbox) / hay / quarry (dynamite crate) [+ fence / crates], the 2 raised ledges, never at the ends; animals spawn here). No TNT is generated anywhere. New materials carbody, plastic, leaves (strength 7: villagers must not break bushes by walking), castiron.
+- [DECISION] Town far layer stays edge-to-edge 0..~104; the farm has barn / farmhouse / windmill (turning sails) / silo standing apart (5-11 m gaps) so the countryside shows; farm mid props: tree, haystack, scarecrow, fence, hay cart.
+- [DECISION] Nothing lies around (no outdoor finds, no room items). Finds come from conditions: objects with `holds` release it when removed for any reason (Game.removeObj → release) or on `releaseOn` ('elec' tesla coil); creatures drop loot when they die (CreatureSystem.dropLoot): police → pistol, then grenades (≥ 2 stars), AK-47 (≥ 3 stars, also in the pawn-shop safe); baker → fire potion. Hammer: farm toolbox; bombs: quarry dynamite crate; water: fire hydrant (also spills a water cloud); acid: apothecary jars; sword: museum display-case glass; rocket launcher: fireworks boxes (they explode); laser: tesla coil jolted; lightning: power-station fuse box; frost: ice-cream cart when hot or smashed. Hints in data/discover.ts HOW. Containers glint.
+- [DECISION] Corpses never disappear: decay stops at 1 (dried-out look). A melted ice statue leaves a wet corpse. (Acid / ink / ash deaths still transform the body.)
+- [DECISION] Grenade: tool 'grenade' (throw, fuse GRENADE_FUSE 1.2 s) → Game.grenadeBlast = explode(power 0.8, radius 3.2) with blastFire = false: no FIRE on objects / creatures / player / backdrop, no ground embers.
+- [DECISION] Police "hey": Game.sound drops 'hey' within HEY_COOLDOWN (20 s) of the last one (all officers).
+- [DECISION] Fire sound: no roar loop; crackles only (density follows a smoothed fire level).
+- [DECISION] Scenery fire spread: when a piece catches fire it rolls once (`spreads`, BackTuning.spreadChance: buildings 0.1, props 0.3); only then does it pass fire to neighbours.
+- [DECISION] Mérule look: render/drawFungi.ts drawMerule (creeping strands + cottony sheet, then flat irregular rust-brown fruiting bodies with white margin, honeycomb wrinkles, droplets, spore dust) used on objects, creatures, building walls and room walls.
+
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
 - `src/game.ts` — Game: Rapier world, objects, fracture, explosions, tools, zones, decals, 10 Hz effect system, guards, cleanup.
@@ -160,6 +181,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Farm update (2026-11-28, branch feature/farm): see 2f. Tests: 218 unit, 44 e2e x 2 browsers (soak in final report). Perf not re-run (the street is 60 % longer and has more objects).
 - Town update (2026-11-28, branch feature/city): city, interiors, exploration, wild mushrooms. Tests: 207 unit, 42 e2e × 2 browsers (see final report for soak). Perf not re-run.
 - The Mushroomer update (2026-11-28): see 2c. Tests: 188 unit, 37 e2e × 2 browsers. Soak and perf not re-run in this session unless noted in the final report.
 

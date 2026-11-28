@@ -52,6 +52,7 @@ for (const type of TYPES) {
       await page.evaluate(() => {
         const s = (window as any).__sheep;
         s.clearCreatures();
+        s.game.creatures.policeEnabled = false; // only this one creature dies here
         s.teleportPlayer(5);
       });
       await step(page, 5);

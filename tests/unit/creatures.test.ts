@@ -1,3 +1,4 @@
+import { ARENA_W } from '../../src/core/config';
 import { describe, it, expect, beforeAll } from 'vitest';
 import { Game, initPhysics } from '../../src/game';
 import { CREATURE_TYPES, CIVILIAN_TYPES } from '../../src/data/creatures';
@@ -92,10 +93,10 @@ describe('creature ragdolls', () => {
     steps(h, 12);
     expect(h.creatures.list.length).toBe(1);
     const c = h.creatures.list[0]!;
-    expect(c.x < 3 || c.x > 97).toBe(true);
+    expect(c.x < 3 || c.x > ARENA_W - 3).toBe(true);
     expect(c.enteringFrom).not.toBe(0);
     steps(h, 400);
-    expect(c.x > 4 && c.x < 96).toBe(true);
+    expect(c.x > 4 && c.x < ARENA_W - 4).toBe(true);
     h.destroy();
   });
 

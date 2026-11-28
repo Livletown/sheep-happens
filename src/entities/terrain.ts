@@ -1,7 +1,7 @@
-import { ARENA_W } from '../core/config';
+import { ARENA_W, TOWN_W } from '../core/config';
 import { WORLD_W } from '../core/world';
 import { Rng } from '../core/rng';
-import { STRUCTURES, type StructureKind } from './structures';
+import { STRUCTURES, TOWN_KINDS, FARM_KINDS, FARM_EXTRAS, type StructureKind } from './structures';
 
 /** Indestructible ground: a height profile sampled every RES metres. */
 export const RES = 0.5;
@@ -31,42 +31,45 @@ export function makeTerrain(rng: Rng): Terrain {
   const n = Math.round(WORLD_W / RES) + 1;
   const h = new Float32Array(n);
 
-  // Choose 5-8 structures: always one of each core kind, plus extras.
-  const core: StructureKind[] = ['hut', 'tower', 'greenhouse', 'shed', 'hay'];
-  const extras: StructureKind[] = ['hut', 'fence', 'crates', 'tnt', 'hay', 'crates', 'tnt'];
-  const count = rng.int(5, 8);
-  const kinds = core.slice();
-  while (kinds.length < count) kinds.push(rng.pick(extras));
-  // shuffle
-  for (let i = kinds.length - 1; i > 0; i--) {
-    const j = Math.floor(rng.next() * (i + 1));
-    const t = kinds[i]!;
-    kinds[i] = kinds[j]!;
-    kinds[j] = t;
-  }
-
-  // Lay out sites left -> right with gaps.
+  // The town (0..TOWN_W): cars, bins, bushes, a phone booth. The farmland (TOWN_W..ARENA_W):
+  // huts, an old tower, a greenhouse, the tool shed, hay, fences, a quarry. Raised ledges only on the farm.
+  const shuffle = (arr: StructureKind[]): StructureKind[] => {
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(rng.next() * (i + 1));
+      const t = arr[i]!;
+      arr[i] = arr[j]!;
+      arr[j] = t;
+    }
+    return arr;
+  };
+  const town = shuffle([...TOWN_KINDS, 'car', rng.pick(TOWN_KINDS)]);
+  const farmKinds: StructureKind[] = [...FARM_KINDS, 'quarry'];
+  if (rng.chance(0.5)) farmKinds.push(rng.pick(FARM_EXTRAS.filter((k) => k !== 'quarry')));
+  const farm = shuffle(farmKinds);
   const margin = 1.6;
-  const widths = kinds.map((k) => STRUCTURES[k].width + margin * 2);
-  const raisedIdx = new Set<number>();
-  while (raisedIdx.size < 2) raisedIdx.add(rng.int(0, kinds.length - 1));
   const ledgeExtra = 3; // a raised ledge is wider so the player can stand on it
-  let total = 0;
-  for (let i = 0; i < widths.length; i++) total += widths[i]! + (raisedIdx.has(i) ? ledgeExtra : 0);
-  const start = PLAYER_ZONE + 2, end = ARENA_W - 5;
-  const free = Math.max(0, end - start - total);
-  const gaps = kinds.length; // gap before each site (+ remainder at end)
   const sites: Site[] = [];
-  let x = start;
-  for (let i = 0; i < kinds.length; i++) {
-    x += (free / (gaps + 0.5)) * rng.range(0.7, 1.3);
-    const raised = raisedIdx.has(i);
-    const w = widths[i]! + (raised ? ledgeExtra : 0);
-    if (x + w > end) x = end - w;
-    const y = GROUND_BASE + (raised ? rng.range(1.8, 2.3) : rng.range(-0.3, 0.5));
-    sites.push({ kind: kinds[i]!, x0: x, x1: x + w, cx: x + w / 2, y, raised });
-    x += w;
-  }
+  const layout = (kinds: StructureKind[], start: number, end: number, ledges: number): void => {
+    const widths = kinds.map((k) => STRUCTURES[k].width + margin * 2);
+    const raisedIdx = new Set<number>();
+    // never at the ends: creatures walk in from the edges and can't climb a ledge
+    while (raisedIdx.size < ledges) raisedIdx.add(rng.int(1, kinds.length - 2));
+    let total = 0;
+    for (let i = 0; i < widths.length; i++) total += widths[i]! + (raisedIdx.has(i) ? ledgeExtra : 0);
+    const free = Math.max(0, end - start - total);
+    let x = start;
+    for (let i = 0; i < kinds.length; i++) {
+      x += (free / (kinds.length + 0.5)) * rng.range(0.7, 1.3);
+      const raised = raisedIdx.has(i);
+      const w = widths[i]! + (raised ? ledgeExtra : 0);
+      if (x + w > end) x = end - w;
+      const y = GROUND_BASE + (raised ? rng.range(1.8, 2.3) : rng.range(-0.2, 0.3));
+      sites.push({ kind: kinds[i]!, x0: x, x1: x + w, cx: x + w / 2, y, raised });
+      x += w;
+    }
+  };
+  layout(town, PLAYER_ZONE + 2, TOWN_W - 3, 0);
+  layout(farm, TOWN_W + 3, ARENA_W - 5, 2);
 
   // Build heights: flat sites, smooth hills between, steep ledge sides.
   const levelAt = (xx: number): number => {
@@ -122,7 +125,8 @@ export function makeTerrain(rng: Rng): Terrain {
         if (bb > a && xx > a && xx < bb) {
           const u = (xx - a) / (bb - a);
           // keep hills smooth: amplitude limited by the hill's width
-          const amp = Math.sign(b.amp) * Math.min(Math.abs(b.amp), (bb - a) * 0.12);
+          const town = xx < TOWN_W ? 0.35 : 1;
+          const amp = Math.sign(b.amp) * Math.min(Math.abs(b.amp), (bb - a) * 0.12) * town;
           y += amp * Math.sin(Math.PI * u) ** 2;
         }
       }

@@ -10,6 +10,11 @@ import { COLORS } from '../fx/particles';
 import { strainDef, PUFFBALL, CORDYCEPS, COPRIN, AMADOU, ARMILLAIRE } from '../data/fungi';
 import { mix } from './colors';
 import { isIndoor } from '../core/world';
+import { TOWN_W } from '../core/config';
+
+/** the town is paved: asphalt on a bed of dark gravel */
+export const ASPHALT = '#4b4d52', ASPHALT_LIGHT = '#5d6066', GRAVEL = '#55524f', GRAVEL_DARK = '#46433f';
+const paved = (i: number): boolean => i * RES < TOWN_W && !isIndoor(i * RES);
 import type { Game } from '../game';
 
 export const GRASS = '#6fbf4a', GRASS_DARK = '#4e9a33', DIRT = '#9a6b43', DIRT_DARK = '#7c5232';
@@ -54,6 +59,25 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
     }
   }
   const c0 = Math.max(0, a), c1 = Math.min(gr.n - 1, b);
+  // the town: gravel under the road instead of earth
+  if (paved(c0)) {
+    let e = c0;
+    while (e < c1 && paved(e + 1)) e++;
+    x.fillStyle = GRAVEL;
+    x.beginPath();
+    x.moveTo(c0 * RES, tileBot - 1);
+    for (let j = c0; j <= e + 1; j++) x.lineTo(j * RES, h[j]!);
+    x.lineTo((e + 1) * RES, tileBot - 1);
+    x.closePath();
+    x.fill();
+    x.fillStyle = GRAVEL_DARK;
+    for (let j = c0; j <= e; j++) {
+      for (let q = 0; q < 3; q++) {
+        const px = j * RES + hash01(j, q + 30) * RES, py = h[j]! - 0.45 - hash01(j, q + 31) * 2.4;
+        x.fillRect(px, py, 0.06, 0.05);
+      }
+    }
+  }
   // under the surface: wet soil, craters, fulgurite, mycelium threads
   for (let i = c0; i <= c1; i++) {
     const x0 = i * RES, x1 = x0 + RES, xm = x0 + RES / 2;
@@ -129,6 +153,26 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   x.lineCap = 'butt';
   for (let i = c0; i <= c1; i++) {
     const y0 = h[i]!, y1 = h[i + 1] ?? y0;
+    if (paved(i)) {
+      // the road: asphalt with a light kerb line and white dashes; burnt / etched spots show
+      const sc = gr.scorch[i]!, ac = gr.acid[i]!;
+      x.fillStyle = sc > 0.3 ? mix(ASPHALT, '#1d1b1a', Math.min(0.7, sc)) : ac > 0.2 ? mix(ASPHALT, '#8a9a5a', ac * 0.4) : ASPHALT;
+      x.fillRect(i * RES - 0.01, y0 - 0.34, RES + 0.02, 0.34);
+      x.fillStyle = ASPHALT_LIGHT;
+      x.fillRect(i * RES - 0.01, y0 - 0.06, RES + 0.02, 0.06);
+      if (i % 4 === 0 && gr.crater[i]! < 0.3) {
+        x.fillStyle = 'rgba(240,240,230,0.75)';
+        x.fillRect(i * RES + 0.1, y0 - 0.2, RES * 0.9, 0.05);
+      }
+      if (gr.crater[i]! > 0.3) {
+        // a pothole
+        x.fillStyle = '#2b2a28';
+        x.beginPath();
+        x.ellipse(i * RES + RES / 2, y0 - 0.05, RES * 0.55, 0.12 + gr.crater[i]! * 0.15, 0, Math.PI, 0, true);
+        x.fill();
+      }
+      continue;
+    }
     if (isIndoor(i * RES)) {
       // a building's wooden floor
       x.fillStyle = (i & 3) === 0 ? '#7a5634' : '#8b6340';
@@ -149,9 +193,15 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   x.lineWidth = 0.06;
   x.globalAlpha = 0.8;
   x.beginPath();
+  let pen = false;
   for (let j = a; j <= b; j++) {
-    if (j === a) x.moveTo(j * RES, h[j]! - 0.27);
+    if (paved(j) || isIndoor(j * RES)) {
+      pen = false;
+      continue;
+    }
+    if (!pen) x.moveTo(j * RES, h[j]! - 0.27);
     else x.lineTo(j * RES, h[j]! - 0.27);
+    pen = true;
   }
   x.stroke();
   x.globalAlpha = 1;
@@ -160,6 +210,8 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
     const i = Math.min(gr.n - 1, Math.max(0, j));
     if (isIndoor(i * RES)) continue;
     const sc = gr.scorch[i]!, lu = gr.lush[i]!;
+    // on the road only weeds pushing through the cracks where the ground got fertile
+    if (paved(i) && lu < 0.2) continue;
     if (gr.crater[i]! > 0.3 || sc > 0.6) continue;
     if (hash01(j, 77) < 0.5 - lu * 0.4) continue;
     const px = j * RES + hash01(j, 78) * RES, py = surf(px);

@@ -163,7 +163,7 @@ export class Ground {
    * An explosion at x: crater + scorch + embers, water flashes off, ice shatters, and the ash and
    * mycelium are blown outwards (moved, not deleted).
    */
-  blast(x: number, radius: number, power: number): void {
+  blast(x: number, radius: number, power: number, fire = true): void {
     const r = radius * 0.45;
     const i0 = this.cell(x - r), i1 = this.cell(x + r);
     const c = this.cell(x);
@@ -173,7 +173,7 @@ export class Ground {
       const f = Math.max(0, 1 - d) * Math.min(1.3, power);
       this.crater[i] = Math.min(1, this.crater[i]! + f * 0.7);
       this.scorch[i] = Math.min(1, this.scorch[i]! + f);
-      this.ember[i] = Math.min(1, this.ember[i]! + f * 0.6);
+      if (fire) this.ember[i] = Math.min(1, this.ember[i]! + f * 0.6);
       this.wet[i] = Math.max(0, this.wet[i]! - f);
       this.ice[i] = Math.max(0, this.ice[i]! - f);
       const a = this.ash[i]! * f * 0.8;

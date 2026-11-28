@@ -5,7 +5,8 @@ import { FIRE, FUNGUS, WET } from '../../src/data/effects';
 import { MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU, STRAINS } from '../../src/data/fungi';
 import { BUILDINGS, ENTERABLE } from '../../src/data/buildings';
 import { strainPotion, itemKey } from '../../src/data/items';
-import { OUTDOOR, hintFor } from '../../src/data/discover';
+import { HOW, hintFor } from '../../src/data/discover';
+import { TOWN_W } from '../../src/core/config';
 import { roomAt, roomX0, ROOM_W, ROOM_EXIT_DX } from '../../src/core/world';
 import { CRIME } from '../../src/entities/police';
 import type { Obj } from '../../src/entities/types';
@@ -34,7 +35,7 @@ function standAt(g: Game, x: number): void {
 }
 
 describe('exploration: you start with telekinesis only', () => {
-  it('nothing but telekinesis at the start; locked tools cannot be selected', () => {
+  it('nothing but telekinesis at the start; locked tools cannot be selected; nothing lies around', () => {
     const g = town();
     expect(g.tool).toBe('hand');
     expect(g.inv.toolAvailable('bomb')).toBe(false);
@@ -42,42 +43,81 @@ describe('exploration: you start with telekinesis only', () => {
     expect(g.inv.toolAvailable('weapon')).toBe(false);
     g.setTool('bomb');
     expect(g.tool).toBe('hand');
+    expect(g.pickups.list.length).toBe(0);
     g.destroy();
   });
 
-  it('the hammer, bombs, water and frost lie in different places outside', () => {
+  it("break the farm shed's toolbox: the hammer falls out (and can be used)", () => {
     const g = town();
-    const keys = g.pickups.list.map((p) => itemKey(p.item));
-    for (const o of OUTDOOR) expect(keys).toContain(itemKey(o.item));
-    const xs = g.pickups.list.map((p) => Math.round(p.x));
-    expect(new Set(xs).size).toBe(xs.length);
-    g.destroy();
-  });
-
-  it('walking into a find takes it (and it can then be used)', () => {
-    const g = town();
+    const box = g.objs.find((o) => o.alive && o.holds?.kind === 'tool' && o.holds.id === 'hammer')!;
+    expect(box).toBeDefined();
+    expect(box.x).toBeGreaterThan(TOWN_W);
+    g.breakObj(box, box.x, box.y, 3);
     const p = g.pickups.list.find((k) => k.item.kind === 'tool' && k.item.id === 'hammer')!;
+    expect(p).toBeDefined();
     standAt(g, p.x);
     steps(g, 10);
     expect(g.inv.toolAvailable('hammer')).toBe(true);
-    expect(g.pickups.found).not.toBeNull();
     g.setTool('hammer');
     expect(g.tool).toBe('hammer');
     g.destroy();
   });
 
-  it('each building holds one different find; every item has a hint', () => {
-    const keys = ENTERABLE.map((id) => itemKey(BUILDINGS[id].room!.item));
+  it('the dynamite crate at the quarry holds the bombs; a fire hydrant holds water (and gushes)', () => {
+    const g = town();
+    const crate = g.objs.find((o) => o.alive && o.holds?.kind === 'tool' && o.holds.id === 'bomb')!;
+    expect(crate).toBeDefined();
+    g.breakObj(crate, crate.x, crate.y, 3);
+    expect(g.pickups.list.some((k) => k.item.kind === 'tool' && k.item.id === 'bomb')).toBe(true);
+    const hyd = g.objs.find((o) => o.alive && o.tag === 'hydrant')!;
+    expect(hyd).toBeDefined();
+    expect(hyd.x).toBeLessThan(TOWN_W);
+    g.breakObj(hyd, hyd.x, hyd.y, 3);
+    expect(g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 3)).toBe(true);
+    expect(g.zones.some((z) => z.potion === 3)).toBe(true);
+    g.destroy();
+  });
+
+  it('kill a policeman: he drops his pistol; armed police drop grenades, SWAT an AK-47', () => {
+    const g = town();
+    const kill = (stars: number) => {
+      g.wanted.crime = [0, 10, 35, 80][stars]!;
+      g.wanted.add(0);
+      const c = g.creatures.spawn('police', 40, 0)!;
+      c.enteringFrom = 0;
+      steps(g, 5);
+      g.creatures.forceKill(c, 'impact');
+      const p = g.pickups.list.find((k) => !k.taken)!;
+      expect(p, 'drop at ' + stars).toBeDefined();
+      g.pickups.take(p);
+      return p.item;
+    };
+    expect(kill(0)).toEqual({ kind: 'weapon', i: 1 });
+    expect(kill(3)).toEqual({ kind: 'weapon', i: 2 });
+    expect(kill(2)).toEqual({ kind: 'tool', id: 'grenade' });
+    g.destroy();
+  });
+
+  it('the ice-cream cart lets its frost potion out when it gets hot', () => {
+    const g = town();
+    const cart = g.backdrop.find('icecart')!;
+    cart.fire = 0.5;
+    g.backdrop.tick(0.1);
+    expect(g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 4)).toBe(true);
+    g.destroy();
+  });
+
+  it('every find has a different condition and a hint', () => {
+    const keys = HOW.map((h) => itemKey(h.item));
     expect(new Set(keys).size).toBe(keys.length);
-    const all = [...keys, ...OUTDOOR.map((o) => itemKey(o.item))];
-    expect(new Set(all).size).toBe(all.length);
+    expect(keys.length).toBe(13);
     expect(hintFor({ kind: 'weapon', i: 2 })).toMatch(/pawn shop/);
     for (const s of STRAINS) expect(hintFor({ kind: 'potion', i: strainPotion(s.id) }, s.id).length).toBeGreaterThan(10);
   });
 });
 
 describe('doors and rooms', () => {
-  it('enter a building, find its item inside, come back out at its door', () => {
+  it('enter the museum, break the glass case: the sword; come back out at its door', () => {
     const g = town();
     const d = g.backdrop.doors.find((k) => k.bid === 'museum')!;
     standAt(g, d.doorX);
@@ -86,20 +126,43 @@ describe('doors and rooms', () => {
     expect(roomAt(g.player.x)).toBe(d.room);
     steps(g, 30);
     expect(g.player.y).toBeGreaterThan(g.rooms.floorY(d.room)); // on the floor, not through it
-    // the room got furnished, with its find
     const x0 = roomX0(d.room);
     expect(g.objs.filter((o) => o.alive && o.x > x0 && o.x < x0 + ROOM_W).length).toBeGreaterThan(5);
+    expect(g.pickups.list.length).toBe(0); // nothing lying around
+    const pane = g.objs.find((o) => o.alive && o.holds?.kind === 'weapon' && o.holds.i === 0)!;
+    g.breakObj(pane, pane.x, pane.y, 3);
     const p = g.pickups.list.find((k) => k.item.kind === 'weapon' && k.item.i === 0)!;
     expect(p).toBeDefined();
-    g.teleportPlayer(p.x, p.y - 0.3);
+    g.teleportPlayer(p.x, p.y + 0.2);
     steps(g, 5);
     expect(g.inv.weapons.has(0)).toBe(true);
-    // back to the exit and out
     standAt(g, x0 + ROOM_EXIT_DX);
     expect(g.canUseDoor()).toBe(true);
     expect(g.useDoor()).toBe(true);
     expect(roomAt(g.player.x)).toBe(-1);
     expect(Math.abs(g.player.x - d.doorX)).toBeLessThan(0.5);
+    g.destroy();
+  });
+
+  it('the baker carries the fire potion; the tesla coil gives the laser when jolted', () => {
+    const g = town();
+    for (const id of ['bakery', 'lab'] as const) {
+      const d = g.backdrop.doors.find((k) => k.bid === id)!;
+      standAt(g, d.doorX);
+      g.useDoor();
+      steps(g, 5);
+      standAt(g, roomX0(d.room) + ROOM_EXIT_DX);
+      g.useDoor();
+    }
+    const baker = g.creatures.list.find((c) => c.carries?.kind === 'potion')!;
+    expect(baker).toBeDefined();
+    g.creatures.forceKill(baker, 'impact');
+    expect(g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 0)).toBe(true);
+    const coil = g.objs.find((o) => o.alive && o.holds?.kind === 'weapon' && o.holds.i === 4)!;
+    coil.fx.v[5] = 1; // ELEC
+    steps(g, 8);
+    expect(coil.alive).toBe(true);
+    expect(g.pickups.list.some((k) => k.item.kind === 'weapon' && k.item.i === 4)).toBe(true);
     g.destroy();
   });
 
@@ -327,5 +390,57 @@ describe('ambient sounds follow what is around you', () => {
   it('police shout, they never whistle', async () => {
     const { CREATURES } = await import('../../src/data/creatures');
     expect(CREATURES.police.voice).toBe('hey');
+  });
+});
+
+describe('grenades, police shouts, bodies that stay', () => {
+  it('a grenade breaks and throws things but starts no fire', () => {
+    const g = town(6, false);
+    standAt(g, 20);
+    const o = crate(g, 30);
+    steps(g, 6);
+    const e0 = g.stats.explosions;
+    g.setTool('grenade');
+    expect(g.tool).toBe('grenade');
+    const p = g.throwGrenade(29.5, g.terrain.groundAt(29.5) + 0.5, 0, 0)!;
+    expect(p.type).toBe('grenade');
+    steps(g, 90);
+    expect(g.stats.explosions).toBe(e0 + 1);
+    expect(o.alive && o.fx.v[FIRE]! > 0.05).toBe(false);
+    expect(g.objs.some((k) => k.alive && k.fx.v[FIRE]! > 0.1)).toBe(false);
+    expect(g.ground.total('ember')).toBeLessThan(0.05);
+    g.destroy();
+  });
+
+  it('the police shout "hey!" at most once every 20 s, all of them together', () => {
+    const g = town(6, false);
+    let n = 0;
+    const push = g.sounds.push.bind(g.sounds);
+    g.sounds.push = (name, x, v) => {
+      if (name === 'hey') n++;
+      push(name, x, v);
+    };
+    for (let i = 0; i < 60 * 30; i++) {
+      if (i % 30 === 0) g.sound('hey', 30, 1);
+      g.step();
+    }
+    expect(n).toBe(2);
+    g.destroy();
+  });
+
+  it('a frozen body that melts stays as a (wet) corpse', () => {
+    const g = town(6, false);
+    const c = g.creatures.spawn('villager', 30, 0)!;
+    c.enteringFrom = 0;
+    steps(g, 10);
+    g.creatures.forceKill(c, 'frozen');
+    steps(g, 5);
+    const statue = g.objs.find((o) => o.alive && o.statue?.kind === 'ice')!;
+    expect(statue).toBeDefined();
+    statue.fx.v[4] = 0.1; // FROZEN: thawed
+    steps(g, 12);
+    expect(statue.alive).toBe(false);
+    expect(g.objs.some((o) => o.alive && o.statue?.kind === 'corpse')).toBe(true);
+    g.destroy();
   });
 });

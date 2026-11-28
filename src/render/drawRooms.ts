@@ -12,6 +12,7 @@ import type { Renderer } from './renderer';
 import { mix } from './colors';
 import { drawMiniShroom } from './drawGround';
 import { hash01 } from '../core/rng';
+import { drawMerule } from './drawFungi';
 
 function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill: string, weight = 900): void {
   const ctx = R.ctx, cam = R.cam;
@@ -124,17 +125,10 @@ function buildingState(R: Renderer, b: { seed: number; fire: number; burnt: numb
     }
   }
   if (b.rot > 0.15) {
-    for (let k = 0; k < Math.round(b.rot * 10); k++) {
+    for (let k = 0; k < Math.round(b.rot * 9); k++) {
       const px = x0 + hash01(b.seed, k + 400) * ROOM_W, py = f + 1 + hash01(b.seed, k + 401) * 4 * b.rot;
-      const r = 0.25 + 0.4 * hash01(b.seed, k + 402) * b.rot;
-      ctx.fillStyle = 'rgba(255,240,215,0.75)';
-      ctx.beginPath();
-      ctx.arc(px, py, r * 1.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#9a5a26';
-      ctx.beginPath();
-      ctx.arc(px, py, r, 0, Math.PI * 2);
-      ctx.fill();
+      const r = 0.3 + 0.45 * hash01(b.seed, k + 402) * b.rot;
+      drawMerule(ctx, px, py, r, b.seed + k * 11, Math.min(1, b.rot * 1.3 - k * 0.04));
     }
   }
   if (b.shroom > 0.2) {
