@@ -3,11 +3,23 @@ import { PLAYER_SPEED, PLAYER_BURN_SPEED, PLAYER_JUMP_V, G_PLAYER, G_GROUND, G_O
 import { clamp, finite } from '../core/math';
 import { JumpLogic } from './jump';
 import type { Game } from '../game';
-import { color, P_FLAME, P_SMOKE, P_DOT } from '../fx/particles';
+import { color, P_FLAME, P_SMOKE, P_DOT, P_ASH, P_POWDER, P_BLOOD, P_SPORE, P_RING, P_BUBBLE } from '../fx/particles';
+import { EffectState } from '../effects/state';
+import { FIRE, ACID, WET, FROZEN, ELEC } from '../data/effects';
 
 const HALF = 0.42, RADIUS = 0.33;
 
-/** Invulnerable player: rotation-locked capsule with coyote time and jump buffering. */
+export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast';
+export const PLAYER_HP = 100;
+/** seconds lying there before a mushroom grows him back */
+export const RESPAWN_T = 3;
+const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!' };
+
+/**
+ * The mushroom wizard: rotation-locked capsule with coyote time and jump buffering. He is hurt by
+ * his own fire, acid, frost, lightning and explosions (never by mushrooms), dies, and a mushroom
+ * grows him back where he fell a few seconds later. Police only push, bonk and taze him.
+ */
 export class Player {
   readonly body: RAPIER.RigidBody;
   readonly col: RAPIER.Collider;
@@ -44,6 +56,21 @@ export class Player {
   hatSwingV = 0;
   /** shocked (taser) visual timer */
   shockT = 0;
+  hp = PLAYER_HP;
+  dead = false;
+  deadT = 0;
+  deathKind: PlayerDeath = 'blast';
+  deaths = 0;
+  /** seconds since the last damage (regeneration starts after a while) */
+  hurtT = 99;
+  /** red flash when hurt (drawing) */
+  hurtFlash = 0;
+  /** invulnerable right after sprouting back */
+  graceT = 0;
+  /** test hook: never dies */
+  god = false;
+  /** acid, frost, lightning and wetness on the wizard (fire is fireT; mushrooms never take) */
+  readonly fx = new EffectState();
 
   constructor(private g: Game, x: number, y: number) {
     this.x = x;
@@ -61,6 +88,7 @@ export class Player {
     return this.fireT > 0;
   }
   ignite(): void {
+    if (this.dead || this.graceT > 0 || this.fx.v[WET]! > 0.35) return;
     if (this.fireT <= 0) {
       this.g.sound('scream', this.x, 0.5);
       this.scareBird();
@@ -70,6 +98,155 @@ export class Player {
   extinguish(): void {
     if (this.fireT > 0) this.g.steam(this.x, this.y + 0.6);
     this.fireT = 0;
+    this.fx.v[WET] = Math.max(this.fx.v[WET]!, 0.5);
+  }
+
+  /** Standing in one of his own potion clouds (10 Hz). Mushroom clouds do nothing to him. */
+  zoneHit(eff: number, perTick: number): void {
+    if (this.dead) return;
+    const v = this.fx.v;
+    if (eff === FIRE) this.ignite();
+    else if (eff === WET) this.extinguish();
+    else if (eff === ACID) v[ACID] = Math.min(1, v[ACID]! + perTick * 0.8);
+    else if (eff === FROZEN) {
+      v[FROZEN] = Math.min(1, v[FROZEN]! + perTick * (this.burning ? 0.1 : 0.3));
+      if (this.burning) this.extinguish();
+    } else if (eff === ELEC) v[ELEC] = Math.min(1, Math.max(v[ELEC]!, v[WET]! > 0.2 ? 0.9 : 0.6));
+  }
+
+  hurt(amount: number, kind: PlayerDeath): void {
+    if (this.dead || this.god || this.graceT > 0 || !(amount > 0)) return;
+    this.hp -= amount;
+    this.hurtT = 0;
+    this.hurtFlash = Math.min(1, this.hurtFlash + amount / 25);
+    if (this.hp <= 0) this.die(kind);
+  }
+
+  private die(kind: PlayerDeath): void {
+    const g = this.g;
+    this.hp = 0;
+    this.dead = true;
+    this.deadT = RESPAWN_T;
+    this.deathKind = kind;
+    this.deaths++;
+    this.toolLock = RESPAWN_T + 0.3;
+    g.aimCancel();
+    g.weapons.triggerUp();
+    if (g.grab) g.grabEnd(0, 0);
+    // he keels over
+    this.body.lockRotations(false, true);
+    this.body.setAngvel(-this.facing * 5.5, true);
+    const v = this.body.linvel();
+    this.body.setLinvel({ x: v.x + this.facing * 1.2, y: v.y + 1.5 }, true);
+    g.popups.add(DEATH_TEXT[kind], this.x, this.y + 1.6, '#ff8a7a', 1.3, 1.6, 'player-death');
+    g.sound('scream', this.x, 1);
+    g.shake.add(0.3);
+    g.chaos.add(8);
+    // the police lose interest in a dead wizard
+    g.wanted.forgive(0.5);
+    this.scareBird();
+    if (kind === 'blast') this.bleed(18, 0, 3);
+    if (kind === 'frozen') g.iceBurst(this.x, this.y, 10);
+  }
+
+  /** Blood spray from the wizard. */
+  bleed(n: number, dx: number, sp: number): void {
+    const P = this.g.particles, R = this.g.rng, c = color('#b3121b');
+    for (let i = 0; i < n; i++) P.emit(P_BLOOD, this.x + R.range(-0.2, 0.2), this.y + R.range(0, 0.5), dx * sp + R.range(-sp, sp), R.range(1, sp + 1), R.range(0.6, 1.2), R.range(0.04, 0.08), c, -16, 0.3);
+  }
+
+  /** What is left of the old body when he sprouts back: nothing vanishes. */
+  private remains(): void {
+    const g = this.g, P = g.particles, R = g.rng;
+    const x = this.x, y = this.y;
+    switch (this.deathKind) {
+      case 'fire':
+      case 'elec': {
+        const c1 = color('#3b3330'), c2 = color('#9a9590');
+        for (let i = 0; i < 26; i++) P.emit(P_ASH, x + R.range(-0.3, 0.3), y + R.range(-0.4, 0.6), R.range(-1, 1), R.range(0.2, 1.5), R.range(1, 2), R.range(0.04, 0.08), i % 2 ? c1 : c2, -5, 1.4);
+        g.ground.add('ash', x - 0.5, x + 0.5, 0.35);
+        break;
+      }
+      case 'acid': {
+        const c = color('#efe6d6');
+        for (let i = 0; i < 20; i++) P.emit(P_POWDER, x + R.range(-0.3, 0.3), y + R.range(-0.4, 0.4), R.range(-1, 1), R.range(0, 1), R.range(0.5, 1.2), R.range(0.03, 0.06), c, -10, 1);
+        g.ground.addPowder(x - 0.5, x + 0.5, 0.3, c);
+        g.ground.add('acid', x - 0.5, x + 0.5, 0.2);
+        break;
+      }
+      case 'frozen':
+        g.iceBurst(x, y, 18);
+        g.ground.add('ice', x - 0.6, x + 0.6, 0.3);
+        g.sound('glass', x, 1);
+        break;
+      case 'blast':
+        g.ground.add('blood', x - 0.5, x + 0.5, 0.4);
+        break;
+    }
+  }
+
+  /** A mushroom grows the wizard back where he fell. */
+  private revive(): void {
+    const g = this.g, P = g.particles, R = g.rng;
+    this.remains();
+    this.body.setRotation(0, true);
+    this.body.setAngvel(0, true);
+    this.body.lockRotations(true, true);
+    this.dead = false;
+    this.hp = PLAYER_HP;
+    this.fireT = 0;
+    this.fx.reset();
+    this.toolLock = 0;
+    this.stunT = 0;
+    this.graceT = 1.5;
+    this.hurtT = 99;
+    this.respawn(this.x);
+    const c1 = color('#e2453c'), c2 = color('#fff4e2');
+    for (let i = 0; i < 24; i++) {
+      const a = R.range(0, Math.PI * 2), sp = R.range(0.5, 3);
+      P.emit(P_SPORE, this.x, this.y, Math.cos(a) * sp, Math.sin(a) * sp + 1, R.range(0.8, 1.5), R.range(0.05, 0.1), i % 2 ? c1 : c2, 0.3, 0.8);
+    }
+    P.emit(P_RING, this.x, this.y, 0, 0, 0.35, 1.4, color('#fff4e2'), 0, 0);
+    g.popups.add('SPROUTED BACK!', this.x, this.y + 1.6, '#ffd166', 0.9, 1.2, 'player-death');
+    g.sound('spore', this.x, 0.9);
+    g.sound('pop', this.x, 0.8);
+  }
+
+  /** 10 Hz: his own effects hurt him; health comes back when nothing has hurt him for a while. */
+  effectTick(dt: number): void {
+    const v = this.fx.v, g = this.g;
+    if (this.dead) return;
+    this.hurtT += dt;
+    if (this.fireT > 0) {
+      // burning is deadly: run to water!
+      this.hurt(24 * dt, 'fire');
+      if (v[WET]! > 0.35) this.extinguish();
+    }
+    if (v[ACID]! > 0.03) {
+      this.hurt(34 * v[ACID]! * dt, 'acid');
+      if (g.rng.chance(0.6)) g.particles.emit(P_BUBBLE, this.x + g.rng.range(-0.3, 0.3), this.y + g.rng.range(-0.4, 0.5), 0, 0.7, 0.7, g.rng.range(0.05, 0.1), color('#9be15d'), 0.4, 0.5);
+      v[ACID] = Math.max(0, v[ACID]! - (0.12 + v[WET]! * 0.4) * dt);
+    }
+    if (v[FROZEN]! > 0.03) {
+      if (this.burning) v[FROZEN] = Math.max(0, v[FROZEN]! - 0.6 * dt);
+      if (v[FROZEN]! >= 0.95) this.hurt(PLAYER_HP * 2, 'frozen');
+      else if (v[FROZEN]! > 0.6) this.hurt(6 * dt, 'frozen');
+      v[FROZEN] = Math.max(0, v[FROZEN]! - 0.05 * dt);
+    }
+    if (v[ELEC]! >= 0.3) {
+      this.hurt(40 * v[ELEC]! * (v[WET]! > 0.2 ? 1.6 : 1), 'elec');
+      this.shockT = 0.5;
+      this.toolLock = Math.max(this.toolLock, 0.5);
+      g.sound('zap', this.x, 0.6);
+      v[ELEC] = 0;
+    }
+    if (v[WET]! > 0) v[WET] = Math.max(0, v[WET]! - 0.04 * dt);
+    if (this.hurtT > 3 && this.hp < PLAYER_HP) this.hp = Math.min(PLAYER_HP, this.hp + 10 * dt);
+  }
+
+  /** Frost slows him down. */
+  get frozenSlow(): number {
+    return 1 - Math.min(0.85, this.fx.v[FROZEN]! * 0.9);
   }
   recoil(dvx: number): void {
     const v = this.body.linvel();
@@ -97,7 +274,7 @@ export class Player {
     const pressed = inp.jump && !this.prevJump;
     this.prevJump = inp.jump;
     let vx = v.x, vy = v.y;
-    if (this.jump.update(dt, this.grounded, pressed)) {
+    if (this.jump.update(dt, this.grounded, pressed && !this.dead && this.fx.v[FROZEN]! < 0.8)) {
       vy = PLAYER_JUMP_V;
       this.jumpCut = false;
       this.jumps++;
@@ -109,7 +286,16 @@ export class Player {
       vy *= 0.55;
       this.jumpCut = true;
     }
-    const speed = this.burning ? PLAYER_BURN_SPEED : PLAYER_SPEED;
+    if (this.dead) {
+      // a limp body: no control, just friction on the ground
+      if (this.grounded) vx *= 0.9;
+      // make sure he ends up lying down, not balanced on his head
+      const a = this.body.rotation();
+      if (Math.abs(Math.sin(a)) < 0.9 && Math.abs(this.body.angvel()) < 1) this.body.setAngvel((Math.sin(a) >= 0 ? 1 : -1) * 3, true);
+      this.body.setLinvel({ x: clamp(vx, -40, 40), y: clamp(vy, -45, 45) }, true);
+      return;
+    }
+    const speed = (this.burning ? PLAYER_BURN_SPEED : PLAYER_SPEED) * this.frozenSlow;
     let move = clamp(inp.moveX, -1, 1);
     // a burning player runs around a bit on their own
     if (this.burning && Math.abs(move) < 0.1) move = this.facing * 0.6;
@@ -146,6 +332,16 @@ export class Player {
     if (this.throwAnim > 0) this.throwAnim -= dt;
     if (this.toolLock > 0) this.toolLock -= dt;
     if (this.shockT > 0) this.shockT -= dt;
+    if (this.graceT > 0) this.graceT -= dt;
+    if (this.hurtFlash > 0) this.hurtFlash = Math.max(0, this.hurtFlash - dt * 2.5);
+    if (this.dead) {
+      this.deadT -= dt;
+      const R = this.g.rng;
+      if ((this.deathKind === 'fire' || this.deathKind === 'elec') && R.chance(0.3)) this.g.particles.emit(P_SMOKE, this.x, this.y + 0.3, 0, 1, 1, 0.2, color('#4a4442'), 0.5, 1);
+      if (this.deathKind === 'acid' && R.chance(0.5)) this.g.particles.emit(P_BUBBLE, this.x + R.range(-0.4, 0.4), this.y, 0, 0.7, 0.7, R.range(0.05, 0.1), color('#9be15d'), 0.4, 0.5);
+      if (this.deathKind === 'blast' && R.chance(0.15)) this.bleed(1, 0, 1);
+      if (this.deadT <= 0) this.revive();
+    }
     this.stepBird(dt);
     // floppy hat: a damped spring driven by acceleration
     this.hatSwingV += (-(this.vx - this.pvx) * 0.9 - this.hatSwing * 60 - this.hatSwingV * 7) * dt;
@@ -165,9 +361,10 @@ export class Player {
     for (let i = 0; i < n; i++) P.emit(P_DOT, this.x + R.range(-0.2, 0.2), fy + 0.05, R.range(-2, 2), R.range(0.3, 1.2), R.range(0.25, 0.5), R.range(0.05, 0.09), c, -2, 2);
   }
 
-  respawn(): void {
-    const x = clamp(Number.isFinite(this.x) ? this.x : this.g.terrain.spawnX, 3, ARENA_W - 3);
-    const y = this.g.terrain.groundAt(x) + 3;
+  respawn(at?: number): void {
+    const x0 = at ?? this.x;
+    const x = clamp(Number.isFinite(x0) ? x0 : this.g.terrain.spawnX, 3, ARENA_W - 3);
+    const y = this.g.terrain.groundAt(x) + (at === undefined ? 3 : 1.3);
     this.body.setTranslation({ x, y }, true);
     this.body.setLinvel({ x: 0, y: 0 }, true);
     this.x = x;
@@ -185,6 +382,13 @@ export class Player {
     this.body.setLinvel({ x: v.x + nx * dv, y: Math.max(v.y, 0) + (ny * 0.5 + 0.6) * dv }, true);
     this.stunT = 0.35 + f * 0.3;
     if (f > 0.55) this.ignite();
+    // his own bombs hurt him too
+    if (!this.dead) {
+      // damage only inside the blast radius itself (the push reaches further)
+      const fd = Math.max(0, 1 - d / radius);
+      this.hurt(85 * fd * fd * power + 12 * fd, 'blast');
+      if (f > 0.3) this.bleed(Math.round(4 + f * 8), nx, 3);
+    }
     this.scareBird();
   }
 

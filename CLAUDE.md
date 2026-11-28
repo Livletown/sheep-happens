@@ -1,4 +1,4 @@
-# CLAUDE.md — Sheep Happens
+# CLAUDE.md — The Mushroomer (formerly Sheep Happens)
 
 Future sessions must follow every [MY REQUIREMENT] and every [DECISION] below. Do not change a
 [DECISION] without asking the user first.
@@ -6,8 +6,8 @@ Future sessions must follow every [MY REQUIREMENT] and every [DECISION] below. D
 ## 1. Purpose
 A 2D physics destruction sandbox for Android browsers (Firefox for Android first, Chrome second),
 landscape, mid-range phone. [MY REQUIREMENT] "The only purpose of this game is to let me blow off
-steam by destroying and corrupting a small world." No win condition, no player death, no menus
-beyond a pause panel.
+steam by destroying and corrupting a small world." No win condition, no menus beyond a pause
+panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 
 ## 2. Requirements and constraints (from the original spec)
 - [MY REQUIREMENT] "Every decision must serve: immediate fun, zero frustration, no bugs, smooth frame rate. When in doubt, cut scope rather than ship something janky."
@@ -18,12 +18,12 @@ beyond a pause panel.
 - [MY REQUIREMENT] Hot loop: no per-frame allocations (pools), spatial hash for proximity, no DOM work per frame. Seeded RNG per world.
 - [MY REQUIREMENT] Effects: six independent intensities 0–1 (fire, fungus, acid, wet, frozen, electrified). "Never enumerate combinations"; combinations come from independent effects plus the interaction table. Physics multipliers are recomputed only when a threshold is crossed. Fire engulfs a wooden hut in roughly 5–15 s.
 - [MY REQUIREMENT] Destruction: convex fracture into 2–5 pieces, pieces inherit velocity and effects; tiny pieces become visual-only debris; hard body cap (start 350, adaptive); near the cap, despawn oldest small debris "with a fade, never a pop"; CCD on projectiles and small fast pieces.
-- [MY REQUIREMENT] Creatures are "goofy, never gory": never blood, never dismemberment. Population cap 15.
-- [MY REQUIREMENT] Controls: left third = floating joystick; big jump button bottom-right; rest = tool action area; Pointer Events; multi-touch (move + aim at the same time) must work; prevent all browser gestures.
+- [MY REQUIREMENT] (original, superseded in 2c) Creatures were "goofy, never gory". Population cap 15.
+- [MY REQUIREMENT] Controls (joystick zone changed in 2c): left third = floating joystick; big jump button bottom-right; rest = tool action area; Pointer Events; multi-touch (move + aim at the same time) must work; prevent all browser gestures.
 - [MY REQUIREMENT] Performance: 60 fps target, never below 30 fps in heavy chaos. Adaptive quality degrades in this order: particles → fragments per break → body cap → render resolution scale (min 0.6). Measure with Playwright Chromium + CDP throttling ×4, 60 s heavy chaos, p50/p95/p99 in REPORT.md; target p95 ≤ 25 ms.
 - [MY REQUIREMENT] Bug prevention: unit tests, browser tests on Chromium AND Firefox with screenshots that are actually inspected, a soak test (3 seeds × 10 simulated minutes), guards (clamping, NaN removal, pause on hidden tab without simulating elapsed time, resize/rotation). "If the Firefox test browser cannot be downloaded … say so clearly in REPORT.md; never skip it silently."
 - [MY REQUIREMENT] Work milestone by milestone; "run the full test suite and fix every failure before moving on"; commit after each milestone.
-- [MY REQUIREMENT] Out of scope: liquid simulation, destructible ground, player death, levels, saving, multiplayer, ads, "any network request at runtime".
+- [MY REQUIREMENT] Out of scope: liquid simulation, destructible ground, levels, saving, multiplayer, ads, "any network request at runtime".
 - [MY REQUIREMENT] Deployment: GitHub Actions on push to main → build, run all tests, deploy dist/ to GitHub Pages. PWA installable from Firefox.
 - [MY REQUIREMENT] (this session) No optional work when the token budget is tight: "don't worry with optional things".
 - Full spec details (materials list, effect lifecycles, interaction rules, tools, deaths, juice, audio list) are implemented as described in REPORT.md and the data tables in `src/data/`.
@@ -37,6 +37,17 @@ beyond a pause panel.
 - [MY REQUIREMENT] Policemen trying to stop the player.
 - [MY REQUIREMENT] "Don't hesitate to invent things, some mechanisms I would not expect: create surprise!"
 - Bugs reported and fixed: ground drawn ≠ ground collided after "Reset world"; NPC heads "always falling".
+
+## 2c. Requirements from "The Mushroomer" session (2026-11-28, second request)
+- [MY REQUIREMENT] Rename the game "The Mushroomer" (the GitHub repo / Pages URL keep the old name).
+- [MY REQUIREMENT] "I can fire on the right as well as on the left" with sword, guns and hammer.
+- [MY REQUIREMENT] The Mushroomer is "vulnerable to his own potions and weapons, except mushrooms (eg he dies if he is on fire)".
+- [MY REQUIREMENT] Weapons on NPCs: they must react ("ak47 on a policeman kills him, a sword cut him in half"). "Add blood". This replaces the original "never gory" rule.
+- [MY REQUIREMENT] "Rien ne se perd... tout se transforme: enforce it more": acid dissolves into powder, burning wood goes through more states.
+- [MY REQUIREMENT] Amadouvier lasts longer and explodes in contact with fire.
+- [MY REQUIREMENT] The police alert decays slowly when nothing chaotic happens.
+- [MY REQUIREMENT] Trees and houses in the background that react to what happens in front of them (e.g. lots of mérule affects the houses).
+- [MY REQUIREMENT] Zoom out: the camera was too close.
 
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
@@ -65,10 +76,22 @@ beyond a pause panel.
 - [DECISION] Potions are indexed (POTIONS table); indices 0–5 keep the effect ids (index 1 = mérule), 6–10 are the other fungi.
 - [DECISION] Conservation: charred things smoulder to ash (`ASH_RATE`), ash on the ground fertilises grass; rot → rotwood pieces → litter + humus; coprin → ink; acid → slurry (+ H2 from metal); melted ice → water; settling particles (shards, wool, feathers, confetti, casings, ash, ink, drops) land as ground litter/layers; debris faded near the body cap is deposited as litter.
 - [DECISION] Ground = per-cell layers (src/entities/ground.ts), not decals: scorch, ash, ember, crater, wet, ice, ink, acid, mycelium(+strain), lush, soap, fulgurite glass, rubble, litter. Embers spread as a grass fire across unburnt, dry grass.
-- [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). The player is never killed: baton = short daze (toolLock), bullets push, tasers lock tools longer when wet.
+- [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). Police never kill the player: baton = short daze (toolLock), bullets push, tasers lock tools longer when wet.
 - [DECISION] A frozen-solid creature (frozen ≥ 0.8) shatters on any blow ≥ 20 damage.
 - [DECISION] The camera has no look-ahead while a tap/shoot tool (hammer, weapons) is selected, so the wizard stays centred. With look-ahead he sat at the edge of the left-third joystick zone and taps on things to his left moved him instead of hitting (user report: "I could not hit things on my left with the sledge hammer"). Known edge: near the left arena wall the camera is clamped, so the wizard is still left of centre there.
 - [DECISION] Breaks requested during the 10 Hz effect tick (police shots, gas) are processed in the same step, then the object list is compacted.
+
+- [DECISION] Controls: the joystick zone is only the bottom-left corner (x < w/3 and y > JOY_TOP=0.56 h); the camera keeps the wizard slightly above the middle (goalY = ty - 0.02 VIEW_H), so everything at his height on his left is tool area. VIEW_H = 17 m (zoomed out from 13).
+- [DECISION] Player health: 100 HP, regenerates 10/s after 3 s without damage. Burning 24 HP/s (fireT 4 s, refreshed by fire: deadly unless he reaches water), acid 34·v HP/s, frost slows him and kills at 0.95 (own frost cloud ≈1.5-2 s), lightning 40·v per hit (×1.6 wet), own explosions 85·f²·power + 12·f with f measured inside the blast radius only. Laser reflections can burn him. Mushroom clouds never affect him. Police stay non-lethal (push, bonk, taser): not part of "his own" weapons.
+- [DECISION] Death: the capsule unlocks rotation and keels over, tinted by cause, RESPAWN_T = 3 s, then a mushroom "sprouts him back" where he fell with 1.5 s of grace; remains stay (ash / bone-meal powder + acid / ice / blood). Death halves the crime (police lose interest). `player.god` is a test hook.
+- [DECISION] Bullets: pistol hurt 34, AK 26 (a cop, 120 HP, dies in a ~0.5 s burst), headshots ×2.5; the hit part jerks and blood sprays (P_BLOOD particles settle into the ground 'blood' layer, which soaks in and feeds the grass). The laser cauterises (no blood).
+- [DECISION] Sword on a (non-frozen) creature = cut in half: the torso box is split across its long axis (humans at the waist, animals front/back), two 'corpse' statue objects with a red cut (StatuePart.cut) that bleed for 2.5 s. Sword shearing of sheep is no longer used.
+- [DECISION] Dead ragdolls become one 'corpse' statue object after deathT (one body instead of 4-6); corpses decompose over 40 s (12 s if charred; faster when > 4 / > 8 corpses) fresh -> pale -> rotten with flies, then bones (litter) + humus (lush) or ash. Puff remains as fallback when there is no room.
+- [DECISION] Fire stages: fresh -> toasted (tint by burnt fuel) -> charred -> at ash ≥ 0.35 it cracks into 'charcoal' pieces (still smouldering, ash restarts) -> ash on the ground -> lush grass.
+- [DECISION] Acid: dissolving objects shed P_POWDER particles of `Material.powder` colour, and on dissolve leave a powder heap (ground 'powder' layer + powderCol, compacts slowly into rubble); ice gives water; creatures leave bone meal + bones.
+- [DECISION] Amadouvier: rule 'fire+amadou' (fungus strain AMADOU ≥ 0.15 with fire) and 'fire+tinder-bracket' (material amadou) raise ev.tinder -> Game.tinderBlast (explosion power 0.45-0.8, "FWOOMP!"); the fire+fungus rule no longer burns amadou away; its potion cloud lasts 2.5× (StrainDef.zoneLife); brackets are never faded near the body cap.
+- [DECISION] Wanted: only crime added in chunks ≥ CHAOS_CRIME (1) resets the calm timer; after CALM_DELAY 6 s it drains at 1.2 + 3.5 % of crime per second (≈ one star per 8-15 s); the stars flash when they change.
+- [DECISION] Backdrop (src/entities/backdrop.ts, tuning in src/data/backdrop.ts, drawn by src/render/drawBackdrop.ts behind the ground tiles, own seeded Rng so world generation is unchanged): houses and trees with fire/burnt/rot/shroom+strain/frost/wet/acid+etched/damage/soot/elec/lush/cover/broken windows/ruin. Sampled at 10 Hz from ground cells and Game.near() in front of them; explosions call backdrop.blast. Burning ones drop embers in front and spread to neighbours within 4.5 m; rot ≥ 1 or burnt-out or damage ≥ 1 -> collapse (rubble / ash / fallen tree on the ground).
 
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
@@ -105,6 +128,8 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- The Mushroomer update (2026-11-28): see 2c. Tests: 188 unit, 37 e2e × 2 browsers. Soak and perf not re-run in this session unless noted in the final report.
+
 - Mushroom-wizard update on branch `feature/mushroom-wizard`: 167 unit tests, 33 e2e × 2 browsers, soak 3 × 10 min: all passing. Soak cost rose to ~0.93–1.07 ms/step (bot now also shoots, fights police, spreads zombies); perf test not re-run. Real-device feel still unverified.
 
 - M1–M6 done and committed; CI green; the game is live on GitHub Pages.

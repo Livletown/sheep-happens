@@ -1,6 +1,6 @@
 import type { Game } from '../game';
 import type { Renderer } from './renderer';
-import { Player } from '../entities/player';
+import { Player, RESPAWN_T } from '../entities/player';
 import { potionFor, weaponDef } from '../data/tools';
 import { strainDef } from '../data/fungi';
 import { drawMiniShroom } from './drawGround';
@@ -21,7 +21,18 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   const sq = p.squash; // +: squashed, -: stretched
   const sx = 1 + sq * 0.5, sy = 1 - sq * 0.5;
   const feetY = p.y - Player.HALF - Player.RADIUS;
-  R.xfBody(p.x, feetY, 0);
+  if (p.dead) {
+    // keeled over: draw around the capsule centre with its rotation
+    R.xfBody(p.x, p.y, p.body.rotation());
+    ctx.translate(0, -(Player.HALF + Player.RADIUS));
+    const k = 1 - p.deadT / RESPAWN_T; // 0 -> 1 while lying there
+    if (p.deathKind === 'acid') ctx.scale(1 + k * 0.3, Math.max(0.15, 1 - k * 0.85)); // melting down
+    ctx.filter = p.deathKind === 'fire' || p.deathKind === 'elec' ? 'brightness(0.28) saturate(0.4)' : p.deathKind === 'acid' ? 'sepia(1) hue-rotate(45deg) saturate(2.5)' : p.deathKind === 'frozen' ? 'saturate(0.3) brightness(1.35)' : 'none';
+  } else {
+    R.xfBody(p.x, feetY, 0);
+    if (p.hurtFlash > 0.25) ctx.filter = 'sepia(1) saturate(5) hue-rotate(-40deg)';
+    if (p.graceT > 0 && Math.floor(p.graceT * 10) % 2 === 0) ctx.globalAlpha = 0.45;
+  }
   ctx.scale(sx, sy);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -285,13 +296,37 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.arc(hX, hY, 0.06, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  drawTool(R, g, hX, hY, ax, ay, f, t, shX, shY, armA);
+  if (!p.dead) drawTool(R, g, hX, hY, ax, ay, f, t, shX, shY, armA);
   ctx.lineCap = 'butt';
+  ctx.filter = 'none';
+  ctx.globalAlpha = 1;
   R.xfWorld();
+  if (p.dead && p.deathKind === 'frozen') {
+    // a block of ice around him
+    ctx.save();
+    R.xfBody(p.x, p.y, p.body.rotation());
+    ctx.fillStyle = 'rgba(205,238,255,0.55)';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 0.07;
+    ctx.beginPath();
+    ctx.rect(-0.55, -0.85, 1.1, 2.1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    R.xfWorld();
+  }
   // the bird while it is away (flapping in the sky)
   if (p.birdAway > 0) drawBird(ctx, p.birdX, p.birdY, p.birdAway > 1.6 ? -f : f, t, true);
   if (p.burning) R.flame(p.x - f * 0.1, p.y + 1.05, 0.18, 0.5 + 0.15 * Math.sin(t * 17), 7);
-  if (p.toolLock > 0) {
+  if (!p.dead && p.hp < 99.5) {
+    // health: only shown while hurt
+    const w = 0.9, bx = p.x - w / 2, by = p.y + 1.55;
+    ctx.fillStyle = 'rgba(30,20,18,0.7)';
+    ctx.fillRect(bx - 0.03, by - 0.03, w + 0.06, 0.16);
+    ctx.fillStyle = p.hp > 50 ? '#7bd650' : p.hp > 25 ? '#ffc93c' : '#ff4d3d';
+    ctx.fillRect(bx, by, (w * Math.max(0, p.hp)) / 100, 0.1);
+  }
+  if (p.toolLock > 0 && !p.dead) {
     // dazed: little stars circling the hat
     ctx.fillStyle = '#ffe066';
     for (let i = 0; i < 3; i++) {

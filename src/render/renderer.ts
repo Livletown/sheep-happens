@@ -6,7 +6,7 @@ import { POTIONS, potionFor } from '../data/tools';
 import { RES } from '../entities/terrain';
 import type { Game } from '../game';
 import type { Obj, Projectile, Zone } from '../entities/types';
-import { COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT } from '../fx/particles';
+import { COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from '../fx/particles';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
 import { paintGround, DIRT, drawMiniShroom } from './drawGround';
 import { drawWorldExtras } from './drawExtras';
@@ -14,6 +14,7 @@ import { predictTrajectory, throwVelocity } from '../tools/trajectory';
 import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
 import { drawPlayer } from './drawPlayer';
+import { drawBackdrop } from './drawBackdrop';
 import type { Layout } from '../input/gestures';
 
 export interface UiState {
@@ -206,6 +207,9 @@ export class Renderer {
     if (!this.hills) this.hills = this.buildHills();
     const off = -(cam.x - cam.halfW) * cam.ppm * 0.25 * this.k;
     ctx.drawImage(this.hills, Math.round(off), Math.round(cam.sy * cam.ppm * this.k * 0.2));
+
+    // background houses and trees (behind the ground line)
+    drawBackdrop(this, g);
 
     // ground tiles
     this.drawGround(g);
@@ -1049,6 +1053,7 @@ export class Renderer {
       switch (t) {
         case P_DOT:
         case P_DROP:
+        case P_POWDER:
           this.batch(1, col, u * 2);
           ctx.moveTo(x + s, y);
           ctx.arc(x, y, s, 0, TAU);
@@ -1129,6 +1134,11 @@ export class Renderer {
           ctx.rect(x + sw - s, y - s * 0.4 * Math.abs(Math.cos(r)), s * 2, s * 0.8 * Math.abs(Math.cos(r)) + 0.01);
           break;
         }
+        case P_BLOOD:
+          this.batch(1, col, 1);
+          ctx.moveTo(x + s, y);
+          ctx.ellipse(x, y, s * 0.85, s * 1.15, Math.atan2(P.vy[i]!, P.vx[i]!), 0, TAU);
+          break;
         case P_INK:
           this.batch(1, col, 1);
           ctx.moveTo(x + s, y);

@@ -66,7 +66,7 @@ export class DiagOverlay {
     const s = this.src;
     const n = Math.min(s.count, s.frameTimes.length);
     const lines = [
-      `Sheep Happens diagnostics — ${new Date().toISOString()}`,
+      `The Mushroomer diagnostics — ${new Date().toISOString()}`,
       `UA: ${navigator.userAgent}`,
       `screen: ${innerWidth}x${innerHeight} dpr ${devicePixelRatio}`,
       `frame ms p50 ${percentile(s.frameTimes, n, 50).toFixed(1)} p95 ${percentile(s.frameTimes, n, 95).toFixed(1)} p99 ${percentile(s.frameTimes, n, 99).toFixed(1)}`,

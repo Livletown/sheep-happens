@@ -26,11 +26,12 @@ import { fracture, recenter, area as polyArea, radius as polyRadius, rectPoly, t
 import { makeTerrain, RES, type Terrain } from './entities/terrain';
 import { STRUCTURES, type PieceSpec } from './entities/structures';
 import type { Obj, ObjTag, Ent, Projectile, Zone, Hashed, Creature, StatueData } from './entities/types';
-import { Particles, color, COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_WOOL, P_FEATHER, P_CONFETTI, P_BUBBLE_FLOAT } from './fx/particles';
+import { Particles, color, COLORS, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_WOOL, P_FEATHER, P_CONFETTI, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from './fx/particles';
 import { Shake, Popups, Combos, Chaos, SoundQueue, type SoundName } from './fx/juice';
 import { Quality } from './diagnostics/quality';
 import { Player } from './entities/player';
 import { CreatureSystem } from './entities/creatures';
+import { Backdrop } from './entities/backdrop';
 import { throwVelocity } from './tools/trajectory';
 import { tintColor } from './render/colors';
 
@@ -72,6 +73,7 @@ export interface Bolt {
 
 export interface Stats {
   objsCreated: number;
+  tinderBlasts: number;
   objsRemoved: number;
   nanRemoved: number;
   fellCleaned: number;
@@ -107,6 +109,8 @@ export class Game {
   readonly creatures: CreatureSystem;
   /** what the ground remembers (scorch, ash, craters, puddles, mycelium, litter...) */
   readonly ground: Ground;
+  /** background houses and trees that react to what happens in front of them */
+  readonly backdrop: Backdrop;
   groundBody!: RAPIER.RigidBody;
   readonly gases: GasSystem;
   readonly fungi: FungusSystem;
@@ -148,7 +152,7 @@ export class Game {
   // input
   input = { moveX: 0, jump: false };
 
-  stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0 };
+  stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0, tinderBlasts: 0 };
 
   private ev = new EffectEvents();
   private mul: PhysMul = { strength: 1, friction: 1, massMul: 1 };
@@ -177,6 +181,7 @@ export class Game {
     this.ray = new RAPIER.Ray({ x: 0, y: 0 }, { x: 0, y: -1 });
     this.terrain = makeTerrain(this.rng);
     this.ground = new Ground(this.terrain.heights.length - 1);
+    this.backdrop = new Backdrop(this, opts.seed);
     this.buildGround();
     this.gases = new GasSystem(this);
     this.fungi = new FungusSystem(this);
@@ -440,7 +445,7 @@ export class Game {
     this.lastStepBreaks = n;
   }
 
-  breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number } = {}): void {
+  breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number; resetAsh?: boolean } = {}): void {
     if (!o.alive) return;
     // charcoal that has started to turn to ash just crumbles to ash
     if (o.fx.charred && o.fx.ash > 0.3 && !opts.mat) {
@@ -493,6 +498,7 @@ export class Game {
       fxCopy.v[FUNGUS] = opts.fungus;
       fxCopy.sporeBurstDone = false;
     }
+    if (opts.resetAsh) fxCopy.ash = 0;
     this.removeObj(o);
     for (const p of pieces) {
       const { poly: lp, cx, cy } = recenter(p);
@@ -571,6 +577,118 @@ export class Game {
     }
   }
 
+  /**
+   * Acid has eaten the object: it falls apart into a heap of its powder (ice: into water), with a
+   * little slurry; metal also gives off hydrogen. Nothing just vanishes.
+   */
+  dissolveObj(o: Obj): void {
+    const x = o.x, y = o.y, r = o.radius;
+    this.bubblePuff(x, y, r);
+    this.sound('sizzle', x, 0.5);
+    this.chaos.add(2);
+    const amount = 0.25 + o.baseArea * 0.8;
+    if (o.mat.id === 'ice') this.ground.add('wet', x - r - 0.4, x + r + 0.4, amount);
+    else {
+      const c = color(o.mat.powder);
+      const n = Math.min(26, 8 + Math.round(o.baseArea * 30));
+      for (let i = 0; i < n; i++) {
+        const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(0.3, 2);
+        this.particles.emit(P_POWDER, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp, this.rng.range(0.6, 1.4), this.rng.range(0.03, 0.06), c, -10, 1);
+      }
+      if (y - r - this.terrain.groundAt(x) < 1.5) this.ground.addPowder(x - r - 0.2, x + r + 0.2, amount, c);
+    }
+    this.ground.add('acid', x - r - 0.3, x + r + 0.3, 0.1 + o.baseArea * 0.15);
+    if (o.mat.conductive) this.gases.add('h2', x, y, 0.7, 7, 0, 0.6);
+    this.removeObj(o);
+  }
+
+  /**
+   * Corpses decompose (10 Hz): fresh -> pale -> rotten with flies, then they fall apart into bones
+   * and humus that feeds the grass. Burnt ones crumble to ash sooner. Halves bleed from the cut
+   * for a moment. Many corpses at once rot faster, so the body cap is never filled with them.
+   */
+  private corpseTick(dt: number): void {
+    let n = 0;
+    for (const o of this.objs) if (o.alive && o.statue && o.statue.kind === 'corpse') n++;
+    if (n === 0) return;
+    const rush = n > 8 ? 3 : n > 4 ? 1.6 : 1;
+    const R = this.rng, P = this.particles;
+    for (const o of this.objs) {
+      const st = o.statue;
+      if (!o.alive || !st || st.kind !== 'corpse') continue;
+      const co = Math.cos(o.angle), si = Math.sin(o.angle);
+      if ((st.bleed ?? 0) > 0) {
+        st.bleed = st.bleed! - dt;
+        const lx = st.cutX ?? 0, ly = st.cutY ?? 0;
+        const bx = o.x + lx * co - ly * si, by = o.y + lx * si + ly * co;
+        this.creatures.blood(bx, by, R.range(-0.5, 0.5), 0.3, 2, 1.5);
+      }
+      st.decay = (st.decay ?? 0) + (dt / (o.fx.charred ? 12 : 40)) * rush;
+      if (st.decay > 0.45 && !o.fx.charred && R.chance(0.25)) {
+        // flies
+        P.emit(P_DOT, o.x + R.range(-0.4, 0.4), o.y + o.radius * 0.6, R.range(-1.5, 1.5), R.range(-0.5, 1.5), 0.8, 0.025, color('#1b1b22'), 0, 0.2);
+      }
+      if (st.decay >= 1) this.decompose(o);
+    }
+  }
+
+  /** A corpse is gone: bones on the ground, humus that greens the grass (or ash if it was burnt). */
+  decompose(o: Obj): void {
+    const x = o.x, r = o.radius;
+    const near = o.y - r - this.terrain.groundAt(x) < 1.5;
+    if (o.fx.charred) {
+      const c1 = color('#3b3330'), c2 = color('#9a9590');
+      for (let i = 0; i < 16; i++) this.particles.emit(P_ASH, x + this.rng.range(-r, r) * 0.5, o.y, this.rng.range(-1, 1), this.rng.range(0.2, 1.2), this.rng.range(1, 2), this.rng.range(0.04, 0.08), i % 2 ? c1 : c2, -5, 1.4);
+      if (near) this.ground.add('ash', x - r, x + r, 0.25);
+    } else if (near) {
+      const bone = color('#efe6d6');
+      for (let i = 0; i < 3; i++) this.ground.deposit(x + this.rng.range(-r, r) * 0.6, bone, L_CHIP);
+      this.ground.add('lush', x - r - 0.3, x + r + 0.3, 0.35);
+      this.ground.addPowder(x - r * 0.6, x + r * 0.6, 0.12, color('#5c4030'));
+    }
+    this.sound('crumble', x, 0.4);
+    this.removeObj(o);
+  }
+
+  /** Charred wood cracks into charcoal chunks (still glowing), which smoulder on to ash. */
+  crackToCharcoal(o: Obj): void {
+    const x = o.x, y = o.y;
+    o.fx.v[FIRE] = Math.max(o.fx.v[FIRE]!, 0.2);
+    for (let i = 0; i < 8; i++) this.particles.emit(P_SPARK, x + this.rng.range(-o.radius, o.radius) * 0.5, y, this.rng.range(-2, 2), this.rng.range(1, 4), 0.5, 0.04, color('#ff9a3c'), -4, 1);
+    this.sound('crumble', x, 0.5);
+    this.breakObj(o, x, y + o.radius * 0.2, 1.4, { mat: 'charcoal', resetAsh: true });
+  }
+
+  /**
+   * Amadouvier is tinder: when fire reaches it, it goes up in a burst of flame. A loose bracket is
+   * used up (ash + embers on the ground); a thing it grew on loses its fungus and catches fire.
+   */
+  tinderBlast(h: Hashed): void {
+    const x = h.x, y = h.y;
+    const bracket = h.kind === 'obj' && h.mat.id === 'amadou';
+    const power = bracket ? 0.65 : 0.45 + 0.35 * h.fx.v[FUNGUS]!;
+    this.queueExplosion(x, y, 0.02, power, bracket ? 3.2 : 3.6, 0, 0);
+    this.popups.add('FWOOMP!', x, y + 1, '#ffb347', 1, 1, 'tinder');
+    this.stats.tinderBlasts++;
+    const gy = this.terrain.groundAt(x);
+    if (bracket) {
+      const c1 = color('#3b3330'), c2 = color('#ff8c2a');
+      for (let i = 0; i < 14; i++) {
+        const a = this.rng.range(0, Math.PI * 2), sp = this.rng.range(1, 4);
+        this.particles.emit(P_ASH, x, y, Math.cos(a) * sp, Math.sin(a) * sp + 1, this.rng.range(1, 2), this.rng.range(0.04, 0.08), i % 3 ? c1 : c2, -5, 1.2);
+      }
+      if (y - gy < 2) {
+        this.ground.add('ash', x - 0.4, x + 0.4, 0.15);
+        this.ground.add('ember', x - 0.6, x + 0.6, 0.5);
+      }
+      if (h.kind === 'obj') this.removeObj(h);
+      return;
+    }
+    h.fx.v[FUNGUS] = 0;
+    h.fx.v[FIRE] = Math.max(h.fx.v[FIRE]!, 0.7);
+    if (y - gy < 2) this.ground.add('ember', x - 0.8, x + 0.8, 0.4);
+  }
+
   /** Charred wood and hay end up as ash on the ground (some floats off as flakes, then settles too). */
   crumbleToAsh(o: Obj): void {
     const R = this.rng;
@@ -601,6 +719,8 @@ export class Game {
   private particleLanded(t: number, x: number, col: number, size: number): void {
     const gr = this.ground;
     if (t === P_ASH) gr.add('ash', x - 0.1, x + 0.1, 0.012);
+    else if (t === P_POWDER) gr.addPowder(x - 0.1, x + 0.1, 0.012, col);
+    else if (t === P_BLOOD) gr.add('blood', x - 0.1, x + 0.1, 0.02);
     else if (t === P_INK) gr.add('ink', x - 0.12, x + 0.12, 0.03);
     else if (t === P_DROP) {
       if (col === WATER_DROP || COLORS[col] === '#8fc6ff') gr.add('wet', x - 0.1, x + 0.1, 0.012);
@@ -667,6 +787,7 @@ export class Game {
     }
     this.creatures.onExplosion(x, y, radius, power);
     this.player.onExplosion(x, y, radius, power);
+    this.backdrop.blast(x, y, radius, power);
     // the ground keeps the trace: crater, scorch, embers; ash and litter are blown outwards
     const g = this.terrain.groundAt(x);
     if (y - g < radius * 0.5) {
@@ -938,7 +1059,8 @@ export class Game {
   spawnZone(eff: EffectId, x: number, y: number, potion: number = eff): void {
     if (this.zones.length >= 14) this.zones.shift();
     const def = potionFor(potion);
-    this.zones.push({ x, y, r: ZONE_RADIUS, eff, strain: def.strain, potion, life: ZONE_LIFE, max: ZONE_LIFE, pulseT: 0, seed: this.rng.int(0, 1e6) });
+    const life = ZONE_LIFE * (def.zoneLife ?? 1);
+    this.zones.push({ x, y, r: ZONE_RADIUS, eff, strain: def.strain, potion, life, max: life, pulseT: 0, seed: this.rng.int(0, 1e6) });
   }
 
   /** Sledgehammer: tap towards (wx, wy). */
@@ -1171,14 +1293,14 @@ export class Game {
         if (h.kind === 'obj') h.body.wakeUp();
       }
       const pd = Math.hypot(this.player.x - z.x, this.player.y - z.y);
-      if (pd < z.r + 0.3) {
-        if (z.eff === FIRE) this.player.ignite();
-        if (z.eff === WET) this.player.extinguish();
-      }
+      // the wizard is not immune to his own potions (only to mushrooms)
+      if (pd < z.r + 0.3) this.player.zoneHit(z.eff, def.perTick);
     }
 
     // the ground acts on what rests on it, and lives its own life
     this.groundEffects();
+    this.player.effectTick(dt);
+    this.backdrop.tick(dt);
     this.ground.tick(dt);
     if (this.ground.ev.morels > 0) this.sound('pop', this.player.x, 0.2);
     this.groundBubbles();
@@ -1192,6 +1314,8 @@ export class Game {
 
     // electricity flood fill (bounded)
     this.floodFill();
+
+    this.corpseTick(dt);
 
     // per-object lifecycle
     const ev = this.ev;
@@ -1208,6 +1332,15 @@ export class Game {
         this.crumbleToAsh(o);
         continue;
       }
+      if (ev.tinder) {
+        this.tinderBlast(o);
+        if (!o.alive) continue;
+      }
+      // charcoal stage: charred wood cracks into glowing charcoal chunks before it ends as ash
+      if (o.fx.charred && o.fx.ash >= 0.35 && o.mat.id !== 'charcoal' && o.mat.id !== 'hay' && !o.heldBy && o.area * o.fx.scale * o.fx.scale > 0.08) {
+        this.crackToCharcoal(o);
+        continue;
+      }
       if (this.fungi.objTick(o, dt)) continue;
       // acid eating metal releases hydrogen
       if (o.mat.id === 'metal' && v[ACID]! > 0.15 && this.rng.chance(0.06)) this.gases.add('h2', o.x, o.y + o.radius * 0.6, 0.5, 7, 0, v[ACID]! * 0.6);
@@ -1220,14 +1353,12 @@ export class Game {
         this.removeObj(o);
         continue;
       }
+      if (v[ACID]! > 0.1 && this.rng.chance(0.5)) {
+        // what the acid eats trickles down as powder (sawdust, lime, rust...)
+        this.particles.emit(P_POWDER, o.x + this.rng.range(-o.radius, o.radius) * 0.6, o.y - o.radius * 0.3, this.rng.range(-0.3, 0.3), -0.3, 1.5, this.rng.range(0.025, 0.045), color(o.mat.powder), -10, 0.8);
+      }
       if (ev.dissolve) {
-        // dissolved matter becomes acid slurry on the ground (metal: plus hydrogen)
-        this.bubblePuff(o.x, o.y, o.radius);
-        this.sound('sizzle', o.x, 0.5);
-        this.chaos.add(2);
-        this.ground.add('acid', o.x - o.radius - 0.3, o.x + o.radius + 0.3, 0.2 + o.baseArea * 0.3);
-        if (o.mat.conductive) this.gases.add('h2', o.x, o.y, 0.7, 7, 0, 0.6);
-        this.removeObj(o);
+        this.dissolveObj(o);
         continue;
       }
       if (ev.rot) {
@@ -1278,6 +1409,8 @@ export class Game {
     this.player.slip = this.player.grounded ? Math.min(1, gr.ice[pi]! * 1.4 + gr.soap[pi]! + gr.ink[pi]! * 0.3) : 0;
     if (gr.ember[pi]! > 0.35 && this.player.grounded) this.player.ignite();
     if (gr.wet[pi]! > 0.4 && this.player.grounded) this.player.extinguish();
+    // acid puddles eat his boots too
+    if (gr.acid[pi]! > 0.1 && this.player.grounded) this.player.fx.v[ACID] = Math.min(1, this.player.fx.v[ACID]! + 0.03 * gr.acid[pi]!);
   }
 
   /** Soap bubbles from lye (ash + water) and embers glowing in the grass. */
@@ -1455,7 +1588,7 @@ export class Game {
     if (over > 0) {
       // fade oldest small pieces first
       const cands: Obj[] = [];
-      for (const o of this.objs) if (o.alive && o.fade < 0 && o.tag !== 'statue' && !o.heldBy && (!o.structure || o.tag === 'piece') && o.area < 0.3) cands.push(o);
+      for (const o of this.objs) if (o.alive && o.fade < 0 && o.tag !== 'statue' && o.tag !== 'bracket' && !o.heldBy && (!o.structure || o.tag === 'piece') && o.area < 0.3) cands.push(o);
       cands.sort((a, b) => a.born - b.born);
       for (let i = 0; i < cands.length && over > 0; i++, over--) cands[i]!.fade = 0.6;
     }

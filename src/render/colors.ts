@@ -30,6 +30,8 @@ export function tintColor(base: string, fx: EffectState): string {
   const hit = cache.get(key);
   if (hit) return hit;
   let c = base;
+  // toasting: the wood browns as it burns, before it chars black
+  if (!fx.charred && fx.burnt > 0.33) c = mix(c, '#4a2a16', fx.burnt > 0.66 ? 0.55 : 0.3);
   if (fx.charred) c = mix(mix(c, '#2b2420', 0.72), '#9a9590', 0.55 * Math.floor(fx.ash * 3) / 3);
   const f = q(fx.v[FUNGUS]!);
   if (f > 0) c = mix(c, strainDef(fx.strain).tint, 0.4 * f);

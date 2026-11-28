@@ -38,10 +38,12 @@ export interface PotionDef {
   /** what the splash leaves on the ground */
   ground: PotionDecal;
   fungal: boolean;
+  /** zone life multiplier (amadouvier lingers) */
+  zoneLife?: number;
 }
 
 const fungal = (s: (typeof STRAINS)[number]): PotionDef => ({
-  eff: FUNGUS, strain: s.id, name: s.name, color: s.color, light: s.light, perTick: 0.12, ground: 'myc', fungal: true,
+  eff: FUNGUS, strain: s.id, name: s.name, color: s.color, light: s.light, perTick: 0.12, ground: 'myc', fungal: true, zoneLife: s.zoneLife,
 });
 
 /**
@@ -89,8 +91,8 @@ export interface WeaponDef {
 
 export const WEAPONS: readonly WeaponDef[] = [
   { id: 'sword', name: 'Sword', icon: '🗡️', kind: 'melee', rate: 0.3, semi: true, damage: 0, push: 6, hurt: 30, spread: 0, range: 1.9, recoil: 0, casing: false },
-  { id: 'pistol', name: 'Pistol', icon: '🔫', kind: 'hitscan', rate: 0.32, semi: true, damage: 10, push: 7, hurt: 22, spread: 0.015, range: 45, recoil: 0.4, casing: true },
-  { id: 'ak47', name: 'AK-47', icon: 'AK', kind: 'hitscan', rate: 0.085, semi: false, damage: 9.5, push: 5, hurt: 14, spread: 0.07, range: 45, recoil: 0.35, casing: true },
+  { id: 'pistol', name: 'Pistol', icon: '🔫', kind: 'hitscan', rate: 0.32, semi: true, damage: 10, push: 7, hurt: 34, spread: 0.015, range: 45, recoil: 0.4, casing: true },
+  { id: 'ak47', name: 'AK-47', icon: 'AK', kind: 'hitscan', rate: 0.085, semi: false, damage: 9.5, push: 5, hurt: 26, spread: 0.07, range: 45, recoil: 0.35, casing: true },
   { id: 'rocket', name: 'Rocket launcher', icon: '🚀', kind: 'rocket', rate: 0.9, semi: true, damage: 0, push: 0, hurt: 0, spread: 0, range: 0, recoil: 3, casing: false },
   { id: 'laser', name: 'Laser pistol', icon: '✴️', kind: 'beam', rate: 0, semi: false, damage: 0, push: 0, hurt: 9, spread: 0, range: 40, recoil: 0, casing: false },
 ];

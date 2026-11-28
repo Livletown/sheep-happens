@@ -101,7 +101,7 @@ export class Hud {
 
     this.panel = el('div', 'panel hidden', this.root);
     const card = el('div', 'card', this.panel);
-    el('div', 'title', card, 'Sheep Happens');
+    el('div', 'title', card, 'The Mushroomer');
     const resume = el('button', 'pbtn primary', card, 'Resume');
     onTap(resume, () => this.setPaused(false));
     const reset = el('button', 'pbtn', card, 'Reset world');
@@ -129,15 +129,15 @@ export class Hud {
       this.chaosBtn.textContent = this.state.chaos ? 'Chaos meter: on' : 'Chaos meter: off';
       this.h.chaos(this.state.chaos);
     });
-    el('div', 'hint', card, 'Left thumb: run · ⤴ jump · right side: use tool');
+    el('div', 'hint', card, 'Bottom-left: run · ⤴ jump · anywhere else: use tool (left or right of you)');
 
     const rot = el('div', 'rotate', this.root);
     el('div', 'phone', rot);
     el('div', 'rtext', rot, 'Rotate your phone');
 
     this.startOverlay = el('div', 'start', this.root);
-    el('div', 'logo', this.startOverlay, 'SHEEP HAPPENS');
-    el('div', 'tap', this.startOverlay, 'Tap to smash');
+    el('div', 'logo', this.startOverlay, 'THE MUSHROOMER');
+    el('div', 'tap', this.startOverlay, 'Tap to start the mess');
 
     this.selectPotion(0, false);
     this.selectWeapon(0, false);

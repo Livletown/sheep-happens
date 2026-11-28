@@ -31,8 +31,8 @@ writeFileSync('dist/index.html', html);
 const version = createHash('sha256').update(html).digest('hex').slice(0, 12);
 
 writeFileSync('dist/manifest.webmanifest', JSON.stringify({
-  name: 'Sheep Happens',
-  short_name: 'Sheep Happens',
+  name: 'The Mushroomer',
+  short_name: 'Mushroomer',
   description: 'A tiny physics destruction sandbox.',
   start_url: './',
   scope: './',
@@ -47,8 +47,8 @@ writeFileSync('dist/manifest.webmanifest', JSON.stringify({
   ],
 }, null, 2));
 
-writeFileSync('dist/sw.js', `// Offline cache for Sheep Happens (build ${version})
-const CACHE = 'sheep-happens-${version}';
+writeFileSync('dist/sw.js', `// Offline cache for The Mushroomer (build ${version})
+const CACHE = 'mushroomer-${version}';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -69,28 +69,24 @@ self.addEventListener('fetch', (e) => {
 });
 `);
 
-// --- icon: a sheep face on a sky-blue rounded square, rasterised with 4x supersampling
+// --- icon: a fly agaric on a sky-blue rounded square, rasterised with 4x supersampling
 function icon(size) {
   const ss = 4, S = size * ss;
   const px = new Float32Array(size * size * 4);
   const shapes = [];
   const C = (cx, cy, r, col) => shapes.push({ t: 'c', cx, cy, r, col });
   const E = (cx, cy, rx, ry, col) => shapes.push({ t: 'e', cx, cy, rx, ry, col });
-  // background handled separately; then wool, head, eyes
-  const wool = [255, 255, 255], dark = [43, 38, 34], sky = [126, 200, 240], grass = [111, 191, 74];
-  for (let i = 0; i < 10; i++) {
-    const a = (i / 10) * Math.PI * 2;
-    C(0.5 + Math.cos(a) * 0.24, 0.5 + Math.sin(a) * 0.2, 0.13, wool);
-  }
-  C(0.5, 0.5, 0.25, wool);
-  E(0.5, 0.56, 0.15, 0.18, dark);
-  E(0.33, 0.48, 0.09, 0.04, dark);
-  E(0.67, 0.48, 0.09, 0.04, dark);
-  C(0.44, 0.53, 0.035, [255, 255, 255]);
-  C(0.56, 0.53, 0.035, [255, 255, 255]);
-  C(0.445, 0.535, 0.017, dark);
-  C(0.555, 0.535, 0.017, dark);
-  E(0.5, 0.68, 0.04, 0.025, [244, 166, 179]);
+  // a fly agaric: white stem, red cap with white dots
+  const white = [250, 246, 236], red = [214, 52, 44], dark = [43, 38, 34], sky = [126, 200, 240], grass = [111, 191, 74];
+  E(0.5, 0.68, 0.11, 0.2, white);
+  shapes.push({ t: 'cap', col: red });
+  E(0.5, 0.5, 0.2, 0.035, [230, 222, 205]);
+  C(0.38, 0.38, 0.045, white);
+  C(0.55, 0.3, 0.05, white);
+  C(0.66, 0.43, 0.04, white);
+  C(0.47, 0.45, 0.03, white);
+  E(0.45, 0.66, 0.02, 0.03, dark);
+  E(0.55, 0.66, 0.02, 0.03, dark);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const u = (x + 0.5) / S, v = (y + 0.5) / S;
     // rounded square
@@ -98,7 +94,7 @@ function icon(size) {
     if (Math.hypot(qx, qy) > r) continue;
     let col = v > 0.82 ? grass : sky;
     for (const s of shapes) {
-      const inside = s.t === 'c' ? (u - s.cx) ** 2 + (v - s.cy) ** 2 <= s.r * s.r : ((u - s.cx) / s.rx) ** 2 + ((v - s.cy) / s.ry) ** 2 <= 1;
+      const inside = s.t === 'cap' ? v < 0.52 && ((u - 0.5) / 0.33) ** 2 + ((v - 0.52) / 0.32) ** 2 <= 1 : s.t === 'c' ? (u - s.cx) ** 2 + (v - s.cy) ** 2 <= s.r * s.r : ((u - s.cx) / s.rx) ** 2 + ((v - s.cy) / s.ry) ** 2 <= 1;
       if (inside) col = s.col;
     }
     const i = (Math.floor(y / ss) * size + Math.floor(x / ss)) * 4;

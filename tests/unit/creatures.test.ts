@@ -234,6 +234,7 @@ describe('deaths through real effects (potion zones)', () => {
 
   it('frost freezes a cow solid (cannot move); a hammer blow shatters it into an ice statue death', () => {
     const g = world();
+    g.player.god = true; // he stands in the frost cloud too (tested in wizard tests)
     const c = g.creatures.spawn('cow', g.player.x + 1.6, 0)!;
     steps(g, 30);
     g.spawnZone(FROZEN, c.x, c.y);

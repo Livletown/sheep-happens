@@ -207,10 +207,10 @@ export class WeaponSystem {
       }
       for (const p of c.parts) {
         const m = p.body.mass();
-        p.body.applyImpulse({ x: dx * 5 * m, y: (dy * 5 + 1.5) * m }, true);
+        p.body.applyImpulse({ x: dx * 3 * m, y: (dy * 3 + 1) * m }, true);
       }
-      g.creatures.shot(c, w.hurt, who);
-      P.emit(P_RING, hx, hy, 0, 0, 0.15, 0.4, color('#ffffff'), 0, 0);
+      // the hit part jerks, blood sprays (headshots hurt more)
+      g.creatures.shot(c, w.hurt, who, e, hx, hy, dx, dy);
       return;
     }
     if (e.kind === 'player') {
@@ -254,7 +254,8 @@ export class WeaponSystem {
       ray.origin.y = y;
       ray.dir.x = dx;
       ray.dir.y = dy;
-      const hit = g.world.castRayAndGetNormal(ray, range, true, undefined, this.gPlayerShot, exclude, bounce === 0 ? pl.body : undefined);
+      // after a reflection the beam can come back and burn the wizard himself
+      const hit = g.world.castRayAndGetNormal(ray, range, true, undefined, bounce === 0 ? this.gPlayerShot : this.gPoliceShot, exclude, bounce === 0 ? pl.body : undefined);
       const toi = hit ? hit.timeOfImpact : range;
       const hx = x + dx * toi, hy = y + dy * toi;
       this.beam[this.beamN * 2] = hx;
@@ -272,7 +273,12 @@ export class WeaponSystem {
       } else if (e && e.kind === 'cpart') {
         if (heatNow) {
           addEffect(e.creature.fx, MATERIALS.flesh, FIRE, 0.12);
-          g.creatures.shot(e.creature, weaponDef(4).hurt * 0.4, 'player');
+          g.creatures.shot(e.creature, weaponDef(4).hurt * 0.4, 'player', e, hx, hy, dx, dy, false); // the laser cauterises
+        }
+      } else if (e && e.kind === 'player') {
+        if (heatNow) {
+          pl.hurt(7, 'fire');
+          if (g.rng.chance(0.35)) pl.ignite();
         }
       } else if (e && e.kind === 'proj') {
         if (heatNow) {

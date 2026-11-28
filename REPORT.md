@@ -1,4 +1,4 @@
-# Sheep Happens: build report
+# The Mushroomer (formerly Sheep Happens): build report
 
 ## Update 2026-11-28: the mushroom wizard (branch feature/mushroom-wizard)
 

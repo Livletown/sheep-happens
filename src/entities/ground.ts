@@ -11,7 +11,7 @@ export const LITTER_MAX = 7;
 /** Litter shapes (drawn small on the ground). */
 export const L_CHIP = 0, L_SHARD = 1, L_WOOL = 2, L_FEATHER = 3, L_CASING = 4, L_CONFETTI = 5, L_BRASS = 6;
 
-export type GroundLayer = 'scorch' | 'ash' | 'ember' | 'crater' | 'wet' | 'ice' | 'ink' | 'acid' | 'myc' | 'lush' | 'soap' | 'glass' | 'rubble';
+export type GroundLayer = 'scorch' | 'ash' | 'ember' | 'crater' | 'wet' | 'ice' | 'ink' | 'acid' | 'myc' | 'lush' | 'soap' | 'glass' | 'rubble' | 'powder' | 'blood';
 
 export interface GroundEvents {
   /** cells where water hit ash this tick (lye -> soap bubbles) */
@@ -37,6 +37,11 @@ export class Ground {
   readonly soap: Float32Array;
   readonly glass: Float32Array;
   readonly rubble: Float32Array;
+  /** what acid dissolved: a powder heap (sawdust, lime, rust, bone meal...), colour per cell */
+  readonly powder: Float32Array;
+  readonly powderCol: Uint16Array;
+  /** blood: soaks in slowly and feeds the grass */
+  readonly blood: Float32Array;
   readonly mycStrain: Uint8Array;
   readonly morels: Uint8Array;
   readonly litterCol: Uint16Array;
@@ -53,6 +58,8 @@ export class Ground {
     const f = () => new Float32Array(cells);
     this.scorch = f(); this.ash = f(); this.ember = f(); this.crater = f(); this.wet = f(); this.ice = f();
     this.ink = f(); this.acid = f(); this.myc = f(); this.lush = f(); this.soap = f(); this.glass = f(); this.rubble = f();
+    this.powder = f(); this.blood = f();
+    this.powderCol = new Uint16Array(cells);
     this.mycStrain = new Uint8Array(cells);
     this.morels = new Uint8Array(cells);
     this.litterCol = new Uint16Array(cells * LITTER_MAX);
@@ -81,6 +88,16 @@ export class Ground {
       const fall = 1 - Math.min(1, Math.abs(cx - mid) / (hw + RES * 0.5)) * 0.6;
       const v = a[i]! + amount * fall;
       a[i] = v < 0 ? 0 : v > max ? max : v;
+    }
+  }
+
+  /** Lay powder of a colour (palette index) over [x0, x1]: the cell shows the colour of what fell last in bulk. */
+  addPowder(x0: number, x1: number, amount: number, col: number): void {
+    const i0 = this.cell(x0), i1 = this.cell(x1);
+    for (let i = i0; i <= i1; i++) {
+      const cur = this.powder[i]!;
+      if (amount >= cur * 0.3 || cur < 0.05) this.powderCol[i] = col;
+      this.powder[i] = Math.min(1, cur + amount);
     }
   }
 
@@ -228,6 +245,20 @@ export class Ground {
         acid = Math.max(0, acid - 0.018 * dt);
         this.myc[i] = Math.max(0, this.myc[i]! - acid * 0.2 * dt);
       }
+      // blood soaks into the soil (faster when wet) and feeds the grass
+      const bl = this.blood[i]!;
+      if (bl > 0) {
+        const s = Math.min(bl, (0.006 + wet * 0.04) * dt);
+        this.blood[i] = bl - s;
+        this.lush[i] = Math.min(1, this.lush[i]! + s * 1.5);
+      }
+      // powder compacts into the rubble mound over time (water speeds it up)
+      const pw = this.powder[i]!;
+      if (pw > 0.3) {
+        const s = Math.min(pw - 0.3, (0.002 + wet * 0.01) * dt);
+        this.powder[i] = pw - s;
+        this.rubble[i] = Math.min(1, this.rubble[i]! + s * 0.5);
+      }
       // ash is fertiliser: lush grass grows back through it
       if (ash > 0) {
         const t = Math.min(ash, 0.003 * dt);
@@ -266,7 +297,7 @@ export class Ground {
     const k =
       q(this.scorch[i]!) + 5 * (q(this.ash[i]!) + 5 * (q(this.crater[i]!) + 5 * (q(this.wet[i]!) + 5 * (q(this.ice[i]!) + 5 * (q(this.ink[i]!) +
       5 * (q(this.acid[i]!) + 5 * (q(this.myc[i]!) + 5 * (q(this.lush[i]!) + 5 * (q(this.soap[i]!) + 5 * (q(this.glass[i]!) +
-      5 * (q(this.rubble[i]!) + 5 * (this.litterN[i]! + 8 * (this.morels[i]! + 4 * this.mycStrain[i]!)))))))))))));
+      5 * (q(this.rubble[i]!) + 5 * (this.litterN[i]! + 8 * (this.morels[i]! + 4 * (this.mycStrain[i]! + 6 * (q(this.powder[i]!) + 5 * q(this.blood[i]!))))))))))))))));
     if (k !== this.key[i]) {
       this.key[i] = k;
       this.dirty[i] = 1;

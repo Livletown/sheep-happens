@@ -154,7 +154,7 @@ function hud(R: Renderer, g: Game): void {
     ctx.strokeText(label, cam.w - 12, y + size + 14);
     ctx.fillText(label, cam.w - 12, y + size + 14);
   }
-  if (g.player.toolLock > 0) {
+  if (g.player.toolLock > 0 && !g.player.dead) {
     ctx.font = '900 16px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 4;

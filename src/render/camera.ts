@@ -22,7 +22,9 @@ export class Camera {
   follow(tx: number, ty: number, facing: number, dt: number, snap = false): void {
     const lookX = tx + facing * Math.min(2.5, this.halfW * 0.25);
     const goalX = Math.max(this.halfW, Math.min(ARENA_W - this.halfW, lookX));
-    const goalY = ty + (VIEW_H * 0.12) / this.zoom;
+    // the wizard sits a little above the middle: the bottom-left corner is the joystick, so everything
+    // at his height on both sides is in the tool area
+    const goalY = ty - (VIEW_H * 0.02) / this.zoom;
     const kx = snap ? 1 : 1 - Math.exp(-dt * 4.5);
     const ky = snap ? 1 : 1 - Math.exp(-dt * 3);
     this.x += (goalX - this.x) * kx;

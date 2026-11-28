@@ -1,6 +1,7 @@
 import type { MaterialId, Material } from './materials';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX, type EffectId } from './effects';
 import type { EffectState, EffectEvents } from '../effects/state';
+import { AMADOU } from './fungi';
 
 /**
  * Pairwise interaction rules. A rule fires on an object when effect `a` is present and
@@ -49,11 +50,35 @@ export const INTERACTIONS: readonly InteractionRule[] = [
     },
   },
   {
+    // amadouvier is tinder: fire does not burn it away, it makes it blow up
+    id: 'fire+amadou',
+    a: FIRE,
+    b: FUNGUS,
+    min: 0.12,
+    apply(s, _m, _dt, ev) {
+      if (s.strain !== AMADOU || v(s, FUNGUS) < 0.15 || s.exploded) return;
+      s.exploded = true;
+      ev.tinder = true;
+    },
+  },
+  {
+    id: 'fire+tinder-bracket',
+    a: FIRE,
+    mat: 'amadou',
+    min: 0.12,
+    apply(s, _m, _dt, ev) {
+      if (s.exploded) return;
+      s.exploded = true;
+      ev.tinder = true;
+    },
+  },
+  {
     id: 'fire+fungus',
     a: FIRE,
     b: FUNGUS,
     min: 0.15,
     apply(s, _m, dt, ev) {
+      if (s.strain === AMADOU) return; // see fire+amadou
       const fu = v(s, FUNGUS);
       if (fu > 0.2 && !s.sporeBurstDone) {
         s.sporeBurstDone = true;

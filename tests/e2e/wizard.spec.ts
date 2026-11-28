@@ -36,6 +36,8 @@ test('reset world: the ground you see is the ground you stand on (tiles redrawn)
       const wx = (px - cam.w / 2) / cam.ppm + cam.x;
       if (g.objs.some((o: any) => Math.abs(o.x - wx) < o.radius + 0.6)) continue;
       if (Math.abs(g.player.x - wx) < 1) continue;
+      // background houses and trees stand behind the ground line
+      if (g.backdrop.items.some((it: any) => Math.abs(it.x - wx) < (it.kind === 'house' ? it.w / 2 + 0.6 : 0.7) || (it.ruined && it.kind === 'tree' && Math.abs(it.x - wx) < it.h))) continue;
       const gy = g.terrain.groundAt(wx);
       out.push({ sx: px, above: s.toScreen(wx, gy + 0.9).y, below: s.toScreen(wx, gy - 0.7).y });
     }

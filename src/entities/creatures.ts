@@ -10,13 +10,13 @@ import { CREATURES, CIVILIAN_TYPES, type CreatureDef } from '../data/creatures';
 import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../data/fungi';
 import { weaponDef } from '../data/tools';
 import { CRIME } from './police';
-import { L_CONFETTI } from './ground';
+import { L_CONFETTI, L_CHIP } from './ground';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MATERIALS } from '../data/materials';
 import { EffectState, EffectEvents } from '../effects/state';
 import { tickEffects } from '../effects/tick';
 import { convexHull, recenter } from '../fracture/geometry';
-import { color, P_CONFETTI, P_FEATHER, P_WOOL, P_SMOKE, P_FLAME, P_BUBBLE, P_SPORE, P_RING, P_ASH, P_INK, P_DROP } from '../fx/particles';
+import { color, P_CONFETTI, P_FEATHER, P_WOOL, P_SMOKE, P_FLAME, P_BUBBLE, P_SPORE, P_RING, P_ASH, P_INK, P_DROP, P_BLOOD } from '../fx/particles';
 import type { Game } from '../game';
 import type { Creature, CreaturePart, CreatureType, DeathKind, Ent, StatueData, StatuePart } from './types';
 import type { Shooter } from '../tools/weapons';
@@ -396,9 +396,14 @@ export class CreatureSystem {
       }
       if (c.dead && c.state !== 'acidPop') {
         c.deathT -= dt;
+        // shot / smashed bodies keep bleeding a little where they lie
+        if ((c.deathKind === 'shot' || c.deathKind === 'impact') && !c.fx.charred && g.rng.chance(dt * 6)) this.blood(c.x, c.y, 0, -0.5, 1, 1);
         if (c.deathT <= 0) {
-          this.puff(c, c.deathKind);
-          this.remove(c);
+          // the body stays as a corpse that decomposes (nothing just vanishes)
+          if (!this.makeCorpse(c)) {
+            this.puff(c, c.deathKind);
+            this.remove(c);
+          }
           anyRemoved = true;
           continue;
         }
@@ -440,6 +445,7 @@ export class CreatureSystem {
           if (ev.rot && !c.dead && c.alive) this.matureOn(c);
           if (v[FIRE]! > 0.3 && c.state === 'wander' && c.alive) this.flee(c, c.x - c.facing, 2);
         }
+        if (ev.tinder && c.alive) g.tinderBlast(c);
         if (ev.steam) g.steam(c.x, c.y + 0.4);
         if (!c.alive) continue;
         this.visuals(c);
@@ -727,11 +733,33 @@ export class CreatureSystem {
     return true;
   }
 
-  /** A bullet or laser hit. */
-  shot(c: Creature, hurt: number, who: Shooter): void {
+  /** Blood spray at (x, y) along (dx, dy). */
+  blood(x: number, y: number, dx: number, dy: number, n: number, sp: number): void {
+    const g = this.g, P = g.particles, R = g.rng, c = color('#b3121b'), c2 = color('#8a0d14');
+    for (let i = 0; i < n; i++) {
+      const s = R.range(0.3, 1) * sp;
+      P.emit(P_BLOOD, x, y, dx * s + R.range(-1.2, 1.2), dy * s + R.range(-0.5, 1.8), R.range(0.6, 1.3), R.range(0.035, 0.075), i % 3 ? c : c2, -16, 0.3);
+    }
+  }
+
+  /**
+   * A bullet or laser hit at (hx, hy) travelling (dx, dy): the hit part jerks, blood sprays out,
+   * headshots count two and a half times.
+   */
+  shot(c: Creature, hurt: number, who: Shooter, part: CreaturePart | null = null, hx = c.x, hy = c.y, dx = 0, dy = 0, bleed = true): void {
     if (!c.alive) return;
     c.hitCd = 0.1;
-    this.damage(c, hurt, 'impact');
+    const frozen = c.fx.v[FROZEN]! >= 0.5;
+    if (part) {
+      const m = part.body.mass();
+      part.body.applyImpulseAtPoint({ x: dx * 6 * m, y: (dy * 6 + 0.5) * m }, { x: hx, y: hy }, true);
+      if (part.role === 'head') hurt *= 2.5;
+    }
+    if (bleed && !frozen) {
+      this.blood(hx, hy, dx, dy, 7, 4);
+      this.blood(hx, hy, -dx * 0.4, -dy * 0.4 + 0.3, 3, 2);
+    }
+    this.damage(c, hurt, 'shot');
     if (who === 'player') {
       g_addCrime(this.g, c, hurt);
       c.fearPlayerT = 6;
@@ -740,15 +768,20 @@ export class CreatureSystem {
     if (!c.dead && c.type !== 'police') this.flee(c, this.g.player.x, 3);
   }
 
-  /** Sword: knock back, hurt, shear sheep. Never dismembers. */
+  /** Sword: cuts creatures in half (a frozen one shatters instead). */
   swordHit(sx: number, sy: number, R: number, dx: number, dy: number): number {
     let hits = 0;
     const g = this.g;
-    for (const c of this.list) {
+    for (const c of this.list.slice()) {
       if (!c.alive) continue;
       const ox = c.x - sx, oy = c.y - sy, d = Math.hypot(ox, oy);
       if (d > R + 0.4 || (d > 0.3 && (ox * dx + oy * dy) / d < 0.1)) continue;
       hits++;
+      if (c.fx.v[FROZEN]! < FX.frozen.brittleAt) {
+        g_addCrime(g, c, 60);
+        this.sliceInHalf(c, dx, dy);
+        continue;
+      }
       for (const p of c.parts) {
         const m = p.body.mass();
         p.body.applyImpulse({ x: dx * 7 * m, y: (dy * 5 + 3) * m }, true);
@@ -856,14 +889,14 @@ export class CreatureSystem {
   damage(c: Creature, amount: number, src: DeathKind, scream = true): void {
     if (c.dead || amount <= 0) return;
     // a hit while frozen solid shatters the ice statue
-    if (src === 'impact' && c.fx.v[FROZEN]! >= FX.frozen.brittleAt) {
+    if ((src === 'impact' || src === 'shot') && c.fx.v[FROZEN]! >= FX.frozen.brittleAt) {
       // frozen solid: a real blow shatters it at once
       amount = amount >= 20 && c.fx.v[FROZEN]! >= 0.8 ? c.hp + 1 : amount * 2;
       src = 'frozen';
     }
     c.hp -= amount;
     c.lastSource = src;
-    if (c.type === 'police' && src !== 'impact') this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
+    if (c.type === 'police' && src !== 'impact' && src !== 'shot') this.g.wanted.add(CRIME.hurtCop * Math.min(1, amount / 40));
     if (scream && amount > 8) this.g.sound(this.def(c).voice, c.x, 0.8);
     if (c.hp <= 0) {
       if (src === 'fire') {
@@ -933,26 +966,86 @@ export class CreatureSystem {
     g.sound('toot', c.x, 0.9);
   }
 
-  private snapshotHull(c: Creature): { pts: number[]; parts: StatuePart[]; cx: number; cy: number; a: number } {
-    const pts: number[] = [];
-    for (const p of c.parts) {
-      const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
-      if (p.shape === 'ball') {
-        for (let k = 0; k < 8; k++) {
-          const a = (k / 8) * Math.PI * 2;
-          pts.push(p.x + Math.cos(a) * p.r, p.y + Math.sin(a) * p.r);
-        }
-      } else {
-        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
-          const lx = (sx * p.w) / 2, ly = (sy * p.h) / 2;
-          pts.push(p.x + lx * ca - ly * sa, p.y + lx * sa + ly * ca);
-        }
-      }
+  /** One ragdoll -> one corpse object (a single body) that decomposes into bones and humus. */
+  private makeCorpse(c: Creature): boolean {
+    const g = this.g;
+    if (!c.alive) return true;
+    const snap = this.snapshotHull(c);
+    const { poly } = recenter(snap.pts);
+    const fx = new EffectState();
+    fx.copyFrom(c.fx);
+    fx.v[FIRE] = Math.min(fx.v[FIRE]!, 0.2);
+    const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts, kind: 'corpse', strain: c.fx.strain, sporeT: 2, decay: 0, bleed: 0 };
+    const lv = c.torso.body.linvel();
+    const room = g.dynamicCount + 1 - c.parts.length < g.objectBudget();
+    if (!room) return false;
+    this.remove(c);
+    return !!g.createObj('flesh', poly, snap.cx, snap.cy, 0, 'statue', { vx: lv.x * 0.5, vy: lv.y * 0.5, fx, breakCd: 0.6, statue });
+  }
+
+  /**
+   * The sword cuts a creature in two across its body: two corpse halves fly apart, bleeding from
+   * the cut. A human splits at the waist (head + arms / legs), an animal front / back.
+   */
+  sliceInHalf(c: Creature, dx: number, dy: number): void {
+    const g = this.g;
+    if (!c.alive) return;
+    if (!c.dead) {
+      g.stats.deaths++;
+      g.chaos.add(10);
+      g.wanted.add(c.type === 'police' ? CRIME.killCop : CRIME.death);
+      const combo = g.combos.kill(c.type);
+      if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     }
-    const hull = convexHull(pts);
-    const { cx, cy } = recenter(hull);
-    const parts: StatuePart[] = c.parts.map((p) => ({ role: p.role, shape: p.shape, w: p.w, h: p.h, r: p.r, lx: p.x - cx, ly: p.y - cy, la: p.angle, side: p.side }));
-    return { pts: hull, parts, cx, cy, a: 0 };
+    c.dead = true;
+    c.hp = 0;
+    c.deathKind = 'sliced';
+    const T = c.torso;
+    const alongX = T.shape === 'box' && T.w > T.h;
+    const ca = Math.cos(T.angle), sa = Math.sin(T.angle);
+    // the torso's long axis in the world
+    const ax = alongX ? ca : -sa, ay = alongX ? sa : ca;
+    const L = alongX ? T.w : T.h;
+    const tx = T.x, ty = T.y;
+    const lv = T.body.linvel();
+    const lvx = lv.x, lvy = lv.y;
+    const halves: CreaturePart[][] = [[], []];
+    for (const p of c.parts) if (p !== T) halves[(p.x - tx) * ax + (p.y - ty) * ay >= 0 ? 0 : 1]!.push(p);
+    const descs: { poly: number[]; cx: number; cy: number; statue: StatueData; vx: number; vy: number; sign: number }[] = [];
+    for (let k = 0; k < 2; k++) {
+      const sign = k === 0 ? 1 : -1;
+      // half of the torso box, centred a quarter of the way along the long axis
+      const hx = tx + ax * sign * L * 0.25, hy = ty + ay * sign * L * 0.25;
+      const wps: WorldPart[] = [{
+        role: 'torso', shape: 'box', w: alongX ? T.w / 2 : T.w, h: alongX ? T.h : T.h / 2, r: T.r, x: hx, y: hy, angle: T.angle, side: T.side,
+        cut: alongX ? (sign > 0 ? 4 : 3) : sign > 0 ? 2 : 1,
+      }];
+      for (const p of halves[k]!) wps.push({ role: p.role, shape: p.shape, w: p.w, h: p.h, r: p.r, x: p.x, y: p.y, angle: p.angle, side: p.side });
+      const snap = hullOf(wps);
+      const { poly } = recenter(snap.pts);
+      // where it bleeds from: the middle of the cut, statue-local
+      const statue: StatueData = { type: c.type, facing: c.facing, parts: snap.parts, kind: 'corpse', strain: c.fx.strain, sporeT: 2, decay: 0, bleed: 2.5, cutX: tx - snap.cx, cutY: ty - snap.cy };
+      // the halves fly apart along the cut and with the blade
+      descs.push({ poly, cx: snap.cx, cy: snap.cy, statue, sign, vx: lvx * 0.5 + dx * 2.5 + ax * sign * 1.6, vy: lvy * 0.5 + dy * 2.5 + ay * sign * 1.6 + 1.5 });
+    }
+    const fxSrc = c.fx;
+    this.remove(c);
+    let made = 0;
+    for (const d of descs) {
+      const fx = new EffectState();
+      fx.copyFrom(fxSrc);
+      if (g.createObj('flesh', d.poly, d.cx, d.cy, 0, 'statue', { vx: d.vx, vy: d.vy, w: d.sign * 3, fx, breakCd: 0.6, statue: d.statue })) made++;
+    }
+    this.blood(tx, ty, dx, dy + 0.5, 22, 5);
+    g.ground.add('blood', tx - 0.6, tx + 0.6, made === 0 ? 0.5 : 0.25);
+    g.popups.add('SLICED IN HALF!', tx, ty + 1.4, '#ff6b6b', 1.1, 1.1, 'sliced');
+    g.sound(this.def(c).voice, tx, 0.9);
+    g.sound('soft', tx, 0.8);
+    g.shake.add(0.2);
+  }
+
+  private snapshotHull(c: Creature): { pts: number[]; parts: StatuePart[]; cx: number; cy: number; a: number } {
+    return hullOf(c.parts);
   }
 
   /**
@@ -1033,7 +1126,13 @@ export class CreatureSystem {
       type = P_ASH;
       cols = [color('#3b3330'), color('#9a9590')];
     }
-    if (kind === 'acid') g.ground.add('acid', x - 0.6, x + 0.6, 0.3);
+    if (kind === 'acid') {
+      // dissolved down to bone meal (and a few bones in it)
+      g.ground.add('acid', x - 0.6, x + 0.6, 0.15);
+      const bone = color('#efe6d6');
+      g.ground.addPowder(x - 0.7, x + 0.7, 0.35 + c.mass * 0.01, bone);
+      for (let i = 0; i < 3; i++) g.ground.deposit(x + R.range(-0.5, 0.5), bone, L_CHIP);
+    }
     if (c.type === 'police' || c.type === 'villager') g.ground.deposit(x, color(this.def(c).colors.accent), L_CONFETTI);
     const n = 28;
     for (let i = 0; i < n; i++) {
@@ -1152,6 +1251,39 @@ export class CreatureSystem {
 }
 
 void P_SMOKE;
+
+/** A creature part in world space (live part or a sliced half). */
+interface WorldPart {
+  role: CreaturePart['role'];
+  shape: 'box' | 'ball';
+  w: number; h: number; r: number;
+  x: number; y: number; angle: number;
+  side: number;
+  cut?: number;
+}
+
+/** Convex hull of some parts and their poses relative to the hull centre (statues, corpses). */
+function hullOf(parts: readonly WorldPart[]): { pts: number[]; parts: StatuePart[]; cx: number; cy: number; a: number } {
+  const pts: number[] = [];
+  for (const p of parts) {
+    const ca = Math.cos(p.angle), sa = Math.sin(p.angle);
+    if (p.shape === 'ball') {
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2;
+        pts.push(p.x + Math.cos(a) * p.r, p.y + Math.sin(a) * p.r);
+      }
+    } else {
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        const lx = (sx * p.w) / 2, ly = (sy * p.h) / 2;
+        pts.push(p.x + lx * ca - ly * sa, p.y + lx * sa + ly * ca);
+      }
+    }
+  }
+  const hull = convexHull(pts);
+  const { cx, cy } = recenter(hull);
+  const out: StatuePart[] = parts.map((p) => ({ role: p.role, shape: p.shape, w: p.w, h: p.h, r: p.r, lx: p.x - cx, ly: p.y - cy, la: p.angle, side: p.side, cut: p.cut ?? 0 }));
+  return { pts: hull, parts: out, cx, cy, a: 0 };
+}
 
 function g_addCrime(g: Game, c: Creature, hurt: number): void {
   g.wanted.add(c.type === 'police' ? CRIME.hurtCop * Math.min(1, hurt / 30) : CRIME.shot);

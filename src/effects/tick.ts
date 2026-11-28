@@ -177,5 +177,7 @@ export function physKey(s: EffectState, m: Material): number {
 /** Visual tint key (changes at coarse thresholds only, so colours can be cached). */
 export function tintKey(s: EffectState): number {
   const q = (x: number) => (x < 0.15 ? 0 : x < 0.5 ? 1 : 2);
-  return (s.charred ? 1 : 0) | (q(s.v[WET]!) << 1) | (q(s.v[FROZEN]!) << 3) | (q(s.v[FUNGUS]!) << 5) | (q(s.v[ACID]!) << 7) | (s.strain << 9) | ((s.charred ? Math.floor(s.ash * 3) : 0) << 12);
+  // fire stages before charring: fresh -> toasted -> blackening (burnt fuel)
+  const toast = s.charred ? 0 : Math.min(2, Math.floor(s.burnt * 3));
+  return (s.charred ? 1 : 0) | (q(s.v[WET]!) << 1) | (q(s.v[FROZEN]!) << 3) | (q(s.v[FUNGUS]!) << 5) | (q(s.v[ACID]!) << 7) | (s.strain << 9) | ((s.charred ? Math.floor(s.ash * 3) : 0) << 12) | (toast << 14);
 }

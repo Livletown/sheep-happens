@@ -114,16 +114,30 @@ describe('conservation in the world', () => {
     g.destroy();
   });
 
-  it('burnt wood smoulders to ash that lies on the ground', () => {
+  it('burning wood goes toasted -> charred -> charcoal chunks -> ash on the ground', () => {
     const g = world();
     const o = crate(g, 20);
     steps(g, 10);
     o.fx.v[FIRE] = 0.9;
     o.body.wakeUp();
-    for (let i = 0; i < 60 * 40 && o.alive; i++) g.step();
+    let toasted = false, charred = false;
+    for (let i = 0; i < 60 * 40 && o.alive; i++) {
+      g.step();
+      if (!o.fx.charred && o.fx.burnt > 0.4) toasted = true;
+      if (o.fx.charred) charred = true;
+    }
+    expect(toasted).toBe(true);
+    expect(charred).toBe(true);
     expect(o.alive).toBe(false);
+    // it cracked into charcoal, which keeps smouldering
+    const near = () => g.objs.filter((p) => p.alive && p.mat.id === 'charcoal' && Math.abs(p.x - 20) < 4);
+    expect(near().length).toBeGreaterThan(0);
+    for (let i = 0; i < 60 * 60 && near().length > 0; i++) g.step();
+    expect(near().length).toBe(0);
     const i = g.ground.cell(20);
-    expect(g.ground.ash[i]! + g.ground.ash[i - 1]! + g.ground.ash[i + 1]!).toBeGreaterThan(0.2);
+    let ash = 0;
+    for (let k = -4; k <= 4; k++) ash += g.ground.ash[i + k]! + g.ground.lush[i + k]!;
+    expect(ash).toBeGreaterThan(0.2);
     g.destroy();
   });
 
@@ -413,12 +427,40 @@ describe('weapons', () => {
     g.destroy();
   });
 
-  it('the sword shears sheep (the wool lands on the ground)', () => {
+  it('the sword cuts a policeman in half: two bleeding halves that decompose into bones', () => {
     const g = world(77);
-    const s = g.creatures.spawn('sheep', g.player.x + 1.2, 0)!;
+    const c = g.creatures.spawn('police', g.player.x - 1.2, 0)!;
+    c.enteringFrom = 0;
     steps(g, 20);
-    aimAt(g, 0, s.x, s.y, 2);
-    expect(s.shorn).toBe(true);
+    aimAt(g, 0, c.x, c.y, 2);
+    expect(c.alive).toBe(false);
+    const halves = () => g.objs.filter((o) => o.alive && o.statue?.kind === 'corpse');
+    expect(halves().length).toBe(2);
+    expect(halves().some((o) => o.statue!.parts.some((p) => p.role === 'head'))).toBe(true);
+    expect(halves().some((o) => o.statue!.parts.some((p) => p.role === 'leg'))).toBe(true);
+    expect(halves().every((o) => o.statue!.parts.some((p) => (p.cut ?? 0) > 0))).toBe(true);
+    steps(g, 90);
+    expect(g.ground.total('blood')).toBeGreaterThan(0.2);
+    const litter0 = g.ground.litterCount();
+    for (let i = 0; i < 60 * 50 && halves().length > 0; i++) g.step();
+    expect(halves().length).toBe(0);
+    expect(g.ground.litterCount()).toBeGreaterThan(litter0);
+    g.destroy();
+  });
+
+  it('an AK-47 burst kills a policeman (blood, a corpse)', () => {
+    const g = world(77);
+    const c = g.creatures.spawn('police', g.player.x + 4, 0)!;
+    c.enteringFrom = 0;
+    steps(g, 20);
+    for (let i = 0; i < 60 * 2 && !c.dead; i++) {
+      aimAt(g, 2, c.torso.x, c.torso.y, 1);
+    }
+    expect(c.dead).toBe(true);
+    expect(c.deathKind).toBe('shot');
+    steps(g, 60 * 4);
+    expect(g.objs.some((o) => o.alive && o.statue?.kind === 'corpse')).toBe(true);
+    expect(g.ground.total('blood')).toBeGreaterThan(0.05);
     g.destroy();
   });
 

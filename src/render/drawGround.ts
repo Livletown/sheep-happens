@@ -195,6 +195,27 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
       x.closePath();
       x.fill();
     }
+    const pw = gr.powder[i]!;
+    if (pw > 0.03) {
+      // a little heap of what the acid ate (sawdust, lime, rust, bone meal...)
+      x.fillStyle = COLORS[gr.powderCol[i]!] ?? '#d8d0c0';
+      x.beginPath();
+      x.moveTo(x0 - 0.06, y0 - 0.02);
+      x.quadraticCurveTo((x0 + x1) / 2, (y0 + y1) / 2 + 0.04 + pw * 0.38, x1 + 0.06, y1 - 0.02);
+      x.closePath();
+      x.fill();
+      x.fillStyle = 'rgba(0,0,0,0.12)';
+      for (let k = 0; k < 2; k++) {
+        const sx = x0 + hash01(i, k + 220) * RES;
+        x.fillRect(sx, surf(sx) + 0.01 + hash01(i, k + 221) * pw * 0.2, 0.03, 0.02);
+      }
+    }
+    const bl = gr.blood[i]!;
+    if (bl > 0.03) {
+      band(bl > 0.25 ? `rgba(150,12,18,${Math.min(0.9, 0.45 + bl)})` : `rgba(110,30,22,${Math.min(0.8, 0.35 + bl * 2)})`, 0.02 + bl * 0.07);
+      x.fillStyle = 'rgba(255,255,255,0.3)';
+      x.fillRect(x0 + 0.12, (y0 + y1) / 2 + 0.02 + bl * 0.05, 0.1, 0.015);
+    }
     const ash = gr.ash[i]!;
     if (ash > 0.03) {
       band(`rgba(150,145,140,${Math.min(0.95, 0.4 + ash)})`, 0.03 + ash * 0.16);

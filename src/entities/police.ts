@@ -1,9 +1,17 @@
 /**
  * Wanted level: destruction adds "crime"; past thresholds you get stars and the police come.
- * Lie low for a few seconds and it drops again. Pure logic (tested headless).
+ * When nothing chaotic happens for a few seconds the alert slowly drains (about one star every
+ * 8-15 s). Small things (a plank breaking in a fire that is already burning) add crime but don't
+ * count as "chaos", so a smouldering ruin doesn't keep the police on alert forever.
+ * Pure logic (tested headless).
  */
 export const WANTED_AT = [10, 35, 80, 150, 250] as const;
-export const CALM_DELAY = 5;
+export const CALM_DELAY = 6;
+/** crime added in one go from this much on counts as chaos (resets the calm timer) */
+export const CHAOS_CRIME = 1;
+/** decay per second once calm: base + share of the current crime */
+export const CALM_BASE = 1.2;
+export const CALM_SHARE = 0.035;
 
 /** What adds how much crime. */
 export const CRIME = {
@@ -24,7 +32,13 @@ export class Wanted {
 
   add(n: number): void {
     this.crime = Math.min(400, this.crime + n);
-    this.calmT = 0;
+    if (n >= CHAOS_CRIME) this.calmT = 0;
+    this.refresh();
+  }
+
+  /** Lose interest (the wizard died): keep only this share of the crime. */
+  forgive(keep: number): void {
+    this.crime *= keep;
     this.refresh();
   }
 
@@ -32,7 +46,7 @@ export class Wanted {
     this.calmT += dt;
     this.flashT += dt;
     if (this.calmT > CALM_DELAY && this.crime > 0) {
-      this.crime = Math.max(0, this.crime - (2.5 + this.crime * 0.1) * dt);
+      this.crime = Math.max(0, this.crime - (CALM_BASE + this.crime * CALM_SHARE) * dt);
       this.refresh();
     }
   }
@@ -40,7 +54,7 @@ export class Wanted {
   private refresh(): void {
     let s = 0;
     for (const t of WANTED_AT) if (this.crime >= t) s++;
-    if (s > this.stars) this.flashT = 0;
+    if (s !== this.stars) this.flashT = 0;
     this.stars = s;
   }
 

@@ -1,4 +1,4 @@
-# Sheep Happens
+# The Mushroomer (formerly Sheep Happens)
 
 A tiny 2D physics destruction sandbox for phone browsers (landscape). Blow things up, set them
 on fire, grow mushrooms on them, dissolve them, freeze them, zap them. No goals, no deaths

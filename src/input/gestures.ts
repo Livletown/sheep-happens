@@ -21,9 +21,16 @@ export function computeLayout(w: number, h: number): Layout {
   };
 }
 
-/** Which zone a pointer starting at (x,y) belongs to. The top bar is DOM and never reaches here. */
+/** The joystick lives in the bottom-left corner only: left third of the width, below this height. */
+export const JOY_TOP = 0.56;
+
+/**
+ * Which zone a pointer starting at (x,y) belongs to. The top bar is DOM and never reaches here.
+ * The joystick is only the bottom-left corner, so the wizard (centred, slightly above the middle)
+ * can hit, shoot and slash things on his left as easily as on his right.
+ */
 export function zoneAt(L: Layout, x: number, y: number): Zone {
-  if (x < L.w / 3) return 'joystick';
+  if (x < L.w / 3 && y > L.h * JOY_TOP) return 'joystick';
   const dx = x - L.jumpX, dy = y - L.jumpY;
   // generous hit area: 1.35x the drawn radius, plus the whole corner box behind it
   if (dx * dx + dy * dy <= (L.jumpR * 1.35) ** 2) return 'jump';

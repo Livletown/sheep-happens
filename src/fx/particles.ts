@@ -1,13 +1,13 @@
 /** Pooled particle system (struct-of-arrays, fixed capacity, zero allocation per frame). */
 export const P_DOT = 0, P_SHARD = 1, P_SMOKE = 2, P_SPARK = 3, P_FLAME = 4, P_BUBBLE = 5,
   P_CONFETTI = 6, P_FEATHER = 7, P_WOOL = 8, P_ICE = 9, P_RING = 10, P_DROP = 11, P_SPORE = 12,
-  P_ASH = 13, P_INK = 14, P_CASING = 15, P_BUBBLE_FLOAT = 16;
+  P_ASH = 13, P_INK = 14, P_CASING = 15, P_BUBBLE_FLOAT = 16, P_POWDER = 17, P_BLOOD = 18;
 
 /** Particle types that settle on the ground (become litter / ash / ink / water) instead of vanishing. */
-const SETTLES = new Uint8Array(17);
-for (const t of [1, 6, 7, 8, 9, 11, 13, 14, 15]) SETTLES[t] = 1;
+const SETTLES = new Uint8Array(19);
+for (const t of [1, 6, 7, 8, 9, 11, 13, 14, 15, 17, 18]) SETTLES[t] = 1;
 /** Types that bounce off the ground. */
-const BOUNCES = new Uint8Array(17);
+const BOUNCES = new Uint8Array(19);
 for (const t of [0, 1, 6, 9, 11, 15]) BOUNCES[t] = 1;
 
 const colorIndex = new Map<string, number>();

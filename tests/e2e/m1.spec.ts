@@ -61,6 +61,8 @@ test('bomb every structure type', async ({ page }, info) => {
   await start(page);
   await selectTool(page, 'bomb');
   await page.evaluate(() => (window as any).__sheep.clearCreatures());
+  // this test teleports the wizard from one burning site to the next: keep him alive for it
+  await page.evaluate(() => ((window as any).__sheep.game.player.god = true));
   const s0 = await stats(page);
   const kinds = new Set<string>();
   for (const site of s0.sites) {

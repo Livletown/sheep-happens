@@ -6,9 +6,13 @@ import { DT, GRAVITY, THROW_MAX, SOLVER_ITERATIONS } from '../../src/core/config
 
 describe('gesture mapping', () => {
   const L = computeLayout(915, 412);
-  it('left third is the joystick', () => {
+  it('the bottom-left corner is the joystick', () => {
     expect(zoneAt(L, 10, 300)).toBe('joystick');
-    expect(zoneAt(L, 300, 100)).toBe('joystick');
+    expect(zoneAt(L, 300, 380)).toBe('joystick');
+  });
+  it('the upper left is tool area, so you can hit things on your left', () => {
+    expect(zoneAt(L, 300, 100)).toBe('action');
+    expect(zoneAt(L, 40, 200)).toBe('action');
   });
   it('bottom-right corner is the jump button', () => {
     expect(zoneAt(L, L.jumpX, L.jumpY)).toBe('jump');

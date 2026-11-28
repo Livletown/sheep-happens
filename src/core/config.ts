@@ -10,7 +10,7 @@ export const EFFECT_DT = DT * EFFECT_EVERY;
 export const GRAVITY = -20;
 
 export const ARENA_W = 100;
-export const VIEW_H = 13; // metres visible vertically
+export const VIEW_H = 17; // metres visible vertically (zoomed out: more of the world on screen)
 export const KILL_Y = -25;
 export const WALL_H = 60;
 

@@ -55,16 +55,24 @@ export interface StatuePart {
   w: number; h: number; r: number;
   lx: number; ly: number; la: number; // relative to the statue body
   side: number;
+  /** sliced by the sword: which edge of the box is the cut (1 +y, 2 -y, 3 +x, 4 -x; 0 none) */
+  cut?: number;
 }
 export interface StatueData {
   type: CreatureType;
   facing: number;
   parts: StatuePart[];
   /** ice statue (frozen), mérule crust, or fungal husk (cordyceps stalk / armillaire caps) */
-  kind: 'ice' | 'crust' | 'husk';
+  kind: 'ice' | 'crust' | 'husk' | 'corpse';
   strain: number;
   /** next spore puff (husks) */
   sporeT: number;
+  /** corpses: decomposition 0..1 (then bones and humus) */
+  decay?: number;
+  /** corpses: seconds of bleeding left, and where the cut is (statue-local) */
+  bleed?: number;
+  cutX?: number;
+  cutY?: number;
 }
 
 export interface CreaturePart {
@@ -84,7 +92,7 @@ export interface CreaturePart {
 
 export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow' | 'police';
 export type CreatureState = 'wander' | 'flee' | 'limp' | 'burnRun' | 'dead' | 'acidPop' | 'held';
-export type DeathKind = 'impact' | 'fire' | 'acid' | 'elec' | 'frozen' | 'fungus';
+export type DeathKind = 'impact' | 'fire' | 'acid' | 'elec' | 'frozen' | 'fungus' | 'shot' | 'sliced';
 
 export interface Creature {
   kind: 'creature';

@@ -1,4 +1,4 @@
-/** Goofy vector creatures. Never gory: X eyes, tongue out, skeleton flash, puffs. */
+/** Vector creatures: X eyes, tongue out, skeleton flash; corpses, sword cuts and blood. */
 import { CREATURES } from '../data/creatures';
 import { FIRE, FUNGUS, WET, FROZEN, ELEC, ACID } from '../data/effects';
 import { hash01 } from '../core/rng';
@@ -8,7 +8,7 @@ import { mix, shade } from './colors';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
 import { drawMiniShroom } from './drawGround';
 
-type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie';
+type Mode = 'normal' | 'charred' | 'frozen' | 'wet' | 'skeleton' | 'ice' | 'crust' | 'husk' | 'inked' | 'zombie' | 'pale' | 'rotten';
 
 interface Pal {
   body: string; dark: string; head: string; legs: string; accent: string; outline: string;
@@ -30,6 +30,8 @@ function palette(type: CreatureType, mode: Mode): Pal {
   else if (mode === 'husk') p = { ...map((s) => mix(s, '#d9c79a', 0.8)), outline: '#6b5a3a' };
   else if (mode === 'inked') p = map((s) => mix(s, '#1b1b22', 0.7));
   else if (mode === 'zombie') p = map((s) => mix(s, '#8f9a5a', 0.35));
+  else if (mode === 'pale') p = map((s) => mix(s, '#a9ad8c', 0.35));
+  else if (mode === 'rotten') p = { ...map((s) => mix(s, '#6b5a3a', 0.6)), outline: '#3d3020' };
   palCache.set(key, p);
   return p;
 }
@@ -341,6 +343,30 @@ function drawEyes(ctx: CanvasRenderingContext2D, x: number, y: number, f: number
 const ORDER: Record<CreaturePart['role'], number> = { arm: 0, leg: 1, torso: 2, head: 3 };
 const FACE: FaceState = { dead: false, panic: false, zombie: false, shorn: false };
 const STATUE_FACE: FaceState = { dead: false, panic: true, zombie: false, shorn: false };
+const CORPSE_FACE: FaceState = { dead: true, panic: false, zombie: false, shorn: false };
+
+/** The red flesh of a sword cut along one edge of a box part (local frame). */
+function drawCut(ctx: CanvasRenderingContext2D, p: StatuePart): void {
+  const c = p.cut ?? 0;
+  if (!c) return;
+  const horiz = c <= 2; // cut along the top or bottom edge
+  const e = c === 1 ? p.h / 2 : c === 2 ? -p.h / 2 : c === 3 ? p.w / 2 : -p.w / 2;
+  const len = horiz ? p.w : p.h, th = 0.09;
+  ctx.fillStyle = '#b3121b';
+  ctx.strokeStyle = '#5a0a0e';
+  ctx.lineWidth = 0.025;
+  ctx.beginPath();
+  if (horiz) ctx.rect(-len / 2, e - th / 2, len, th);
+  else ctx.rect(e - th / 2, -len / 2, th, len);
+  ctx.fill();
+  ctx.stroke();
+  // a bit of bone in the middle
+  ctx.fillStyle = '#f4ecdc';
+  ctx.beginPath();
+  if (horiz) ctx.ellipse(0, e, 0.05, 0.03, 0, 0, Math.PI * 2);
+  else ctx.ellipse(e, 0, 0.03, 0.05, 0, 0, Math.PI * 2);
+  ctx.fill();
+}
 
 export function drawCreature(R: Renderer, c: Creature, t: number): void {
   const ctx = R.ctx;
@@ -573,8 +599,10 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
   const st = o.statue;
   if (!st) return;
   const ctx = R.ctx;
-  const pal = palette(st.type, st.kind === 'ice' ? 'ice' : st.kind);
-  const face = STATUE_FACE;
+  const decay = st.decay ?? 0;
+  const mode: Mode = st.kind === 'corpse' ? (o.fx.charred ? 'charred' : decay > 0.6 ? 'rotten' : decay > 0.3 ? 'pale' : 'normal') : st.kind;
+  const pal = palette(st.type, mode);
+  const face = st.kind === 'corpse' ? CORPSE_FACE : STATUE_FACE;
   const co = Math.cos(o.angle), si = Math.sin(o.angle);
   const parts: StatuePart[] = st.parts;
   for (let pass = 0; pass < 4; pass++) {
@@ -583,6 +611,7 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
       const wx = o.x + p.lx * co - p.ly * si, wy = o.y + p.lx * si + p.ly * co;
       R.xfBody(wx, wy, p.la + o.angle);
       drawPart(ctx, st.type, p, pal, st.facing, face, 0, o.id);
+      if (p.cut) drawCut(ctx, p);
     }
   }
   if (st.kind === 'husk') {

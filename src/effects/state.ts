@@ -53,7 +53,9 @@ export class EffectEvents {
   melted = false;
   /** smouldered to ash */
   ashed = false;
+  /** tinder fungus (amadouvier) caught fire: it blows up */
+  tinder = false;
   reset(): void {
-    this.steam = this.sporeBurst = this.rot = this.dissolve = this.explode = this.charred = this.melted = this.ashed = false;
+    this.steam = this.sporeBurst = this.rot = this.dissolve = this.explode = this.charred = this.melted = this.ashed = this.tinder = false;
   }
 }
