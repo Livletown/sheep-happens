@@ -10,11 +10,14 @@ import { COLORS } from '../fx/particles';
 import { strainDef, PUFFBALL, CORDYCEPS, COPRIN, AMADOU, ARMILLAIRE } from '../data/fungi';
 import { mix } from './colors';
 import { isIndoor } from '../core/world';
-import { TOWN_W } from '../core/config';
+import { sectionAt, pavedAt } from '../data/sections';
 
 /** the town is paved: asphalt on a bed of dark gravel */
 export const ASPHALT = '#4b4d52', ASPHALT_LIGHT = '#5d6066', GRAVEL = '#55524f', GRAVEL_DARK = '#46433f';
-const paved = (i: number): boolean => i * RES < TOWN_W && !isIndoor(i * RES);
+const paved = (i: number): boolean => !isIndoor(i * RES) && pavedAt(i * RES);
+/** colours of the grass band / road per kind of ground */
+const SURFACE: Record<string, string> = { asphalt: '#4b4d52', concrete: '#9a9a94', grass: '#6fbf4a', forest: '#4a8a3a', rock: '#8a8178', lawn: '#7fcf55' };
+const SOIL: Record<string, string> = { asphalt: '#55524f', concrete: '#6b6862', grass: '#9a6b43', forest: '#5e4630', rock: '#6b625a', lawn: '#9a6b43' };
 import type { Game } from '../game';
 
 export const GRASS = '#6fbf4a', GRASS_DARK = '#4e9a33', DIRT = '#9a6b43', DIRT_DARK = '#7c5232';
@@ -40,8 +43,8 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   const h = g.terrain.heights;
   const gr: Ground = g.ground;
   const surf = (xx: number) => g.terrain.groundAt(xx);
-  // dirt
-  x.fillStyle = DIRT;
+  // dirt (the colour of the place's soil)
+  x.fillStyle = SOIL[sectionAt(Math.max(0, a) * RES).ground] ?? DIRT;
   x.beginPath();
   x.moveTo(a * RES, tileBot - 1);
   for (let j = a; j <= b; j++) x.lineTo(j * RES, h[j]!);
@@ -154,9 +157,10 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
   for (let i = c0; i <= c1; i++) {
     const y0 = h[i]!, y1 = h[i + 1] ?? y0;
     if (paved(i)) {
-      // the road: asphalt with a light kerb line and white dashes; burnt / etched spots show
+      // the road: asphalt (or the harbour's concrete) with a light kerb line and white dashes
       const sc = gr.scorch[i]!, ac = gr.acid[i]!;
-      x.fillStyle = sc > 0.3 ? mix(ASPHALT, '#1d1b1a', Math.min(0.7, sc)) : ac > 0.2 ? mix(ASPHALT, '#8a9a5a', ac * 0.4) : ASPHALT;
+      const base = SURFACE[sectionAt(i * RES).ground]!;
+      x.fillStyle = sc > 0.3 ? mix(base, '#1d1b1a', Math.min(0.7, sc)) : ac > 0.2 ? mix(base, '#8a9a5a', ac * 0.4) : base;
       x.fillRect(i * RES - 0.01, y0 - 0.34, RES + 0.02, 0.34);
       x.fillStyle = ASPHALT_LIGHT;
       x.fillRect(i * RES - 0.01, y0 - 0.06, RES + 0.02, 0.06);
@@ -182,7 +186,11 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
       continue;
     }
     const cr = gr.crater[i]!;
-    x.strokeStyle = cr > 0.35 ? mix(DIRT_DARK, '#2b211b', 0.6) : grassColor(gr.scorch[i]!, gr.acid[i]!, gr.lush[i]!, gr.ice[i]!);
+    const gk = sectionAt(i * RES).ground;
+    const gc = grassColor(gr.scorch[i]!, gr.acid[i]!, gr.lush[i]!, gr.ice[i]!);
+    // forests are darker, lawns brighter, rock has no grass (only where life came back)
+    const tinted = gc === GRASS && gk !== 'grass' ? (gk === 'rock' && gr.lush[i]! < 0.2 ? SURFACE.rock! : SURFACE[gk]!) : gc;
+    x.strokeStyle = cr > 0.35 ? mix(DIRT_DARK, '#2b211b', 0.6) : tinted;
     x.lineWidth = cr > 0.35 ? 0.16 : 0.32 + gr.lush[i]! * 0.06;
     x.beginPath();
     x.moveTo(i * RES - 0.01, y0 - 0.1);

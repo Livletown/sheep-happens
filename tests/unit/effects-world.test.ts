@@ -11,6 +11,11 @@ beforeAll(async () => {
 
 function hutPieces(g: Game): { pieces: Obj[]; cx: number } {
   const site = g.terrain.sites.find((s) => s.kind === 'hut')!;
+  if (Math.abs(g.player.x - site.cx) > 30) {
+    // go there (the section loads when the wizard comes near)
+    g.teleportPlayer(site.cx - 8, g.terrain.groundAt(site.cx - 8) + 1);
+    g.sections.loadAt(site.cx);
+  }
   return { pieces: g.objs.filter((o) => o.mat.id === 'wood' && Math.abs(o.x - site.cx) < 2.2 && o.tag !== 'crate'), cx: site.cx };
 }
 

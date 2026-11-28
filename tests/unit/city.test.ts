@@ -51,6 +51,7 @@ describe('exploration: you start with telekinesis only', () => {
 
   it("break the farm shed's toolbox: the hammer falls out (and can be used)", () => {
     const g = town();
+    g.sections.loadAt(130); // the farm (sections load when the wizard comes near)
     const box = g.objs.find((o) => o.alive && o.holds?.kind === 'tool' && o.holds.id === 'hammer')!;
     expect(box).toBeDefined();
     expect(box.x).toBeGreaterThan(TOWN_W);
@@ -67,6 +68,7 @@ describe('exploration: you start with telekinesis only', () => {
 
   it('the dynamite crate at the quarry holds the bombs; a fire hydrant holds water (and gushes)', () => {
     const g = town();
+    g.sections.loadAt(130);
     const crate = g.objs.find((o) => o.alive && o.holds?.kind === 'tool' && o.holds.id === 'bomb')!;
     expect(crate).toBeDefined();
     g.breakObj(crate, crate.x, crate.y, 3);
@@ -85,7 +87,7 @@ describe('exploration: you start with telekinesis only', () => {
     const kill = (stars: number) => {
       g.wanted.crime = [0, 10, 35, 80][stars]!;
       g.wanted.add(0);
-      const c = g.creatures.spawn('police', 40, 0)!;
+      const c = g.creatures.spawn('police', 20, 0)!;
       c.enteringFrom = 0;
       steps(g, 5);
       g.creatures.forceKill(c, 'impact');
@@ -335,7 +337,7 @@ describe('aiming follows the way you run', () => {
 describe('police shooting each other is not your crime', () => {
   it('a cop killed by a police bullet adds no crime', () => {
     const g = town(6, false);
-    const c = g.creatures.spawn('police', 40, 0)!;
+    const c = g.creatures.spawn('police', 20, 0)!;
     c.enteringFrom = 0;
     steps(g, 10);
     const before = g.wanted.crime;
@@ -343,7 +345,7 @@ describe('police shooting each other is not your crime', () => {
     expect(c.dead).toBe(true);
     expect(g.wanted.crime).toBeLessThan(before + 1);
     // but the same from you is a crime
-    const c2 = g.creatures.spawn('police', 50, 0)!;
+    const c2 = g.creatures.spawn('police', 24, 0)!;
     c2.enteringFrom = 0;
     steps(g, 10);
     const b2 = g.wanted.crime;

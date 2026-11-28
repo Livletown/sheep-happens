@@ -190,7 +190,9 @@ export class WeaponSystem {
         g.elecSource(o);
       }
       const s = o.mat.strength * o.strengthMul;
-      if (o.mat.id === 'tnt' && !o.fx.exploded) {
+      if ((o.tag === 'gas' || o.tag === 'fuel') && !o.fx.exploded) {
+        g.things.onBreak(o); // a bullet in a gas cylinder / fuel drum
+      } else if (o.mat.id === 'tnt' && !o.fx.exploded) {
         g.breakObj(o, hx, hy, 3);
       } else if (o.fx.strain === PUFFBALL && o.fx.v[FUNGUS]! > 0.7) {
         g.fungi.mature(o);

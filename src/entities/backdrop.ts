@@ -13,9 +13,11 @@
  */
 import { Rng } from '../core/rng';
 import { ARENA_W, TOWN_W } from '../core/config';
+import { MAX_ROOMS } from '../core/world';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
 import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, TOWN_SPREAD, FARM_SPREAD, FUNGUS_SPREAD_CHANCE, FUNGUS_SPREAD_RATE, type BackKind } from '../data/backdrop';
-import { BUILDINGS, ENTERABLE, FILLERS, FARM_BUILDINGS, type BuildingId } from '../data/buildings';
+import { BUILDINGS, ENTERABLE, FILLERS, FARM_BUILDINGS, SECTION_SKYLINE, type BuildingId, type BuildingDef } from '../data/buildings';
+import { SECTIONS, sectionAt } from '../data/sections';
 import { MERULE, ARMILLAIRE, STRAIN_COUNT } from '../data/fungi';
 import { color, P_FLAME, P_SMOKE, P_SPARK, P_SHARD, P_CONFETTI, P_DOT } from '../fx/particles';
 import type { Game } from '../game';
@@ -85,6 +87,15 @@ const blank = (kind: BackKind, layer: 'far' | 'mid', x: number, w: number, h: nu
   lush: 0, cover: 1, broken: 0, ruin: 0, ruined: false, fallDir: R.sign(), spreads: false, lit: false, floors: 0, fungusTaken: false, fungusSpreads: false,
 });
 
+/** crowded places where fire jumps more easily */
+function urbanAt(x: number): boolean {
+  const id = sectionAt(x).id;
+  return id === 'town' || id === 'harbour' || id === 'suburbs' || id === 'downtown';
+}
+
+/** scenery further than this from the wizard is not simulated */
+export const ACTIVE_RANGE = 70;
+
 export class Backdrop {
   readonly items: BackItem[] = [];
   /** the enterable buildings (one street door each) */
@@ -132,7 +143,7 @@ export class Backdrop {
     const total = widths.reduce((a, b) => a + b, 0);
     const span = TOWN_W + 8;
     const k = span / total;
-    let x = -4, room = 0;
+    let x = -4;
     seq.forEach((id, i) => {
       const def = BUILDINGS[id];
       const w = widths[i]! * k;
@@ -140,27 +151,14 @@ export class Backdrop {
       const cx = x + w / 2;
       const it = blank('building', 'far', cx, w, h, this.lowAt(x, x + w) - 0.2, R);
       it.bid = id;
-      if (def.room) {
-        // the door: in the middle of the facade, moved off any structure standing in front
-        let dx = Math.max(2, Math.min(ARENA_W - 2, cx));
-        for (let s = 0; s < 12 && this.inSite(dx, 0.6); s++) dx = cx + (s % 2 ? 1 : -1) * (1 + Math.floor(s / 2)) * 0.8;
-        it.doorX = Math.max(x + 1.2, Math.min(x + w - 1.2, dx));
-        it.room = room;
-        const floors = def.floors ?? 1;
-        for (let k = 0; k < floors; k++) {
-          this.roomBuilding[room + k] = it;
-          this.roomFloor[room + k] = k;
-        }
-        it.floors = floors;
-        room += floors;
-        this.doors.push(it);
-      }
+      if (def.room) this.addDoor(it, def, x, w);
       this.items.push(it);
       x += w;
     });
     // the farm: a few buildings standing apart
     x = TOWN_W + 6 + R.range(1, 4);
-    while (x < ARENA_W + 4) {
+    const farm = SECTIONS.find((sc) => sc.id === 'farm')!;
+    while (x < farm.x1 - 4) {
       const id = R.pick(FARM_BUILDINGS);
       const def = BUILDINGS[id];
       const w = R.range(def.w[0], def.w[1]), h = R.range(def.h[0], def.h[1]);
@@ -169,6 +167,49 @@ export class Backdrop {
       this.items.push(it);
       x += w + R.range(5, 11);
     }
+    // the new places: their own skyline, each enterable building once
+    for (const sec of SECTIONS) {
+      const sky = SECTION_SKYLINE[sec.id];
+      if (!sky) continue;
+      const seq2: BuildingId[] = [R.pick(sky.fill)];
+      for (const e of sky.enter) {
+        seq2.push(e);
+        seq2.push(R.pick(sky.fill));
+      }
+      let xx = sec.x0 + R.range(0.5, 2);
+      let k = 0;
+      while (xx < sec.x1 - 3) {
+        const id = k < seq2.length ? seq2[k]! : R.pick(sky.fill);
+        k++;
+        const def = BUILDINGS[id];
+        const w = R.range(def.w[0], def.w[1]), h = R.range(def.h[0], def.h[1]);
+        if (xx + w > sec.x1 + 2 && !def.room) break;
+        const it = blank('building', 'far', xx + w / 2, w, h, this.lowAt(xx, xx + w) - 0.2, R);
+        it.bid = id;
+        if (def.room) this.addDoor(it, def, xx, w);
+        this.items.push(it);
+        xx += w + R.range(sky.gap[0], sky.gap[1]);
+      }
+    }
+  }
+
+  private nextRoom = 0;
+  /** A building you can go into: its door (off any structure in front) and a room per storey. */
+  private addDoor(it: BackItem, def: BuildingDef, x: number, w: number): void {
+    const cx = x + w / 2;
+    let dx = Math.max(2, Math.min(ARENA_W - 2, cx));
+    for (let s = 0; s < 12 && this.inSite(dx, 0.6); s++) dx = cx + (s % 2 ? 1 : -1) * (1 + Math.floor(s / 2)) * 0.8;
+    it.doorX = Math.max(x + 1.2, Math.min(x + w - 1.2, dx));
+    const floors = def.floors ?? 1;
+    if (this.nextRoom + floors > MAX_ROOMS) return; // (never happens with the data as it is)
+    it.room = this.nextRoom;
+    for (let k = 0; k < floors; k++) {
+      this.roomBuilding[this.nextRoom + k] = it;
+      this.roomFloor[this.nextRoom + k] = k;
+    }
+    it.floors = floors;
+    this.nextRoom += floors;
+    this.doors.push(it);
   }
 
   /** Trees, benches, lamps, hay carts, one fountain and one ice-cream cart along the street. */
@@ -196,9 +237,15 @@ export class Backdrop {
     for (const x of spots) {
       const r = R.next();
       // the town: trees, lamps, benches; the farm: trees, haystacks, scarecrows, fences, hay carts
-      const kind: BackKind = x < TOWN_W
-        ? (r < 0.4 ? 'tree' : r < 0.7 ? 'lamp' : 'bench')
-        : (r < 0.35 ? 'tree' : r < 0.55 ? 'haystack' : r < 0.68 ? 'scarecrow' : r < 0.86 ? 'fence' : 'haycart');
+      const sid = sectionAt(x).id;
+      const kind: BackKind =
+        sid === 'town' ? (r < 0.4 ? 'tree' : r < 0.7 ? 'lamp' : 'bench')
+        : sid === 'farm' ? (r < 0.35 ? 'tree' : r < 0.55 ? 'haystack' : r < 0.68 ? 'scarecrow' : r < 0.86 ? 'fence' : 'haycart')
+        : sid === 'forest' ? (r < 0.85 ? 'tree' : 'bench')
+        : sid === 'mine' ? (r < 0.3 ? 'lamp' : r < 0.6 ? 'fence' : r < 0.8 ? 'tree' : 'haycart')
+        : sid === 'harbour' ? (r < 0.4 ? 'lamp' : r < 0.6 ? 'bench' : 'fence')
+        : sid === 'suburbs' ? (r < 0.4 ? 'tree' : r < 0.55 ? 'bench' : r < 0.8 ? 'lamp' : 'fence')
+        : (r < 0.45 ? 'lamp' : r < 0.7 ? 'tree' : 'bench');
       const size: Record<string, [number, number]> = { tree: [2.6, R.range(4.5, 6.5)], lamp: [0.6, 3.4], bench: [1.8, 0.9], haycart: [2.4, 1.8], haystack: [2.4, 2], scarecrow: [1.2, 2.2], fence: [3, 1] };
       const [w, h] = size[kind]!;
       this.items.push(blank(kind, 'mid', x, w, h, t.groundAt(x), R));
@@ -254,6 +301,8 @@ export class Backdrop {
     const cam = g.player.x;
     for (let idx = 0; idx < this.items.length; idx++) {
       const it = this.items[idx]!;
+      // only the scenery near the wizard lives; the rest of the 800 m waits (nothing happens there)
+      if (Math.abs(it.x - cam) > ACTIVE_RANGE + it.w / 2) continue;
       const tu = BACK_TUNING[it.kind];
       // ---- sample what is in front of it
       let heat = 0, frostIn = 0, wetIn = 0, acidIn = 0, elecIn = 0, smoke = 0;
@@ -297,7 +346,7 @@ export class Backdrop {
           if (!it.lit) {
             // it just caught fire: decide once whether this fire will spread
             it.lit = true;
-            it.spreads = g.rng.chance(tu.spreadChance * (it.x < TOWN_W ? TOWN_SPREAD : FARM_SPREAD));
+            it.spreads = g.rng.chance(tu.spreadChance * (urbanAt(it.x) ? TOWN_SPREAD : FARM_SPREAD));
             this.ignitions++;
           }
           it.fire = Math.min(1, it.fire + (0.08 - it.wet * 0.6 - it.frost * 0.4) * dt);
@@ -338,7 +387,7 @@ export class Backdrop {
       // a fungus that took hold rolls once (like a fire) whether it will creep to the neighbours
       if (!it.fungusTaken && (it.rot > 0.5 || it.shroom > 0.5)) {
         it.fungusTaken = true;
-        it.fungusSpreads = g.rng.chance(FUNGUS_SPREAD_CHANCE * (it.x < TOWN_W ? TOWN_SPREAD : FARM_SPREAD));
+        it.fungusSpreads = g.rng.chance(FUNGUS_SPREAD_CHANCE * (urbanAt(it.x) ? TOWN_SPREAD : FARM_SPREAD));
       }
       if (it.fungusSpreads) {
         const rots = it.strain === MERULE || it.strain === ARMILLAIRE;

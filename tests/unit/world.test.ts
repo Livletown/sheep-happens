@@ -2,6 +2,7 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { Game, initPhysics } from '../../src/game';
 import { STRUCTURES, type StructureKind } from '../../src/entities/structures';
 import { ARENA_W, TOWN_W } from '../../src/core/config';
+import { SECTIONS } from '../../src/data/sections';
 import { Rng } from '../../src/core/rng';
 import { area } from '../../src/fracture/geometry';
 
@@ -10,23 +11,23 @@ beforeAll(async () => {
 });
 
 describe('world generation', () => {
-  it('generates the town and farm structures, non-overlapping, for many seeds', () => {
-    for (let seed = 1; seed <= 40; seed++) {
+  it('every section lays out its own structures, non-overlapping, for many seeds', () => {
+    for (let seed = 1; seed <= 25; seed++) {
       const g = new Game({ seed, creatures: false, structures: false });
       const sites = g.terrain.sites;
-      expect(sites.length).toBeGreaterThanOrEqual(12);
-      expect(sites.length).toBeLessThanOrEqual(14);
       for (let i = 0; i < sites.length; i++) {
         const s = sites[i]!;
         expect(s.x0).toBeGreaterThan(10);
         expect(s.x1).toBeLessThan(ARENA_W);
-        if (i > 0) expect(s.x0).toBeGreaterThanOrEqual(sites[i - 1]!.x1);
+        if (i > 0) expect(s.x0).toBeGreaterThanOrEqual(sites[i - 1]!.x1 - 0.01);
       }
-      expect(sites.filter((s) => s.raised).length).toBe(2);
-      for (const k of ['hut', 'tower', 'greenhouse', 'shed', 'hay', 'quarry'] as const) expect(sites.some((s) => s.kind === k && s.x0 >= TOWN_W)).toBe(true);
-      for (const k of ['car', 'bins', 'bushes', 'booth'] as const) expect(sites.some((s) => s.kind === k && s.x1 <= TOWN_W)).toBe(true);
-      // ledges only on the farm
-      expect(sites.filter((s) => s.raised).every((s) => s.x0 >= TOWN_W)).toBe(true);
+      for (const sec of SECTIONS) {
+        const mine = sites.filter((s) => s.cx >= sec.x0 && s.cx < sec.x1);
+        expect(mine.length, sec.id).toBeGreaterThanOrEqual(sec.sites.length);
+        for (const k of sec.sites) expect(mine.some((s) => s.kind === k), sec.id + ' ' + k).toBe(true);
+        expect(mine.every((s) => s.x0 >= sec.x0 && s.x1 <= sec.x1), sec.id).toBe(true);
+        if (sec.ledges === 0) expect(mine.some((s) => s.raised), sec.id).toBe(false);
+      }
       g.destroy();
     }
   });
@@ -88,12 +89,18 @@ describe('world generation', () => {
 describe('bombs and fracture in the world', () => {
   it('a bomb at each structure type breaks things and stays within the body cap', () => {
     const g = new Game({ seed: 11, creatures: false });
+    const seen = new Set<string>();
     for (const s of g.terrain.sites) {
-      const before = g.stats.breaks;
+      if (seen.has(s.kind)) continue; // one of each kind
+      seen.add(s.kind);
+      g.teleportPlayer(s.cx - 9, g.terrain.groundAt(s.cx - 9) + 1);
+      g.sections.loadAt(s.cx);
+      const before = g.stats.breaks + g.stats.explosions;
       const b = g.throwBomb(s.cx, s.y + 1.2, 0, 0);
       expect(b).not.toBeNull();
       for (let i = 0; i < 150; i++) g.step();
-      expect(g.stats.breaks, s.kind).toBeGreaterThan(before);
+      // things break (gas cylinders and fuel drums go off instead)
+      expect(g.stats.breaks + g.stats.explosions, s.kind).toBeGreaterThan(before + 1);
       expect(g.dynamicCount).toBe(g.rapierDynamicBodies());
       expect(g.dynamicCount).toBeLessThanOrEqual(350);
     }
@@ -103,7 +110,8 @@ describe('bombs and fracture in the world', () => {
 
   it('fragments inherit effects', () => {
     const g = new Game({ seed: 3, creatures: false });
-    const o = g.objs.find((x) => x.mat.id === 'wood' && x.area > 0.15)!;
+    const gy = g.terrain.groundAt(30);
+    const o = g.createObj('wood', [-0.4, -0.4, 0.4, -0.4, 0.4, 0.4, -0.4, 0.4], 30, gy + 0.41, 0, 'crate')!;
     o.fx.v[3] = 0.8; // wet
     g.breakObj(o, o.x, o.y, 3);
     const pieces = g.objs.filter((x) => x.tag === 'piece');

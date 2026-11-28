@@ -89,14 +89,18 @@ describe('creature ragdolls', () => {
     expect(g.creatures.list.length).toBe(CREATURE_CAP);
     g.destroy();
     const h = new Game({ seed: 79, structures: false, creatures: false });
+    h.creatures.civiliansEnabled = true;
     h.creatures.spawnT = 0;
     steps(h, 12);
     expect(h.creatures.list.length).toBe(1);
     const c = h.creatures.list[0]!;
-    expect(c.x < 3 || c.x > ARENA_W - 3).toBe(true);
+    // the locals walk in from just off screen (the street is 800 m long)
+    const d0 = Math.abs(c.x - h.player.x);
+    expect(d0).toBeGreaterThan(18);
+    expect(d0).toBeLessThan(30);
     expect(c.enteringFrom).not.toBe(0);
     steps(h, 400);
-    expect(c.x > 4 && c.x < ARENA_W - 4).toBe(true);
+    expect(Math.abs(c.x - h.player.x)).toBeLessThan(d0);
     h.destroy();
   });
 

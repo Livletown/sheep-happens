@@ -68,9 +68,123 @@ function worldText(R: Renderer, text: string, x: number, y: number, sizeM: numbe
   ctx.restore();
 }
 
+/** A rock face: irregular, layered, with a cave mouth (cave) or a timbered mine entrance. */
+function drawRock(R: Renderer, g: Game, it: BackItem, doorLit: boolean): void {
+  const ctx = R.ctx;
+  const def = BUILDINGS[it.bid ?? 'cliff'];
+  const x0 = it.x - it.w / 2 - 0.6, x1 = it.x + it.w / 2 + 0.6, b = it.base - 1.5, top = it.base + it.h;
+  ctx.fillStyle = tone(def.wall, it, 0.25);
+  ctx.strokeStyle = tone('#3d3833', it, 0.2);
+  ctx.lineWidth = 0.08;
+  ctx.beginPath();
+  ctx.moveTo(x0, b);
+  const n = 9;
+  for (let k = 0; k <= n; k++) {
+    const u = k / n;
+    const hy = top - (0.5 - Math.abs(u - 0.5)) * 0 - hash01(it.seed, k) * 2.2 - (k === 0 || k === n ? it.h * 0.35 : 0);
+    ctx.lineTo(x0 + (x1 - x0) * u, hy);
+  }
+  ctx.lineTo(x1, b);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // strata and cracks
+  ctx.strokeStyle = tone('#5a534b', it, 0.2);
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  for (let k = 1; k < 5; k++) {
+    const yy = it.base + (it.h * k) / 5.5;
+    ctx.moveTo(x0 + 0.5, yy + hash01(it.seed, k + 20) * 0.4);
+    ctx.quadraticCurveTo(it.x, yy - 0.5 + hash01(it.seed, k + 21), x1 - 0.5, yy + hash01(it.seed, k + 22) * 0.4);
+  }
+  ctx.stroke();
+  // a bit of grass and moss on top
+  ctx.fillStyle = tone('#5d8a3a', it, 0.25);
+  for (let k = 0; k < 5; k++) {
+    ctx.beginPath();
+    ctx.ellipse(x0 + (x1 - x0) * (0.1 + 0.2 * k), top - 1.2 - hash01(it.seed, k) * 1.4, 0.8, 0.3, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (it.room >= 0) {
+    const dx = it.doorX, gy = g.terrain.groundAt(dx);
+    // the mouth: a dark arch (a mine has a timber frame and a lantern)
+    ctx.fillStyle = '#0f0d0c';
+    ctx.beginPath();
+    ctx.moveTo(dx - 1.1, gy - 0.1);
+    ctx.lineTo(dx - 1.1, gy + 1.7);
+    ctx.quadraticCurveTo(dx, gy + 3.1, dx + 1.1, gy + 1.7);
+    ctx.lineTo(dx + 1.1, gy - 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = doorLit ? '#ffe066' : def.id === 'minehead' ? '#6b4a2e' : 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = def.id === 'minehead' ? 0.22 : doorLit ? 0.14 : 0.08;
+    ctx.stroke();
+    if (def.id === 'minehead') {
+      ctx.fillStyle = '#ffcf5a';
+      ctx.beginPath();
+      ctx.arc(dx + 1.35, gy + 2.2, 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,207,90,0.25)';
+      ctx.beginPath();
+      ctx.arc(dx + 1.35, gy + 2.2, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (def.sign) {
+      ctx.fillStyle = '#6b4a2e';
+      ctx.fillRect(dx - 0.9, gy + 3.1, 1.8, 0.55);
+      worldText(R, def.sign, dx, gy + 3.37, 0.38, '#fffaf0');
+      R.xfWorld();
+    }
+  }
+  wallDetails(R, it, x0, x1, it.base, top - 1);
+  if (it.fire > 0.3) R.flame(it.x, top - 2, 0.6, 1.2 * it.fire, it.seed);
+}
+
+/** A harbour crane: a lattice tower and its jib with a hook. */
+function drawCrane(R: Renderer, it: BackItem): void {
+  const ctx = R.ctx, t = R.time;
+  const b = it.base - 1, top = it.base + it.h * (1 - it.burnt * 0.2);
+  const col = tone('#e0a030', it, 0.25);
+  ctx.strokeStyle = col;
+  ctx.lineWidth = 0.14;
+  ctx.beginPath();
+  const w = 1.2;
+  ctx.moveTo(it.x - w / 2, b);
+  ctx.lineTo(it.x - w / 2, top);
+  ctx.moveTo(it.x + w / 2, b);
+  ctx.lineTo(it.x + w / 2, top);
+  for (let y = b; y < top - 1; y += 1.2) {
+    ctx.moveTo(it.x - w / 2, y);
+    ctx.lineTo(it.x + w / 2, y + 1.2);
+    ctx.moveTo(it.x + w / 2, y);
+    ctx.lineTo(it.x - w / 2, y + 1.2);
+  }
+  // the jib, slowly turning in the wind
+  const sw = Math.sin(t * 0.15 + it.seed) * 0.5;
+  ctx.moveTo(it.x - 2.5, top);
+  ctx.lineTo(it.x + 7 + sw, top);
+  ctx.moveTo(it.x, top + 1.2);
+  ctx.lineTo(it.x + 7 + sw, top);
+  ctx.moveTo(it.x, top + 1.2);
+  ctx.lineTo(it.x - 2.5, top);
+  ctx.stroke();
+  ctx.lineWidth = 0.04;
+  ctx.beginPath();
+  ctx.moveTo(it.x + 5 + sw, top);
+  ctx.lineTo(it.x + 5 + sw, top - 4);
+  ctx.stroke();
+  ctx.fillStyle = tone('#3b3f45', it, 0.25);
+  ctx.fillRect(it.x - 2.6, top - 0.6, 1.2, 0.6);
+  ctx.fillRect(it.x + 4.8 + sw, top - 4.3, 0.4, 0.3);
+  ctx.fillStyle = tone('#5d6470', it, 0.25);
+  ctx.fillRect(it.x - 0.7, top - 1.2, 1.4, 1.0);
+}
+
 function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): void {
   const ctx = R.ctx, t = R.time;
   const def = BUILDINGS[it.bid ?? 'townhouse'];
+  if (def.roof === 'rock') return drawRock(R, g, it, doorLit);
+  if (def.roof === 'crane') return drawCrane(R, it);
   const haze = 0.3;
   // a burnt or gutted building loses its roof and top edge but stays a tall shell
   const gut = Math.max(it.burnt, Math.min(1, it.damage) * 0.7);

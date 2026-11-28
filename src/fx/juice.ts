@@ -105,7 +105,7 @@ export class Chaos {
 export type SoundName =
   | 'explosion' | 'glass' | 'wood' | 'stone' | 'metal' | 'soft' | 'bleat' | 'cluck' | 'moo' | 'waaah'
   | 'toot' | 'sizzle' | 'zap' | 'splash' | 'throw' | 'hammer' | 'whoosh' | 'pop' | 'bounce' | 'grab' | 'fling' | 'spore' | 'freeze' | 'scream'
-  | 'gunshot' | 'rifle' | 'rocket' | 'laser' | 'hey' | 'moan' | 'blub' | 'slash' | 'clang' | 'foom' | 'taser' | 'tweet' | 'crumble' | 'shriek' | 'crackle';
+  | 'gunshot' | 'rifle' | 'rocket' | 'laser' | 'hey' | 'moan' | 'blub' | 'slash' | 'clang' | 'foom' | 'taser' | 'tweet' | 'crumble' | 'shriek' | 'crackle' | 'squeak' | 'piano' | 'kaching' | 'buzz' | 'engine' | 'horn';
 
 /** Ring buffer of sound events consumed by the audio layer (no allocation). */
 export class SoundQueue {

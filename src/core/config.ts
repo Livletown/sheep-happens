@@ -9,8 +9,8 @@ export const EFFECT_EVERY = 6; // effects tick every 6 physics steps = 10 Hz
 export const EFFECT_DT = DT * EFFECT_EVERY;
 export const GRAVITY = -20;
 
-/** the street: the town (asphalt, buildings) from 0 to TOWN_W, then farmland up to ARENA_W */
-export const ARENA_W = 160;
+/** the street: 800 m through seven sections (data/sections.ts); the old town is 0..TOWN_W */
+export const ARENA_W = 800;
 export const TOWN_W = 100;
 export const VIEW_H = 17; // metres visible vertically (zoomed out: more of the world on screen)
 export const KILL_Y = -25;

@@ -6,7 +6,7 @@ import { POTIONS, potionFor } from '../data/tools';
 import { RES } from '../entities/terrain';
 import type { Game } from '../game';
 import type { Obj, Projectile, Zone } from '../entities/types';
-import { COLORS, color, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD } from '../fx/particles';
+import { COLORS, color, P_DOT, P_SHARD, P_SMOKE, P_SPARK, P_FLAME, P_BUBBLE, P_CONFETTI, P_FEATHER, P_WOOL, P_ICE, P_RING, P_DROP, P_SPORE, P_ASH, P_INK, P_CASING, P_BUBBLE_FLOAT, P_POWDER, P_BLOOD, P_COIN, P_BEE, P_PULP, P_LEAF } from '../fx/particles';
 import { strainDef, MERULE, CORDYCEPS, PUFFBALL, ARMILLAIRE, COPRIN, AMADOU } from '../data/fungi';
 import { paintGround, DIRT, GRAVEL, drawMiniShroom } from './drawGround';
 import { drawWorldExtras } from './drawExtras';
@@ -18,6 +18,7 @@ import { drawBackdrop } from './drawBackdrop';
 import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
 import { roomAt } from '../core/world';
+import { pavedAt } from '../data/sections';
 import type { Layout } from '../input/gestures';
 
 export interface UiState {
@@ -317,7 +318,7 @@ export class Renderer {
     // below the tiles: solid dirt
     const yb = (cam.h / 2 - (this.tileBot - cam.y - cam.sy) * cam.ppm) * k;
     if (yb < this.canvas.height) {
-      ctx.fillStyle = cam.x < TOWN_W - cam.halfW * 0.5 ? GRAVEL : DIRT;
+      ctx.fillStyle = pavedAt(cam.x) ? GRAVEL : DIRT;
       ctx.fillRect(0, Math.floor(yb) - 1, this.canvas.width, this.canvas.height - yb + 2);
     }
     void g;
@@ -1235,6 +1236,27 @@ export class Renderer {
           const r = P.rot[i]!;
           const sw = Math.sin(life * 4 + i) * 0.04;
           ctx.rect(x + sw - s, y - s * 0.4 * Math.abs(Math.cos(r)), s * 2, s * 0.8 * Math.abs(Math.cos(r)) + 0.01);
+          break;
+        }
+        case P_COIN: {
+          // a spinning gold coin
+          this.batch(1, col, Math.min(1, u * 8));
+          const sq = Math.abs(Math.cos(P.rot[i]!)) * 0.8 + 0.2;
+          ctx.moveTo(x + s * sq, y);
+          ctx.ellipse(x, y, s * sq, s, 0, 0, TAU);
+          break;
+        }
+        case P_BEE:
+          this.batch(1, col, 1);
+          ctx.moveTo(x + s, y);
+          ctx.arc(x, y, s, 0, TAU);
+          break;
+        case P_PULP:
+        case P_LEAF: {
+          this.batch(1, col, Math.min(1, u * 3));
+          const r = P.rot[i]!;
+          ctx.moveTo(x + s * 1.4, y);
+          ctx.ellipse(x, y, s * 1.4, s * 0.6, r, 0, TAU);
           break;
         }
         case P_BLOOD:

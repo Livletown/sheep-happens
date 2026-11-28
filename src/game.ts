@@ -36,6 +36,9 @@ import { Inventory } from './entities/inventory';
 import { Pickups } from './entities/pickups';
 import { RoomSystem } from './entities/rooms';
 import { WildMushrooms } from './entities/wild';
+import { SectionSystem } from './entities/sections';
+import { Things } from './entities/things';
+import { BUILDINGS } from './data/buildings';
 import { roomAt } from './core/world';
 import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, regionX0, regionX1 } from './core/world';
 import { throwVelocity } from './tools/trajectory';
@@ -129,6 +132,11 @@ export class Game {
   readonly pickups: Pickups;
   readonly rooms: RoomSystem;
   readonly wild: WildMushrooms;
+  /** the street's sections, loaded / saved as the wizard moves (entities/sections.ts) */
+  readonly sections: SectionSystem;
+  /** gas cylinders, fuel drums, beehives, cash machines... and the money */
+  readonly things: Things;
+  buildsStructures = true;
   groundBody!: RAPIER.RigidBody;
   readonly gases: GasSystem;
   readonly fungi: FungusSystem;
@@ -206,6 +214,9 @@ export class Game {
     this.pickups = new Pickups(this);
     this.rooms = new RoomSystem(this);
     this.wild = new WildMushrooms(this);
+    this.sections = new SectionSystem(this);
+    this.things = new Things(this);
+    this.particles.collect = () => this.things.collect();
     this.buildGround();
     this.gases = new GasSystem(this);
     this.fungi = new FungusSystem(this);
@@ -220,9 +231,13 @@ export class Game {
     };
     this.player = new Player(this, this.terrain.spawnX, this.terrain.groundAt(this.terrain.spawnX) + 1.2);
     this.creatures = new CreatureSystem(this);
-    if (opts.structures !== false) this.buildStructures();
-    if (opts.creatures !== false) this.creatures.spawnInitial();
-    else this.creatures.policeEnabled = false;
+    // the street is streamed: only the sections near the wizard exist (entities/sections.ts)
+    this.buildsStructures = opts.structures !== false;
+    if (opts.creatures === false) {
+      this.creatures.civiliansEnabled = false;
+      this.creatures.policeEnabled = false;
+    }
+    this.sections.init(this.player.x);
     if (opts.explore) this.tool = 'hand';
   }
 
@@ -249,7 +264,10 @@ export class Game {
     if (this.player.dead) return '';
     if (roomAt(this.player.x) < 0) return this.doorHere() ? 'ENTER' : '';
     const s = this.rooms.spotAt(this.player.x);
-    return s === 'exit' ? 'EXIT' : s === 'up' ? 'UP' : s === 'down' ? 'DOWN' : '';
+    // in a cave or a mine, "up" goes deeper underground
+    const b = this.rooms.building(roomAt(this.player.x));
+    const cave = !!b && !!b.bid && BUILDINGS[b.bid].interior === 'cave';
+    return s === 'exit' ? 'EXIT' : s === 'up' ? (cave ? 'DEEPER' : 'UP') : s === 'down' ? (cave ? 'BACK UP' : 'DOWN') : '';
   }
 
   /**
@@ -315,37 +333,6 @@ export class Game {
         this.owner.set(c.handle, ground);
       }
     }
-  }
-
-  private buildStructures(): void {
-    const specs: PieceSpec[] = [];
-    for (const s of this.terrain.sites) {
-      STRUCTURES[s.kind].build(s.cx, s.y, this.rng, specs);
-    }
-    // a few scattered things on flat spots between structures: fire hydrants (water inside!) and
-    // bins in the town, crates on the farm
-    const scattered = this.rng.int(5, 7);
-    let hydrants = 0;
-    for (let k = 0, tries = 0; k < scattered && tries < 80; tries++) {
-      const x = hydrants < 2 ? this.rng.range(14, TOWN_W - 6) : this.rng.range(14, ARENA_W - 4);
-      if (Math.abs(this.terrain.slopeAt(x - 0.4)) > 0.08 || Math.abs(this.terrain.slopeAt(x + 0.4)) > 0.08) continue;
-      if (this.terrain.sites.some((s) => x > s.x0 - 0.8 && x < s.x1 + 0.8)) continue;
-      if (specs.some((p) => Math.abs(p.x - x) < 1.2)) continue;
-      const gy = Math.max(this.terrain.groundAt(x - 0.4), this.terrain.groundAt(x + 0.4), this.terrain.groundAt(x));
-      if (x < TOWN_W) {
-        if (hydrants < 2) {
-          specs.push({ mat: 'castiron', poly: rectPoly(0.34, 0.72), x, y: gy + 0.37, tag: 'hydrant', payload: 3, holds: { kind: 'potion', i: 3 } });
-          hydrants++;
-        } else specs.push({ mat: 'plastic', poly: rectPoly(0.6, 0.9), x, y: gy + 0.46, tag: 'bin' });
-      } else specs.push({ mat: 'wood', poly: rectPoly(0.75, 0.75), x, y: gy + 0.38, tag: 'crate' });
-      k++;
-    }
-    for (const p of specs) {
-      const o = this.createObj(p.mat, p.poly, p.x, p.y, 0, p.tag, { structure: true });
-      if (o && p.holds) o.holds = p.holds;
-      if (o && p.payload !== undefined) o.payload = p.payload;
-    }
-    this.settle(70);
   }
 
   /** Let freshly generated structures settle, then put everything to sleep. */
@@ -546,6 +533,7 @@ export class Game {
   breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number; resetAsh?: boolean } = {}): void {
     if (!o.alive) return;
     this.spill(o);
+    if (this.things.onBreak(o)) return; // it went off
     // charcoal that has started to turn to ash just crumbles to ash
     if (o.fx.charred && o.fx.ash > 0.3 && !opts.mat) {
       this.crumbleToAsh(o);
@@ -1499,6 +1487,7 @@ export class Game {
     this.player.effectTick(dt);
     this.backdrop.tick(dt);
     this.wild.tick(dt);
+    this.things.tick(dt);
     this.rooms.tick(dt);
     this.ambience();
     this.ground.tick(dt);
@@ -1855,6 +1844,7 @@ export class Game {
     this.stepGrab();
     this.weapons.step(dt);
     this.pickups.step(dt);
+    this.sections.step(dt);
     if (this.slashAnim.t < 1) this.slashAnim.t += dt;
     this.wanted.update(dt);
     if (this.swing.active) {
@@ -1931,6 +1921,9 @@ export class Game {
       b.life -= dt;
       if (b.life <= 0) this.bolts.splice(i, 1);
     }
+    this.particles.magnetX = this.player.x;
+    this.particles.magnetY = this.player.y + 0.3;
+    this.particles.magnetOn = !this.player.dead;
     this.particles.update(dt, this.terrain.groundAt);
     this.shake.update(dt);
     this.popups.update(dt);

@@ -11,6 +11,7 @@ import { strainDef, CORDYCEPS, PUFFBALL, ARMILLAIRE, AMADOU, MERULE } from '../d
 import { weaponDef } from '../data/tools';
 import { PISTOL as PISTOL_I, AK47 as AK_I, ROCKET as ROCKET_I } from '../data/items';
 import { CRIME } from './police';
+import { sectionAt, type SectionDef } from '../data/sections';
 import { HOW, GOSSIP, WILD_GOSSIP } from '../data/discover';
 import { itemKey, strainPotion } from '../data/items';
 import { STRAINS } from '../data/fungi';
@@ -48,16 +49,30 @@ export class CreatureSystem {
 
   // ------------------------------------------------------------------ spawning
 
-  spawnInitial(): void {
-    const n = 9;
+  /** false in headless tests that want an empty world */
+  civiliansEnabled = true;
+
+  /** The people (or animals) who live in a section, created when it loads. */
+  populate(sec: SectionDef): void {
+    if (!this.civiliansEnabled) return;
     const R = this.g.rng;
     let tries = 0;
-    for (let i = 0; i < n && tries < 200; tries++) {
-      const x = R.range(16, ARENA_W - 5);
+    for (let i = 0; i < sec.nPeople && tries < 120; tries++) {
+      const x = R.range(Math.max(16, sec.x0 + 3), sec.x1 - 3);
       if (this.g.terrain.sites.some((s) => x > s.x0 - 0.3 && x < s.x1 + 0.3)) continue;
       if (this.list.some((c) => Math.abs(c.x - x) < 1.6)) continue;
-      if (this.spawn(this.pickType(x), x, 0)) i++;
+      if (this.spawn(R.pick(sec.people), x, 0)) i++;
     }
+  }
+
+  /** Somewhere just off screen near the wizard (inside the street), and the way in. */
+  private offScreen(): { x: number; dir: number } {
+    const g = this.g, px = g.player.x;
+    let left = g.rng.chance(0.5);
+    if (px < 25) left = false;
+    if (px > ARENA_W - 25) left = true;
+    const x = Math.max(1.4, Math.min(ARENA_W - 1.4, px + (left ? -1 : 1) * g.rng.range(21, 26)));
+    return { x, dir: left ? 1 : -1 };
   }
 
   /** People live in the town, animals on the farm. */
@@ -503,9 +518,10 @@ export class CreatureSystem {
     if (this.spawnT <= 0) {
       this.spawnT = g.rng.range(3.5, 7);
       // reinforcements only when there is room (never pop debris to make space for them)
-      if (this.civilians < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20) {
-        const left = g.rng.chance(0.5);
-        this.spawn(this.pickType(left ? 1 : ARENA_W - 1), left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
+      if (this.civiliansEnabled && this.civilians < CREATURE_TARGET && g.dynamicCount + 6 <= g.quality.q.bodyCap - 20 && regionX0(g.player.x) === 0) {
+        // the locals of the section walk in from just off screen
+        const o = this.offScreen();
+        this.spawn(g.rng.pick(sectionAt(o.x).people), o.x, o.dir);
       }
     }
     if (this.list.some((c) => !c.alive)) this.list = this.list.filter((c) => c.alive);
@@ -514,8 +530,8 @@ export class CreatureSystem {
     if (this.copT <= 0 && this.policeEnabled) {
       this.copT = 2.2;
       if (this.cops < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10) {
-        const left = g.player.x < ARENA_W / 2;
-        const c = this.spawn('police', left ? 1.4 : ARENA_W - 1.4, left ? 1 : -1);
+        const o = this.offScreen();
+        const c = this.spawn('police', o.x, o.dir);
         if (c) {
           g.sound('hey', c.x, 0.9);
           g.popups.add(COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
@@ -745,11 +761,12 @@ export class CreatureSystem {
         }
         return true;
       }
-      // off duty: walk out and leave
-      const edge = c.x < ARENA_W / 2 ? 0.8 : ARENA_W - 0.8;
-      c.dir = edge > c.x ? 1 : -1;
+      // off duty: walk away and go back to the station once out of sight
+      c.dir = c.x < g.player.x ? -1 : 1;
+      if (c.x < 2) c.dir = 1;
+      if (c.x > ARENA_W - 2) c.dir = -1;
       c.state = 'wander';
-      if (c.x < 1.6 || c.x > ARENA_W - 1.6) this.remove(c);
+      if (Math.abs(c.x - g.player.x) > 24 || c.x < 1.6 || c.x > ARENA_W - 1.6) this.remove(c);
       return true;
     }
     // panicking (fire nearby, burning) overrides duty
@@ -908,7 +925,7 @@ export class CreatureSystem {
     const g = this.g;
     if (c.enteringFrom !== 0) {
       c.dir = c.enteringFrom;
-      if (c.x > 7 && c.x < ARENA_W - 7) c.enteringFrom = 0;
+      if (Math.abs(c.x - this.g.player.x) < 16 || c.x < 3 || c.x > ARENA_W - 3) c.enteringFrom = 0;
       return;
     }
     c.wanderT -= dt;

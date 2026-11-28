@@ -219,7 +219,7 @@ describe('the town reacts to the world in front of it', () => {
     for (let k = 1; k < far.length; k++) expect(far[k]!.x - far[k]!.w / 2 - (far[k - 1]!.x + far[k - 1]!.w / 2)).toBeLessThan(0.01);
     expect(far.every((b) => b.h >= 7)).toBe(true);
     const ids = g.backdrop.doors.map((d) => d.bid).sort();
-    expect(ids).toEqual(['apothecary', 'bakery', 'fireworks', 'lab', 'museum', 'pawnshop', 'police', 'powerhouse']);
+    expect(ids).toEqual(['apothecary', 'bakery', 'bank', 'cabin', 'cafe', 'cave', 'fireworks', 'house', 'house', 'lab', 'minehead', 'museum', 'office', 'pawnshop', 'police', 'powerhouse', 'warehouse2']);
     const kinds = new Set(g.backdrop.items.map((i) => i.kind));
     for (const k of ['tree', 'fountain', 'icecart']) expect(kinds.has(k as never), k).toBe(true);
     g.destroy();

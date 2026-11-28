@@ -17,7 +17,9 @@ export interface PieceSpec {
   payload?: number;
 }
 
-export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt' | 'quarry' | 'car' | 'bins' | 'bushes' | 'booth';
+export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt' | 'quarry' | 'car' | 'bins' | 'bushes' | 'booth'
+  | 'logpile' | 'hive' | 'boulders' | 'minecart' | 'explosives' | 'gastanks' | 'fuel' | 'containers' | 'toilets'
+  | 'garden' | 'piano' | 'melons' | 'atms' | 'statue';
 
 /** what stands in the town's street / in the farmland */
 export const TOWN_KINDS: readonly StructureKind[] = ['car', 'bins', 'bushes', 'booth'];
@@ -198,6 +200,118 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       // a red phone booth: glass box under a steel roof
       box(out, 'glass', cx, gy, 0.95, 2.0, 'booth');
       box(out, 'castiron', cx, gy + 2.0 + GAP, 1.1, 0.18);
+    },
+  },
+  logpile: {
+    width: 3.0,
+    build(cx, gy, _rng, out) {
+      for (let i = 0; i < 3; i++) out.push({ mat: 'wood', poly: regularPoly(8, 0.42, 0.3, Math.PI / 8), x: cx - 0.85 + i * 0.85, y: gy + 0.3 + GAP, tag: 'log' });
+      for (let i = 0; i < 2; i++) out.push({ mat: 'wood', poly: regularPoly(8, 0.42, 0.3, Math.PI / 8), x: cx - 0.42 + i * 0.85, y: gy + 0.9 + 2 * GAP, tag: 'log' });
+    },
+  },
+  hive: {
+    width: 1.6,
+    build(cx, gy, _rng, out) {
+      // a beehive on its stand: break it and the bees come out
+      box(out, 'wood', cx, gy, 0.9, 0.5);
+      out.push({ mat: 'hay', poly: regularPoly(8, 0.38, 0.45, Math.PI / 8), x: cx, y: gy + 0.5 + 0.45 + 2 * GAP, tag: 'hive' });
+    },
+  },
+  boulders: {
+    width: 3.2,
+    build(cx, gy, rng, out) {
+      const r1 = rng.range(0.55, 0.75), r2 = rng.range(0.4, 0.55);
+      out.push({ mat: 'stone', poly: regularPoly(9, r1, r1 * 0.85, 0.2), x: cx - 0.7, y: gy + r1 * 0.85 + GAP, tag: 'boulder' });
+      out.push({ mat: 'stone', poly: regularPoly(8, r2, r2 * 0.85, 0.5), x: cx + 0.75, y: gy + r2 * 0.85 + GAP, tag: 'boulder' });
+    },
+  },
+  minecart: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      const cart = [-0.75, -0.35, 0.75, -0.35, 0.95, 0.35, -0.95, 0.35];
+      out.push({ mat: 'metal', poly: cart, x: cx, y: gy + 0.35 + 0.12 + GAP, tag: 'minecart' });
+      out.push({ mat: 'stone', poly: regularPoly(7, 0.3, 0.25, 0), x: cx - 0.3, y: gy + 0.94 + 0.25, tag: 'boulder' });
+      out.push({ mat: 'stone', poly: regularPoly(7, 0.25, 0.22, 1), x: cx + 0.35, y: gy + 0.94 + 0.22, tag: 'boulder' });
+    },
+  },
+  explosives: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      // the miners' blasting boxes: TNT, handle with care (very destructive)
+      barrel(out, cx - 0.65, gy);
+      box(out, 'tnt', cx + 0.2, gy, 0.6, 0.5, 'tnt');
+      box(out, 'tnt', cx + 0.2, gy + 0.5 + GAP, 0.6, 0.5, 'tnt');
+    },
+  },
+  gastanks: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      // gas cylinders: a spark, a bullet or a good knock and they go off (very destructive)
+      for (let i = 0; i < 3; i++) box(out, 'metal', cx - 0.6 + i * 0.6, gy, 0.42, 1.1, 'gas');
+    },
+  },
+  fuel: {
+    width: 2.6,
+    build(cx, gy, _rng, out) {
+      // fuel drums: they explode in a fireball and spill burning fuel
+      const p = regularPoly(8, 0.32, 0.45, Math.PI / 8);
+      for (let i = 0; i < 3; i++) out.push({ mat: 'metal', poly: p, x: cx - 0.7 + i * 0.7, y: gy + 0.45 + GAP, tag: 'fuel' });
+      out.push({ mat: 'metal', poly: p, x: cx - 0.35, y: gy + 1.36 + 2 * GAP, tag: 'fuel' });
+    },
+  },
+  containers: {
+    width: 3.8,
+    build(cx, gy, rng, out) {
+      box(out, 'metal', cx, gy, 3.4, 1.4, 'container');
+      if (rng.chance(0.5)) box(out, 'metal', cx + 0.3, gy + 1.4 + GAP, 2.6, 1.2, 'container');
+    },
+  },
+  toilets: {
+    width: 2.6,
+    build(cx, gy, _rng, out) {
+      // portable toilets (plastic cabins) with a porcelain bowl next to them
+      box(out, 'plastic', cx - 0.6, gy, 0.95, 2.1, 'toilet');
+      box(out, 'porcelain', cx + 0.6, gy, 0.5, 0.45, 'toilet');
+    },
+  },
+  garden: {
+    width: 3.2,
+    build(cx, gy, rng, out) {
+      // a suburban garden: gnomes and a barbecue that is always lit
+      box(out, 'stone', cx - 1.1, gy, 0.32, 0.5, 'gnome');
+      box(out, 'stone', cx - 0.6, gy, 0.32, 0.5, 'gnome');
+      box(out, 'metal', cx + 0.6, gy, 0.9, 0.8, 'bbq');
+      if (rng.chance(0.5)) box(out, 'stone', cx + 1.3, gy, 0.32, 0.5, 'gnome');
+    },
+  },
+  piano: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      // somebody left their piano on the lawn
+      box(out, 'wood', cx, gy, 1.8, 1.2, 'piano');
+    },
+  },
+  melons: {
+    width: 2.6,
+    build(cx, gy, _rng, out) {
+      // a crate of watermelons
+      const top = box(out, 'wood', cx, gy, 1.6, 0.5, 'crate');
+      for (let i = 0; i < 3; i++) out.push({ mat: 'fruit', poly: regularPoly(8, 0.26, 0.21, 0), x: cx - 0.52 + i * 0.52, y: top + 0.21 + GAP, tag: 'melon' });
+    },
+  },
+  atms: {
+    width: 1.8,
+    build(cx, gy, _rng, out) {
+      // a cash machine: crack it and money flies out
+      box(out, 'metal', cx, gy, 0.8, 1.6, 'atm');
+    },
+  },
+  statue: {
+    width: 2.4,
+    build(cx, gy, _rng, out) {
+      // the founder on his plinth
+      const top = box(out, 'stone', cx, gy, 1.6, 0.8);
+      box(out, 'stone', cx, top, 0.6, 1.6, 'statue2');
     },
   },
   tnt: {

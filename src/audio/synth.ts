@@ -521,6 +521,73 @@ export class Audio {
         this.env(g.gain, t, 0.001, 1, r(0.01, 0.04));
         break;
       }
+      case 'squeak': {
+        const out = this.out(vol * 0.35, pan, 0.3);
+        const g = ctx.createGain();
+        g.connect(out);
+        const o = this.osc('square', 1400, g, t, 0.25);
+        o.frequency.exponentialRampToValueAtTime(2600, t + 0.08);
+        o.frequency.exponentialRampToValueAtTime(900, t + 0.22);
+        this.env(g.gain, t, 0.01, 0.6, 0.22);
+        break;
+      }
+      case 'piano': {
+        // a last, slightly out-of-tune chord
+        const out = this.out(vol * 0.35, pan, 2.6);
+        for (const fr of [130.8, 164.8, 196, 246.9, 311]) {
+          const g = ctx.createGain();
+          g.connect(out);
+          this.osc('triangle', fr * r(0.99, 1.01), g, t, 2.5);
+          this.env(g.gain, t, 0.01, 0.5, 2.4);
+        }
+        break;
+      }
+      case 'kaching': {
+        const out = this.out(vol * 0.3, pan, 0.4);
+        for (const [fr, dt] of [[1800, 0], [2400, 0.06]] as const) {
+          const g = ctx.createGain();
+          g.connect(out);
+          this.osc('sine', fr, g, t + dt, 0.3);
+          this.env(g.gain, t + dt, 0.005, 0.8, 0.25);
+        }
+        break;
+      }
+      case 'buzz': {
+        const out = this.out(vol * 0.2, pan, 0.5);
+        const g = ctx.createGain();
+        g.connect(out);
+        const o = this.osc('sawtooth', r(210, 260), g, t, 0.45);
+        const lfo = ctx.createOscillator();
+        lfo.frequency.value = 18;
+        const lg = ctx.createGain();
+        lg.gain.value = 25;
+        lfo.connect(lg);
+        lg.connect(o.frequency);
+        lfo.start(t);
+        lfo.stop(t + 0.45);
+        this.env(g.gain, t, 0.05, 0.6, 0.4);
+        break;
+      }
+      case 'engine': {
+        const out = this.out(vol * 0.25, pan, 0.4);
+        const lp = this.filt('lowpass', 500, 1);
+        lp.connect(out);
+        const g = ctx.createGain();
+        g.connect(lp);
+        this.osc('sawtooth', r(55, 75), g, t, 0.35);
+        this.env(g.gain, t, 0.03, 0.7, 0.3);
+        break;
+      }
+      case 'horn': {
+        const out = this.out(vol * 0.35, pan, 0.6);
+        for (const fr of [415, 520]) {
+          const g = ctx.createGain();
+          g.connect(out);
+          this.osc('square', fr, g, t, 0.5);
+          this.env(g.gain, t, 0.01, 0.4, 0.45);
+        }
+        break;
+      }
       case 'hey': {
         // a policeman's gruff shout ("HEY!"): low buzzy voice through two vowel formants
         const out = this.out(vol * 0.5, pan, 0.5);

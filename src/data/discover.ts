@@ -26,12 +26,12 @@ export const HOW: readonly { item: Item; hint: string }[] = [
 
 /** How each wild mushroom shows up (the conditions are checked in entities/wild.ts). */
 export const WILD_HINTS: Record<number, string> = {
-  [MERULE]: 'Mérule: grows on wood that stays wet for a while.',
-  [CORDYCEPS]: 'Cordyceps: sprouts from a body left to rot.',
-  [PUFFBALL]: 'Vesse-de-loup: pops up in lush grass after rain.',
-  [ARMILLAIRE]: 'Armillaire: fruits on a fallen tree.',
-  [COPRIN]: 'Coprin: loves soil soaked with blood.',
-  [AMADOU]: 'Amadouvier: grows on a tree scarred by fire or lightning.',
+  [MERULE]: 'Dry rot: grows on wood that stays wet for a while.',
+  [CORDYCEPS]: 'Zombie fungus: sprouts from a body left to rot.',
+  [PUFFBALL]: 'Puffball: pops up in lush grass after rain.',
+  [ARMILLAIRE]: 'Honey fungus: fruits on a fallen tree.',
+  [COPRIN]: 'Ink cap: loves soil soaked with blood.',
+  [AMADOU]: 'Exploding tinder: grows on a tree scarred by fire or lightning.',
 };
 
 /** "How do I get this?" (shown on locked buttons). */

@@ -14,6 +14,8 @@ import { drawMiniShroom } from './drawGround';
 import { hash01 } from '../core/rng';
 import { drawMerule } from './drawFungi';
 
+const STAIR_NAMES = { up: 'DEEPER', down: 'BACK UP' };
+
 function text(R: Renderer, s: string, x: number, y: number, sizeM: number, fill: string, weight = 900): void {
   const ctx = R.ctx, cam = R.cam;
   ctx.save();
@@ -49,18 +51,22 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
   // thick walls around, then the wallpaper
   ctx.fillStyle = sc('#5a4638');
   ctx.fillRect(x0 - 3, f - 2, ROOM_W + 6, ROOM_H + 5);
-  ctx.fillStyle = sc(room?.wall ?? '#e6d3b8');
-  ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
-  ctx.fillStyle = sc(room?.wainscot ?? '#8b5e34');
-  ctx.fillRect(x0, f - 0.1, ROOM_W, 1.0);
-  ctx.fillStyle = 'rgba(0,0,0,0.12)';
-  ctx.fillRect(x0, f + 0.9, ROOM_W, 0.06);
-  // ceiling beams
-  ctx.fillStyle = sc('#6b4a2e');
-  ctx.fillRect(x0, top - 0.35, ROOM_W, 0.35);
-  for (let k = 1; k < 6; k++) ctx.fillRect(x0 + (ROOM_W * k) / 6 - 0.12, top - 0.7, 0.24, 0.7);
-  // windows onto the street
-  for (const u of [0.32, 0.72]) {
+  const cave = def.interior === 'cave';
+  if (cave) caveWalls(R, x0, f, top, storey, door ? door.seed : 0, R.time);
+  else {
+    ctx.fillStyle = sc(room?.wall ?? '#e6d3b8');
+    ctx.fillRect(x0, f - 0.1, ROOM_W, ROOM_H + 0.1);
+    ctx.fillStyle = sc(room?.wainscot ?? '#8b5e34');
+    ctx.fillRect(x0, f - 0.1, ROOM_W, 1.0);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(x0, f + 0.9, ROOM_W, 0.06);
+    // ceiling beams
+    ctx.fillStyle = sc('#6b4a2e');
+    ctx.fillRect(x0, top - 0.35, ROOM_W, 0.35);
+    for (let k = 1; k < 6; k++) ctx.fillRect(x0 + (ROOM_W * k) / 6 - 0.12, top - 0.7, 0.24, 0.7);
+  }
+  // windows onto the street (none underground)
+  for (const u of cave ? [] : [0.32, 0.72]) {
     const wx = x0 + ROOM_W * u;
     ctx.fillStyle = door && door.burnt > 0.5 ? '#2a2220' : '#bfe6f5';
     ctx.fillRect(wx - 0.9, f + 2.3, 1.8, 1.9);
@@ -87,9 +93,9 @@ export function drawRoom(R: Renderer, g: Game, i: number): void {
     ctx.fillRect(ex - 0.45, f + 2.45, 0.9, 0.35);
     text(R, 'EXIT', ex, f + 2.62, 0.25, '#ffffff');
     R.xfWorld();
-  } else stairs(R, ex, f, false, here === 'down', door ? door.burnt : 0);
+  } else stairs(R, ex, f, false, here === 'down', door ? door.burnt : 0, cave);
   // the stairs up (gone once the building burnt)
-  if (door && storey + 1 < door.floors) stairs(R, x0 + ROOM_STAIRS_DX, f, true, here === 'up', door.burnt);
+  if (door && storey + 1 < door.floors) stairs(R, x0 + ROOM_STAIRS_DX, f, true, here === 'up', door.burnt, cave);
   if (storey > 0) {
     text(R, 'FLOOR ' + storey, x0 + ROOM_W * 0.52, f + 5.35, 0.5, sc('#6b5a44'));
     R.xfWorld();
@@ -205,8 +211,58 @@ function buildingState(R: Renderer, b: { seed: number; fire: number; burnt: numb
   R.xfWorld();
 }
 
+/** Inside a cave / mine: rough rock walls, stalactites, glowing crystals, darker the deeper you go. */
+function caveWalls(R: Renderer, x0: number, f: number, top: number, depth: number, seed: number, t: number): void {
+  const ctx = R.ctx;
+  ctx.fillStyle = depth > 0 ? '#2e2a26' : '#3d3833';
+  ctx.beginPath();
+  ctx.moveTo(x0 - 0.5, f - 0.2);
+  for (let k = 0; k <= 12; k++) ctx.lineTo(x0 + (ROOM_W * k) / 12, top - 0.2 - hash01(seed + depth, k) * 1.2);
+  ctx.lineTo(x0 + ROOM_W + 0.5, f - 0.2);
+  ctx.closePath();
+  ctx.fill();
+  // rock strata
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+  ctx.lineWidth = 0.06;
+  ctx.beginPath();
+  for (let k = 1; k < 5; k++) {
+    const y = f + k * 1.1;
+    ctx.moveTo(x0, y + hash01(seed, k) * 0.3);
+    ctx.quadraticCurveTo(x0 + ROOM_W / 2, y - 0.4 + hash01(seed, k + 9) * 0.8, x0 + ROOM_W, y + hash01(seed, k + 4) * 0.3);
+  }
+  ctx.stroke();
+  // stalactites
+  ctx.fillStyle = '#4a443e';
+  for (let k = 0; k < 14; k++) {
+    const sx = x0 + 0.6 + hash01(seed + 3, k) * (ROOM_W - 1.2), len = 0.4 + hash01(seed + 4, k) * 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sx - 0.18, top - 0.3);
+    ctx.lineTo(sx + 0.18, top - 0.3);
+    ctx.lineTo(sx, top - 0.3 - len);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // glowing crystals in the walls
+  for (let k = 0; k < 6; k++) {
+    const cx = x0 + 1 + hash01(seed + 7, k) * (ROOM_W - 2), cy = f + 1 + hash01(seed + 8, k) * 3.5;
+    const glow = 0.35 + 0.2 * Math.sin(t * 1.5 + k);
+    ctx.fillStyle = `rgba(140,220,255,${glow * 0.35})`;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = k % 2 ? '#9fe0ff' : '#c9a0ff';
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + 0.3);
+    ctx.lineTo(cx + 0.12, cy);
+    ctx.lineTo(cx, cy - 0.2);
+    ctx.lineTo(cx - 0.12, cy);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
 /** A flight of stairs going up (right side) or coming down from above (left side). */
-function stairs(R: Renderer, x: number, f: number, up: boolean, lit: boolean, burnt: number): void {
+function stairs(R: Renderer, x: number, f: number, up: boolean, lit: boolean, burnt: number, cave = false): void {
   const ctx = R.ctx;
   const gone = up && burnt >= 0.5;
   const n = 7, w = 1.6, h = 3.0;
@@ -228,7 +284,7 @@ function stairs(R: Renderer, x: number, f: number, up: boolean, lit: boolean, bu
   ctx.moveTo(up ? x - w / 2 : x + w / 2, f + 0.9);
   ctx.lineTo(up ? x + w / 2 : x - w / 2, f + h + 0.9);
   ctx.stroke();
-  text(R, gone ? 'BURNT' : up ? 'UP' : 'DOWN', x, f + h + 1.4, 0.28, gone ? '#8a3a2a' : '#fffaf0');
+  text(R, gone ? 'BURNT' : cave ? (up ? STAIR_NAMES.up : STAIR_NAMES.down) : up ? 'UP' : 'DOWN', x, f + h + 1.4, 0.28, gone ? '#8a3a2a' : '#fffaf0');
   R.xfWorld();
 }
 

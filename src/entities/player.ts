@@ -10,11 +10,11 @@ import { FIRE, ACID, WET, FROZEN, ELEC } from '../data/effects';
 
 const HALF = 0.42, RADIUS = 0.33;
 
-export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast';
+export type PlayerDeath = 'fire' | 'acid' | 'frozen' | 'elec' | 'blast' | 'stung';
 export const PLAYER_HP = 100;
 /** seconds lying there before a mushroom grows him back */
 export const RESPAWN_T = 3;
-const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!' };
+const DEATH_TEXT: Record<PlayerDeath, string> = { fire: 'TOASTED!', acid: 'DISSOLVED!', frozen: 'FROZEN SOLID!', elec: 'FRIED!', blast: 'KABOOM!', stung: 'STUNG TO DEATH!' };
 
 /**
  * The mushroom wizard: rotation-locked capsule with coyote time and jump buffering. He is hurt by

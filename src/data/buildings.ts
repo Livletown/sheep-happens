@@ -11,7 +11,8 @@ import { type Item, FIRE_POTION, ACID_POTION, LIGHTNING_POTION, SWORD, PISTOL, A
 export type BuildingId =
   | 'police' | 'bakery' | 'apothecary' | 'museum' | 'pawnshop' | 'fireworks' | 'lab' | 'powerhouse'
   | 'townhouse' | 'tenement' | 'church' | 'warehouse' | 'clocktower'
-  | 'barn' | 'farmhouse' | 'windmill' | 'silo';
+  | 'barn' | 'farmhouse' | 'windmill' | 'silo'
+  | 'cabin' | 'cave' | 'cliff' | 'minehead' | 'warehouse2' | 'crane' | 'house' | 'bungalow' | 'skyscraper' | 'office' | 'bank' | 'cafe';
 
 /** A piece of furniture: x from the room's left wall (m), `y` = height of its bottom above the floor. */
 export interface Furn {
@@ -49,7 +50,9 @@ export interface BuildingDef {
   h: [number, number];
   wall: string;
   trim: string;
-  roof: 'flat' | 'gable' | 'spire' | 'sawtooth' | 'clock' | 'mill' | 'dome';
+  roof: 'flat' | 'gable' | 'spire' | 'sawtooth' | 'clock' | 'mill' | 'dome' | 'rock' | 'crane';
+  /** inside: a shop / house, or a cave (rock walls, darkness, deeper chambers instead of storeys) */
+  interior?: 'room' | 'cave';
   roofColor: string;
   room?: RoomDef;
   /** storeys you can go up to (the ground floor is `room`; the others are flats, offices, attics) */
@@ -221,11 +224,133 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
   farmhouse: { id: 'farmhouse', sign: '', signColor: '', w: [6, 7], h: [6, 7], wall: '#efe2c4', trim: '#7a5a3a', roof: 'gable', roofColor: '#8d4a32' },
   windmill: { id: 'windmill', sign: '', signColor: '', w: [3.6, 4.2], h: [9, 10], wall: '#e8e0cc', trim: '#6b5a44', roof: 'mill', roofColor: '#6b5a44' },
   silo: { id: 'silo', sign: '', signColor: '', w: [3, 3.4], h: [8, 9.5], wall: '#c9ccd0', trim: '#6b7076', roof: 'dome', roofColor: '#8a9096' },
+  // ---- the new places
+  cabin: {
+    id: 'cabin', floors: 1, sign: "HUNTER'S CABIN", signColor: '#5a3a22', w: [7, 8], h: [6, 7], wall: '#8b5e34', trim: '#4a3626', roof: 'gable', roofColor: '#4d3e2d',
+    room: {
+      wall: '#a8784a', wainscot: '#5a3a22', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 1.6, h: 0.8, x: 6 }, // table
+        { mat: 'wood', w: 0.5, h: 0.5, x: 4.8 },
+        { mat: 'stone', w: 1.4, h: 1.6, x: 10 }, // fireplace
+        { mat: 'wood', w: 0.42, h: 0.3, x: 10, y: 1.6, n: 2, gap: 0.05, tag: 'log' },
+        { mat: 'hay', w: 2, h: 0.4, x: 14 }, // a straw bed
+        { mat: 'fruit', w: 0.42, h: 0.34, x: 6, y: 0.8, tag: 'melon' },
+      ],
+      npcs: [{ type: 'villager', x: 8 }],
+    },
+  },
+  cave: {
+    id: 'cave', floors: 2, interior: 'cave', sign: '', signColor: '', w: [10, 12], h: [7, 9], wall: '#6b6258', trim: '#3d3833', roof: 'rock', roofColor: '#5a534b',
+    room: {
+      wall: '#3d3833', wainscot: '#2b2724', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'stone', w: 0.6, h: 1.4, x: 5 }, // stalagmites
+        { mat: 'stone', w: 0.5, h: 0.9, x: 7.5 },
+        { mat: 'glass', w: 0.4, h: 0.7, x: 10, n: 3, gap: 0.1 }, // crystals
+        { mat: 'stone', w: 1.2, h: 1.0, x: 14, tag: 'boulder' },
+        { mat: 'mushroom', w: 0.5, h: 0.5, x: 12.5 },
+      ],
+      npcs: [],
+    },
+  },
+  cliff: { id: 'cliff', sign: '', signColor: '', w: [9, 14], h: [9, 14], wall: '#7a7066', trim: '#4a443e', roof: 'rock', roofColor: '#6b6258' },
+  minehead: {
+    id: 'minehead', floors: 2, interior: 'cave', sign: 'MINE', signColor: '#5a4a3a', w: [9, 11], h: [9, 11], wall: '#7a7066', trim: '#4a3626', roof: 'rock', roofColor: '#6b6258',
+    room: {
+      wall: '#4a4038', wainscot: '#2b2420', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 0.3, h: 2.6, x: 4, n: 4, gap: 3.6 }, // pit props
+        { mat: 'metal', w: 1.8, h: 0.7, x: 7.5, tag: 'minecart' },
+        { mat: 'tnt', w: 0.55, h: 0.45, x: 12, n: 2, gap: 0.05, tag: 'tnt' }, // blasting boxes
+        { mat: 'stone', w: 1, h: 0.8, x: 15.5, tag: 'boulder' },
+      ],
+      npcs: [{ type: 'villager', x: 10 }],
+    },
+  },
+  warehouse2: {
+    id: 'warehouse2', floors: 1, sign: 'WAREHOUSE 7', signColor: '#3b5f8a', w: [12, 14], h: [8, 9], wall: '#8a929a', trim: '#3b4248', roof: 'sawtooth', roofColor: '#5d6470',
+    room: {
+      wall: '#9aa2aa', wainscot: '#3b5f8a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'metal', w: 3.2, h: 1.4, x: 6, tag: 'container' },
+        { mat: 'wood', w: 0.8, h: 0.8, x: 10, n: 3, gap: 0.05, tag: 'crate' },
+        { mat: 'wood', w: 0.8, h: 0.8, x: 10.4, y: 0.81, n: 2, gap: 0.05, tag: 'crate' },
+        { mat: 'metal', w: 0.42, h: 1.1, x: 14.5, n: 2, gap: 0.15, tag: 'gas' },
+      ],
+      npcs: [{ type: 'villager', x: 12.5 }],
+    },
+  },
+  crane: { id: 'crane', sign: '', signColor: '', w: [5, 6], h: [16, 20], wall: '#e0a030', trim: '#6b4a1a', roof: 'crane', roofColor: '#e0a030' },
+  house: {
+    id: 'house', floors: 2, sign: '', signColor: '', w: [8, 9], h: [8, 9], wall: '#f2e6d0', trim: '#7a5a44', roof: 'gable', roofColor: '#9a4a3a',
+    room: {
+      wall: '#f4e9d8', wainscot: '#9a7a5a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'hay', w: 2.2, h: 0.6, x: 5, tag: 'block' }, // the sofa
+        { mat: 'glass', w: 1.2, h: 0.8, x: 9, y: 0.6 }, // the TV...
+        { mat: 'wood', w: 1.4, h: 0.6, x: 9 }, // ...on its cabinet
+        { mat: 'wood', w: 1.6, h: 0.8, x: 13 }, // dining table
+        { mat: 'fruit', w: 0.42, h: 0.34, x: 13, y: 0.8, tag: 'melon' },
+        { mat: 'porcelain', w: 0.5, h: 0.45, x: 16, tag: 'toilet' },
+      ],
+      npcs: [{ type: 'villager', x: 7 }, { type: 'villager', x: 11.5 }],
+    },
+  },
+  bungalow: { id: 'bungalow', sign: '', signColor: '', w: [7, 8], h: [5.5, 6.5], wall: '#e8dcc8', trim: '#6b8a5a', roof: 'gable', roofColor: '#6b5a4a' },
+  skyscraper: { id: 'skyscraper', sign: '', signColor: '', w: [9, 12], h: [17, 26], wall: '#8aa0b0', trim: '#3b4a56', roof: 'flat', roofColor: '#4a5a66' },
+  office: {
+    id: 'office', floors: 4, sign: 'MEGACORP', signColor: '#2b3a4a', w: [11, 12], h: [20, 24], wall: '#a8b8c4', trim: '#2b3a4a', roof: 'flat', roofColor: '#3b4a56',
+    room: {
+      wall: '#e8ecef', wainscot: '#2b3a4a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 2.4, h: 0.9, x: 7 }, // reception desk
+        { mat: 'glass', w: 0.5, h: 0.9, x: 11, payload: 3 }, // the water cooler
+        { mat: 'plastic', w: 0.45, h: 0.4, x: 14 },
+        { mat: 'leaves', w: 0.8, h: 0.8, x: 14, y: 0.4, tag: 'bush' },
+      ],
+      npcs: [{ type: 'villager', x: 8.6 }, { type: 'police', x: 12.5 }],
+    },
+  },
+  bank: {
+    id: 'bank', floors: 1, sign: 'BANK', signColor: '#8a6a1a', w: [11, 12], h: [12, 14], wall: '#e0d8c4', trim: '#8a6a1a', roof: 'flat', roofColor: '#7d7468',
+    room: {
+      wall: '#efe7d2', wainscot: '#8a6a1a', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 3, h: 1.0, x: 6.5 }, // the counter
+        { mat: 'glass', w: 2.6, h: 0.7, x: 6.5, y: 1.0 },
+        { mat: 'metal', w: 2.2, h: 2.4, x: 14.5, tag: 'atm' }, // THE VAULT (full of money)
+        { mat: 'metal', w: 0.8, h: 1.6, x: 11, tag: 'atm' },
+      ],
+      npcs: [{ type: 'villager', x: 8.5 }, { type: 'police', x: 12 }],
+    },
+  },
+  cafe: {
+    id: 'cafe', floors: 1, sign: 'CAFÉ', signColor: '#6b3a22', w: [8, 9], h: [9, 10], wall: '#e8d4bc', trim: '#6b3a22', roof: 'flat', roofColor: '#6b5a44',
+    room: {
+      wall: '#f2e0c8', wainscot: '#6b3a22', item: { kind: 'tool', id: 'hammer' },
+      furniture: [
+        { mat: 'wood', w: 1.0, h: 0.8, x: 5, n: 3, gap: 1.4 }, // tables
+        { mat: 'porcelain', w: 0.25, h: 0.25, x: 5, y: 0.8, n: 3, gap: 2.15 }, // cups
+        { mat: 'metal', w: 1.2, h: 1.3, x: 14.5 }, // the coffee machine
+        { mat: 'fruit', w: 0.5, h: 0.3, x: 14.5, y: 1.3, tag: 'melon' }, // a cake
+      ],
+      npcs: [{ type: 'villager', x: 7 }, { type: 'villager', x: 11 }],
+    },
+  },
   clocktower: { id: 'clocktower', sign: '', signColor: '', w: [5, 6], h: [13, 15], wall: '#d2c4a8', trim: '#7a6a4a', roof: 'clock', roofColor: '#5a4a3a' },
 };
 
 /** The buildings you can enter (one room each). */
 export const ENTERABLE: readonly BuildingId[] = ['police', 'bakery', 'apothecary', 'museum', 'pawnshop', 'fireworks', 'lab', 'powerhouse'];
 export const FILLERS: readonly BuildingId[] = ['townhouse', 'tenement', 'church', 'warehouse', 'clocktower'];
+/** What the far layer of each new place is made of: [enterable buildings], [fillers], gap between buildings (m) */
+export const SECTION_SKYLINE: Record<string, { enter: BuildingId[]; fill: BuildingId[]; gap: [number, number] }> = {
+  forest: { enter: ['cabin', 'cave'], fill: ['cliff'], gap: [8, 16] },
+  mine: { enter: ['minehead'], fill: ['cliff', 'cliff'], gap: [0, 2] },
+  harbour: { enter: ['warehouse2'], fill: ['crane', 'warehouse', 'warehouse'], gap: [0, 4] },
+  suburbs: { enter: ['house', 'house'], fill: ['bungalow', 'bungalow'], gap: [3, 6] },
+  downtown: { enter: ['office', 'bank', 'cafe'], fill: ['skyscraper', 'skyscraper', 'tenement'], gap: [0, 0] },
+};
 /** the farm's buildings, standing apart (the countryside shows between them) */
 export const FARM_BUILDINGS: readonly BuildingId[] = ['barn', 'farmhouse', 'windmill', 'silo', 'barn'];

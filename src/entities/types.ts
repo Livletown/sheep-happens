@@ -6,7 +6,8 @@ import type { EffectId } from '../data/effects';
 export type RB = RAPIER.RigidBody;
 export type Col = RAPIER.Collider;
 
-export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket' | 'car' | 'bin' | 'bush' | 'booth' | 'hydrant';
+export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket' | 'car' | 'bin' | 'bush' | 'booth' | 'hydrant'
+  | 'gas' | 'fuel' | 'gnome' | 'piano' | 'melon' | 'hive' | 'toilet' | 'atm' | 'bbq' | 'container' | 'log' | 'boulder' | 'minecart' | 'statue2';
 
 export interface Obj {
   kind: 'obj';
