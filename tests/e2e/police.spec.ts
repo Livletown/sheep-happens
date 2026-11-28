@@ -88,5 +88,17 @@ test('hiding in a bin, a disguise, a bear trap (screenshots)', async ({ page }, 
   await page.waitForTimeout(300);
   await shot(page, info, 'police-disguise');
   expect(await page.evaluate(() => (window as any).__sheep.game.stealth.disguised)).toBe(true);
+  // close up: he is drawn with the villager sprite, next to a real villager
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    const v = g.creatures.spawn('villager', g.player.x + 1.6, 0);
+    if (v) v.enteringFrom = 0;
+    s.zoom(2.2);
+  });
+  await step(page, 20);
+  await page.waitForTimeout(300);
+  await shot(page, info, 'police-disguise-close');
+  // the menu has a music switch
+  expect(await page.evaluate(() => !!document.querySelector('[data-action="music"]'))).toBe(true);
   await noErrors(page, c);
 });

@@ -4,6 +4,17 @@
  */
 import type { SoundName, SoundQueue } from '../fx/juice';
 
+/** music volume (under the sound effects) */
+export const MUSIC_VOL = 0.18;
+/** chord progressions (MIDI notes) per mood: calm D G Bm A, chase Dm Bb C A, prison Am Em */
+const MUSIC_PROG: readonly (readonly (readonly number[])[])[] = [
+  [[62, 66, 69], [55, 59, 62], [59, 62, 66], [57, 61, 64]],
+  [[62, 65, 69], [58, 62, 65], [60, 64, 67], [57, 61, 64]],
+  [[57, 60, 64], [52, 55, 59]],
+];
+const MAJOR_PENTA = [0, 2, 4, 7, 9, 12];
+const MINOR_PENTA = [0, 3, 5, 7, 10, 12];
+
 export class Audio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
@@ -63,6 +74,116 @@ export class Audio {
   }
   resume(): void {
     void this.ctx?.resume().catch(() => {});
+  }
+
+  // ---------------------------------------------------------------- music
+  /**
+   * Generated background music (no files): a little folk tune that follows the mood:
+   * 0 calm (major, gentle plucks), 1 chased by the police (minor, faster, drums), 2 in prison
+   * (slow and sparse). Notes are scheduled a little ahead on the audio clock, a few per beat.
+   */
+  musicOn = true;
+  private musicGain: GainNode | null = null;
+  private mNext = 0;
+  private mStep = 0;
+  private mMood = 0;
+
+  setMusic(on: boolean): void {
+    this.musicOn = on;
+    if (this.musicGain && this.ctx) this.musicGain.gain.setTargetAtTime(on ? MUSIC_VOL : 0, this.ctx.currentTime, 0.3);
+  }
+
+  music(mood: number): void {
+    const ctx = this.ctx;
+    if (!ctx || this.muted || !this.musicOn || ctx.state !== 'running' || !this.master) return;
+    if (!this.musicGain) {
+      this.musicGain = ctx.createGain();
+      this.musicGain.gain.value = MUSIC_VOL;
+      this.musicGain.connect(this.master);
+      this.mNext = ctx.currentTime + 0.2;
+    }
+    if (mood !== this.mMood) {
+      // a new mood starts on the next bar
+      this.mMood = mood;
+      this.mStep = Math.ceil(this.mStep / 8) * 8;
+    }
+    const beat = mood === 1 ? 0.15 : mood === 2 ? 0.45 : 0.27;
+    if (this.mNext < ctx.currentTime) this.mNext = ctx.currentTime + 0.05;
+    while (this.mNext < ctx.currentTime + 0.25) {
+      this.musicStep(this.mNext, mood, beat, this.mStep);
+      this.mNext += beat;
+      this.mStep++;
+    }
+  }
+
+  private musicStep(t: number, mood: number, beat: number, step: number): void {
+    const prog = MUSIC_PROG[mood] ?? MUSIC_PROG[0]!;
+    const bar = Math.floor(step / 8) % prog.length, k = step % 8;
+    const chord = prog[bar]!;
+    const dest = this.musicGain!;
+    const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+    const rnd = (n: number) => {
+      let h = (step * 374761393 + n * 668265263) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      return h / 4294967296;
+    };
+    // bass on the beat
+    if (k === 0 || (k === 4 && mood !== 2) || (mood === 1 && k % 2 === 0)) {
+      const g = this.ctx!.createGain();
+      g.connect(dest);
+      this.env(g.gain, t, 0.01, mood === 1 ? 0.5 : 0.4, beat * (mood === 1 ? 1.6 : 3.2));
+      const o = this.osc('triangle', hz(chord[0]! - 24 + (mood === 1 && k % 4 === 2 ? 7 : 0)), g, t, beat * 4);
+      o.onended = () => g.disconnect();
+    }
+    // the tune: chord tones and passing notes, more of them when chased
+    if (rnd(1) < (mood === 1 ? 0.8 : mood === 2 ? 0.35 : 0.6)) {
+      const scale = mood === 0 ? MAJOR_PENTA : MINOR_PENTA;
+      const deg = Math.floor(rnd(2) * scale.length);
+      const note = (k === 0 ? chord[Math.floor(rnd(3) * chord.length)]! : chord[0]! + scale[deg]!) + 12;
+      const g = this.ctx!.createGain();
+      const lp = this.filt('lowpass', mood === 1 ? 2200 : 1500, 0.7);
+      g.connect(lp);
+      lp.connect(dest);
+      this.env(g.gain, t, 0.008, mood === 1 ? 0.22 : 0.28, beat * (mood === 2 ? 3 : 1.8));
+      const o = this.osc(mood === 1 ? 'square' : 'triangle', hz(note), g, t, beat * 3.2);
+      o.onended = () => {
+        g.disconnect();
+        lp.disconnect();
+      };
+    }
+    // a soft chord pad at the start of each bar (calm and prison)
+    if (k === 0 && mood !== 1) {
+      for (const n of chord) {
+        const g = this.ctx!.createGain();
+        g.connect(dest);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.06, t + beat * 2);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + beat * 8);
+        const o = this.osc('sine', hz(n), g, t, beat * 8.2);
+        o.onended = () => g.disconnect();
+      }
+    }
+    // drums when chased: kick on the beat, hats in between
+    if (mood === 1 && this.noise) {
+      if (k % 4 === 0) {
+        const g = this.ctx!.createGain();
+        g.connect(dest);
+        this.env(g.gain, t, 0.003, 0.7, 0.18);
+        const o = this.osc('sine', 120, g, t, 0.22);
+        o.frequency.exponentialRampToValueAtTime(42, t + 0.15);
+        o.onended = () => g.disconnect();
+      }
+      const g = this.ctx!.createGain();
+      const hp = this.filt('highpass', 7000, 0.7);
+      g.connect(dest);
+      hp.connect(g);
+      this.env(g.gain, t, 0.002, k % 2 ? 0.12 : 0.06, 0.05);
+      const n = this.noiseSrc(hp, t, 0.07);
+      n.onended = () => {
+        g.disconnect();
+        hp.disconnect();
+      };
+    }
   }
 
   private fireGain: GainNode | null = null;

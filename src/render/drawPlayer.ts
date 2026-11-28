@@ -4,6 +4,7 @@ import { Player, RESPAWN_T } from '../entities/player';
 import { potionFor, weaponDef } from '../data/tools';
 import { strainDef } from '../data/fungi';
 import { drawMiniShroom } from './drawGround';
+import { drawFakeVillager } from './drawCreature';
 
 const ROBE = '#7a5634', ROBE_DARK = '#5a3c22', PATCH = '#8f6a3f', PATCH2 = '#6b7a3a';
 const SKIN = '#f0c9a2', BEARD = '#d9d4c8', BEARD_DARK = '#a9a293', HAT = '#6e5a43', HAT_DARK = '#4d3e2d';
@@ -41,6 +42,13 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   }
   if (g.vehicle.driving) return;
   const disguised = g.stealth.disguised;
+  if (disguised && !p.dead) {
+    // in a villager's clothes he looks exactly like one
+    if (g.stealth.invisibleT > 0) ctx.globalAlpha = 0.14;
+    drawFakeVillager(R, p.x, p.y - Player.HALF - Player.RADIUS, p.facing, p.runPhase * 3, Math.abs(p.vx) > 0.5 && p.grounded, t);
+    ctx.globalAlpha = 1;
+    return;
+  }
   const f = p.facing;
   const sq = p.squash; // +: squashed, -: stretched
   const sx = 1 + sq * 0.5, sy = 1 - sq * 0.5;
@@ -233,19 +241,10 @@ export function drawPlayer(R: Renderer, g: Game, t: number): void {
   ctx.ellipse(hx + f * 0.11 + bs * 0.5, hy - 0.38, 0.035, 0.017, f * 0.6, 0, Math.PI * 2);
   ctx.fill();
 
-  // ---- floppy crumpled hat (a flat cap when disguised)
+  // ---- floppy crumpled hat
   const hs = p.hatSwing;
   const bx = hx, by = hy + 0.13;
-  if (disguised && !p.dead) {
-    ctx.fillStyle = '#5b5e66';
-    ctx.strokeStyle = OUT;
-    ctx.lineWidth = 0.03;
-    ctx.beginPath();
-    ctx.ellipse(bx, by - 0.02, 0.21, 0.1, 0, Math.PI, 0);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillRect(bx + f * 0.05, by - 0.04, f * 0.2, 0.04);
-  } else {
+  {
   ctx.fillStyle = HAT;
   ctx.strokeStyle = OUT;
   ctx.lineWidth = 0.04;

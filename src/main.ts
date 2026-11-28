@@ -111,6 +111,7 @@ export class App {
       },
       reset: () => this.newGame((Math.random() * 2 ** 31) >>> 0),
       mute: (m) => this.audio.setMuted(m),
+      music: (on) => this.audio.setMusic(on),
       diagnostics: (on) => this.diag.setVisible(on),
       chaos: (on) => (this.input.ui.chaosVisible = on),
       bribe: () => this.game.jobs.bribe(),
@@ -346,6 +347,7 @@ export class App {
     this.lastRenderMs = performance.now() - tr;
     this.audio.flush(g.sounds, cam.x, cam.halfW);
     this.audio.ambience(running ? g.amb.fire : 0, running ? g.amb.acid : 0, dt);
+    if (running) this.audio.music(g.prison.inside ? 2 : g.wanted.stars > 0 ? 1 : 0);
     this.diag.tick(dt);
   }
 

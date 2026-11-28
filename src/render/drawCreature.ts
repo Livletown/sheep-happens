@@ -634,3 +634,32 @@ export function drawStatueParts(R: Renderer, o: Obj): void {
     }
   }
 }
+
+const FAKE_FACE: FaceState = { dead: false, panic: false, zombie: false, shorn: false };
+/**
+ * The wizard in a villager's clothes: the villager sprite (same parts, palette and face),
+ * standing with its feet at feetY, walking with a simple limb swing (phase = run phase).
+ */
+export function drawFakeVillager(R: Renderer, x: number, feetY: number, f: number, phase: number, moving: boolean, t: number): void {
+  const ctx = R.ctx;
+  const def = CREATURES.villager;
+  const pal = palette('villager', 'normal');
+  let legH = 0, hipY = 0;
+  for (const p of def.parts) if (p.role === 'leg') {
+    legH = p.h;
+    hipY = p.ay;
+  }
+  const cx = x, cy = feetY + legH - hipY;
+  for (let pass = 0; pass < 4; pass++) {
+    for (const p of def.parts) {
+      if (ORDER[p.role] !== pass) continue;
+      const sw = moving ? Math.sin(phase) * (p.role === 'leg' ? 0.5 : p.role === 'arm' ? -0.6 : 0) * p.side * f : p.role === 'arm' ? 0.05 * Math.sin(t * 2) * p.side : 0;
+      const ax = p.role === 'torso' ? 0 : p.ax * f, ay = p.role === 'torso' ? 0 : p.ay;
+      const dx = p.x * f - ax, dy = p.y - ay;
+      const co = Math.cos(sw), si = Math.sin(sw);
+      R.xfBody(cx + ax + dx * co - dy * si, cy + ay + dx * si + dy * co, sw);
+      drawPart(ctx, 'villager', p, pal, f, FAKE_FACE, t, 7);
+    }
+  }
+  R.xfWorld();
+}

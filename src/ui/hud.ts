@@ -12,6 +12,7 @@ export interface HudHandlers {
   pause(open: boolean): void;
   reset(): void;
   mute(m: boolean): void;
+  music(on: boolean): void;
   diagnostics(on: boolean): void;
   chaos(on: boolean): void;
   /** what the menu shows (asked only when it opens / a tab is picked) */
@@ -194,6 +195,14 @@ export class Hud {
       this.state.muted = !this.state.muted;
       this.muteBtn.textContent = this.state.muted ? 'Sound: off' : 'Sound: on';
       this.h.mute(this.state.muted);
+    });
+    const musicBtn = el('button', 'pbtn', settings, 'Music: on');
+    musicBtn.dataset.action = 'music';
+    let musicOn = true;
+    onTap(musicBtn, () => {
+      musicOn = !musicOn;
+      musicBtn.textContent = musicOn ? 'Music: on' : 'Music: off';
+      this.h.music(musicOn);
     });
     this.diagBtn = el('button', 'pbtn', settings, 'Diagnostics: off');
     this.diagBtn.dataset.action = 'diag';
