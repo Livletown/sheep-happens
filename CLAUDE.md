@@ -67,6 +67,7 @@ beyond a pause panel.
 - [DECISION] Ground = per-cell layers (src/entities/ground.ts), not decals: scorch, ash, ember, crater, wet, ice, ink, acid, mycelium(+strain), lush, soap, fulgurite glass, rubble, litter. Embers spread as a grass fire across unburnt, dry grass.
 - [DECISION] Police are creatures (type 'police', weight 0 so never random); wanted level from crime (src/entities/police.ts); up to CREATURE_CAP+4 creatures with police; police spawning is off for `new Game({creatures:false})` (headless tests). The player is never killed: baton = short daze (toolLock), bullets push, tasers lock tools longer when wet.
 - [DECISION] A frozen-solid creature (frozen ≥ 0.8) shatters on any blow ≥ 20 damage.
+- [DECISION] The camera has no look-ahead while a tap/shoot tool (hammer, weapons) is selected, so the wizard stays centred. With look-ahead he sat at the edge of the left-third joystick zone and taps on things to his left moved him instead of hitting (user report: "I could not hit things on my left with the sledge hammer"). Known edge: near the left arena wall the camera is clamped, so the wizard is still left of centre there.
 - [DECISION] Breaks requested during the 10 Hz effect tick (police shots, gas) are processed in the same step, then the object list is compacted.
 
 ## 4. Tech stack and architecture

@@ -196,3 +196,48 @@ test('wanted: explosions bring the police (stars on screen), and they come for y
   await shot(page, info, 'wiz-police');
   await noErrors(page, c);
 });
+
+test('the hammer hits things on the left too (tap left of the wizard while facing right)', async ({ page }, info) => {
+  const c = await openGame(page);
+  await start(page);
+  const setup = await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    s.clearCreatures();
+    // a flat spot away from the arena edges, cleared of everything within 7 m (no TNT nearby)
+    let x = 40;
+    for (let cx = 25; cx < 80; cx += 0.5) {
+      if (Math.abs(g.terrain.groundAt(cx - 3) - g.terrain.groundAt(cx + 3)) < 0.15) { x = cx; break; }
+    }
+    for (const o of g.objs.slice()) if (Math.abs(o.x - x) < 7) g.removeObj(o);
+    g.compactObjs();
+    s.teleportPlayer(x);
+    g.player.facing = 1;
+    const gy = g.terrain.groundAt(x - 1.8);
+    const o = g.createObj('wood', [-0.35, -0.35, 0.35, -0.35, 0.35, 0.35, -0.35, 0.35], x - 1.8, gy + 0.37, 0, 'crate', { structure: true });
+    return { id: o.id };
+  });
+  await selectTool(page, 'hammer');
+  await step(page, 20);
+  // the camera eases in real time: let it settle before tapping on screen
+  await page.waitForTimeout(1200);
+  const t = await page.evaluate((id) => {
+    const s = (window as any).__sheep, g = s.game;
+    const o = g.objs.find((k: any) => k.id === id);
+    return { ...s.toScreen(o.x, o.y), x0: o.x, w: s.camera().w };
+  }, setup.id);
+  expect(t.x, 'the crate must be outside the joystick zone').toBeGreaterThan(t.w / 3);
+  await pointer(page, 'pointerdown', 5, t.x, t.y);
+  await pointer(page, 'pointerup', 5, t.x, t.y);
+  await step(page, 40);
+  await shot(page, info, 'wiz-hammer-left');
+  const after = await page.evaluate((id) => {
+    const g = (window as any).__sheep.game;
+    const o = g.objs.find((k: any) => k.id === id);
+    return { alive: !!o, x: o ? o.x : 0, breaks: g.stats.breaks, swingDx: g.swing.dx, explosions: g.stats.explosions };
+  }, setup.id);
+  expect(after.swingDx).toBeLessThan(0);
+  expect(after.explosions, 'nothing else should have moved it').toBe(0);
+  // knocked away to the left, or smashed
+  expect(!after.alive || after.x < t.x0 - 0.3).toBe(true);
+  await noErrors(page, c);
+});

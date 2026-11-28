@@ -9,6 +9,7 @@ import { Audio } from './audio/synth';
 import { Hud } from './ui/hud';
 import { DiagOverlay, installErrorCapture, errors, percentile } from './diagnostics/overlay';
 import { installTestApi } from './debug/testApi';
+import { toolDef } from './data/tools';
 
 installErrorCapture();
 
@@ -253,7 +254,12 @@ export class App {
       this.lastStepMs = performance.now() - ts;
     }
     const cam = this.renderer.cam;
-    cam.follow(g.player.x, g.player.y, g.player.facing, dt, this.snapCam);
+    // Tools used by tapping where you want to hit (hammer, weapons) keep the wizard centred: with the
+    // usual look-ahead he sat at the edge of the left-third joystick zone, so taps on things to his
+    // left moved him instead of swinging (you could only hit to the right).
+    const mode = toolDef(g.tool).mode;
+    const look = mode === 'tap' || mode === 'shoot' ? 0 : g.player.facing;
+    cam.follow(g.player.x, g.player.y, look, dt, this.snapCam);
     this.snapCam = false;
     const tr = performance.now();
     this.renderer.render(g, running ? dt : 0, this.input.ui);
