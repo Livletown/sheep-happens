@@ -8,7 +8,7 @@ test('page loads with zero console errors and renders the world', async ({ page 
   await step(page, 60);
   await shot(page, info, '01-world');
   const s = await stats(page);
-  expect(s.objs).toBeGreaterThan(30);
+  expect(s.objs).toBeGreaterThan(12); // the town near the start (the rest of the street loads as you go)
   expect(s.creatures).toBeGreaterThan(3);
   expect(s.player.grounded).toBe(true);
   // canvas is not blank: sample pixel variety

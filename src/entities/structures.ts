@@ -168,11 +168,10 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
     width: 3.4,
     build(cx, gy, rng, out) {
       // a parked car: the steel body (wheels drawn on it) and its glass cabin on top
-      const dir = rng.sign();
-      const body = [-1.45, -0.32, 1.45, -0.32, 1.45, 0.12, 1.3, 0.32, -1.3, 0.32, -1.45, 0.12];
-      out.push({ mat: 'carbody', poly: body, x: cx, y: gy + 0.32 + 0.12 + GAP, tag: 'car' });
-      const cab = [-0.75, -0.25, 0.75, -0.25, 0.55, 0.25, -0.55, 0.25];
-      out.push({ mat: 'glass', poly: cab, x: cx - dir * 0.15, y: gy + 0.76 + 0.25 + 2 * GAP, tag: 'block' });
+      // one solid body (the cabin and windows are drawn on it): you can drive it
+      void rng;
+      const body = [-1.45, -0.4, 1.45, -0.4, 1.45, 0.1, 0.55, 0.55, -0.75, 0.55, -1.45, 0.1];
+      out.push({ mat: 'carbody', poly: body, x: cx, y: gy + 0.4 + 0.18 + GAP, tag: 'car' });
     },
   },
   bins: {

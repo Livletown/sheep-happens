@@ -88,3 +88,27 @@ body.portrait .rotate {
 .btn.locked::after { content: '?'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: 900; color: #2b2622; pointer-events: none; }
 .subtap { font-weight: 700; font-size: 13px; color: #2b2622; background: rgba(255,250,240,0.85); border-radius: 10px; padding: 5px 10px; max-width: 80vw; text-align: center; }
 .nametag { white-space: normal; max-width: 86vw; text-align: center; }
+/* the menu */
+.panel { background: radial-gradient(ellipse at center, rgba(40,30,20,0.55), rgba(10,8,6,0.8)); backdrop-filter: blur(3px); }
+.card.menu { width: min(620px, 92vw); max-height: 92vh; padding: 12px 16px; gap: 8px; background: linear-gradient(#fffaf0, #f2e8d8); }
+.mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.mmoney { font-weight: 900; color: #b8860b; font-size: 18px; white-space: nowrap; }
+.pbtn.big { font-size: 18px; padding: 10px 14px; }
+.pbtn.bribe { background: #dfe9ff; }
+.pbtn.disabled { opacity: 0.45; }
+.tabs { display: flex; gap: 6px; }
+.tab { flex: 1; font: inherit; font-weight: 800; font-size: 13px; padding: 7px 4px; border-radius: 10px 10px 0 0; border: 2px solid #2b2622; border-bottom: none; background: #e8dcc4; color: #2b2622; touch-action: none; pointer-events: auto; cursor: pointer; }
+.tab.active { background: #ffd166; }
+.pane { border: 2px solid #2b2622; border-radius: 0 0 12px 12px; padding: 10px; background: #fffdf7; display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow: auto; }
+.mapstrip { position: relative; display: flex; height: 54px; border-radius: 10px; overflow: hidden; border: 2px solid #2b2622; }
+.msec { display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 800; color: #6b5f57; background: #d9d2c4; border-right: 1px solid #2b2622; text-align: center; padding: 0 2px; }
+.msec.visited { background: #b9e3a8; color: #2b2622; }
+.mme { position: absolute; top: 2px; transform: translateX(-50%); font-size: 20px; pointer-events: none; }
+.cgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; }
+.citem { border: 2px solid #c9bfae; border-radius: 10px; padding: 5px; text-align: center; background: #f2ece0; }
+.citem.found { border-color: #2b2622; background: #fff4d6; }
+.cicon { font-size: 22px; }
+.cname { font-size: 10px; font-weight: 700; color: #4a4038; }
+.stbl { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; font-size: 14px; }
+.sk { color: #6b5f57; }
+.sv { font-weight: 900; text-align: right; }

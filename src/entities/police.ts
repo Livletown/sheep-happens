@@ -29,6 +29,8 @@ export class Wanted {
   calmT = 0;
   /** seconds since the star count last went up (HUD flash) */
   flashT = 99;
+  /** the wizard is hiding inside a building: the heat drops much faster */
+  hiding = false;
 
   add(n: number): void {
     this.crime = Math.min(400, this.crime + n);
@@ -45,8 +47,8 @@ export class Wanted {
   update(dt: number): void {
     this.calmT += dt;
     this.flashT += dt;
-    if (this.calmT > CALM_DELAY && this.crime > 0) {
-      this.crime = Math.max(0, this.crime - (CALM_BASE + this.crime * CALM_SHARE) * dt);
+    if (this.calmT > (this.hiding ? 2 : CALM_DELAY) && this.crime > 0) {
+      this.crime = Math.max(0, this.crime - (CALM_BASE + this.crime * CALM_SHARE) * (this.hiding ? 3 : 1) * dt);
       this.refresh();
     }
   }

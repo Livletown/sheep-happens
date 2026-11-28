@@ -9,7 +9,8 @@ import { LITTER_MAX, L_CHIP, L_SHARD, L_WOOL, L_FEATHER, L_CASING, L_CONFETTI, t
 import { COLORS } from '../fx/particles';
 import { strainDef, PUFFBALL, CORDYCEPS, COPRIN, AMADOU, ARMILLAIRE } from '../data/fungi';
 import { mix } from './colors';
-import { isIndoor } from '../core/world';
+import { isIndoor, roomAt } from '../core/world';
+import { BUILDINGS } from '../data/buildings';
 import { sectionAt, pavedAt } from '../data/sections';
 
 /** the town is paved: asphalt on a bed of dark gravel */
@@ -178,8 +179,10 @@ export function paintGround(x: CanvasRenderingContext2D, g: Game, a: number, b: 
       continue;
     }
     if (isIndoor(i * RES)) {
-      // a building's wooden floor
-      x.fillStyle = (i & 3) === 0 ? '#7a5634' : '#8b6340';
+      // a building's wooden floor (a cave / mine: rock)
+      const b = g.rooms.building(roomAt(i * RES));
+      const cave = !!b && !!b.bid && BUILDINGS[b.bid].interior === 'cave';
+      x.fillStyle = cave ? ((i & 3) === 0 ? '#4a443e' : '#57504a') : (i & 3) === 0 ? '#7a5634' : '#8b6340';
       x.fillRect(i * RES - 0.01, y0 - 0.32, RES + 0.02, 0.32);
       x.fillStyle = 'rgba(40,25,15,0.5)';
       x.fillRect(i * RES, y0 - 0.32, 0.02, 0.32);

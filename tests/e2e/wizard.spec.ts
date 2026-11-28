@@ -112,7 +112,7 @@ test('weapon selector and shooting with the finger (pistol breaks glass)', async
   await page.waitForTimeout(1200);
   const target = await page.evaluate(() => {
     const s = (window as any).__sheep, g = s.game;
-    const o = g.objs.find((x: any) => x.mat.id === 'glass');
+    const o = g.objs.find((x: any) => x.mat.id === 'glass' && Math.abs(x.x - 11) < 0.5);
     return s.toScreen(o.x, o.y);
   });
   await pointer(page, 'pointerdown', 4, target.x, target.y);

@@ -87,6 +87,12 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] Villagers now and then say funny lines that hint at how to get an item.
 - [MY REQUIREMENT] "Rename several objects properly, so that it is cleaner" (interpreted as player-facing names; see decisions).
 
+## 2h. Requirements from the "world" session (2026-11-28, seventh request)
+- [MY REQUIREMENT] Improve all the graphics: "more realistic and less 'we see that this is a quick svg'". Improve the menu.
+- [MY REQUIREMENT] World at least 5x bigger, new buildings, storeys and caves, new objects (funny ones and very destructive ones), new particles; split the world into sections that load only when you enter them.
+- [MY REQUIREMENT] New gameplay mechanisms (inspired by similar games / GTA) and features that make it more fun.
+- [MY REQUIREMENT] Proper English names instead of the French mushroom names (e.g. "explosive mushroom"). (Easter eggs were asked, then cancelled: "Forget the easter eggs".)
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -168,6 +174,19 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Gossip: CreatureSystem.gossip every 30-55 s, a calm villager within 9 m (same room / street, ≤ 1 star) says a line from data/discover.ts GOSSIP / WILD_GOSSIP about something not yet found. Popups wrap long text and are kept on screen only when near the view.
 - [DECISION] Names: tools "Bombs", "Potions", "Sledgehammer", "Telekinesis", "Weapons", "Grenades"; sign "POWER STATION"; combo "POLICEMAN"; package "the-mushroomer". (`window.__sheep` kept: the tests use it.)
 
+- [DECISION] Mushroom names: Dry rot, Zombie fungus, Puffball, Honey fungus, Ink cap, Exploding tinder (latin names kept in the tooltip).
+- [DECISION] World: ARENA_W 800 in 7 sections (data/sections.ts: town 0-100, farm 100-160, forest 160-290, mine 290-390, harbour 390-520, suburbs 520-650, downtown 650-800), each with its ground kind, hills factor, ledges, sites, scatter, people. Terrain lays out every section's sites; drawGround / renderer colour the ground by section (asphalt & concrete are paved).
+- [DECISION] Streaming (entities/sections.ts): a section's structures / scattered things / people are created when the wizard is within LOAD_DIST (50 m) of it (first time: generated, objects put to sleep; Game.settle only at start); beyond UNLOAD_DIST (120 m) its objects are saved (shape, pose, effects, statue, holds...) and removed without releasing their contents, and its non-stationed creatures removed; coming back restores them. Not while inside a room. Tests use `g.sections.loadAt(x)` / teleport. Backdrop scenery only ticks within ACTIVE_RANGE (70 m).
+- [DECISION] Creatures appear just off screen near the wizard (offScreen: 21-26 m away), off-duty police go home once > 24 m away; reinforcements use the current section's people.
+- [DECISION] New far buildings (data/buildings.ts SECTION_SKYLINE): forest cabin (1) + cave (2 chambers) + cliffs; mine: minehead (2 levels) + cliffs; harbour: warehouse2 (1) + cranes + warehouses; suburbs: 2 houses (2 storeys) + bungalows; downtown: office tower (4 storeys, offices all the way up), bank (vault = big 'atm'), café + skyscrapers. MAX_ROOMS 36. BuildingDef.interior 'cave' = rock walls / floor, stalactites, crystals, no windows, stairs labelled DEEPER / BACK UP.
+- [DECISION] New objects (entities/things.ts, tags): gas cylinders (blast 1.9 / r 6.5 when broken, shot or hot), fuel drums (blast + burning fuel), beehives (a swarm chases the nearest living thing, stings; player death 'stung'), watermelons (splat), gnomes (squeak), piano (chord), toilets (water), ATMs / bank vault (coins), barbecues (always lit); plus logs, boulders, mine carts, containers, explosive boxes, statues. New materials porcelain, fruit. Cars are one convex body with the cabin drawn on.
+- [DECISION] Money: P_COIN particles fly to the wizard (Particles.magnet*) → Things.money (+5 each); HUD shows it; the menu can bribe the police ($100 per star).
+- [DECISION] Jobs (entities/jobs.ts): a villager near the wizard gets a "!", walking up to him starts a random JOBS entry (progress = counter increase, e.g. Game.stats.brokenTags); reward in coins. Rampage: a red skull token per section → 45 s to reach 20 breaks + kills → $300.
+- [DECISION] Driving (entities/vehicle.ts): door button 'DRIVE' next to an upright car; the player collider is disabled and rides along; the car's friction is 0.03 with the Min combine rule while driven (else it slides on its belly), velocity servo to 15 m/s, upright torque; 'GET OUT' exits; a wrecked car throws him out. The player is not drawn while driving (his hat shows in the window).
+- [DECISION] Hiding: Wanted.hiding (inside a room) → calm delay 2 s and 3x faster decay.
+- [DECISION] Graphics (render/textures.ts): procedural CanvasPatterns per material (wood, stone, metal, plastic, leaves, hay) overlaid on objects in their own frame; brick / plaster on building facades; soft contact shadow sprites; day/night (Game.dayT, DAY_LEN 360 s, daylight()): sky tint, stars, moon, darkness wash with additive glow sprites (lamps, fires, the staff), lit windows at night; cached vignette. Night darkness is not applied indoors.
+- [DECISION] Menu (ui/hud.ts): tabs Map (sections strip, visited ones named, wizard position), Collection (found items / hints), Stats, Settings (reset, sound, diagnostics, chaos meter keep their data-action attributes); Resume; Bribe button when wanted. Data from App menuInfo() only when opened.
+
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
 - `src/game.ts` — Game: Rapier world, objects, fracture, explosions, tools, zones, decals, 10 Hz effect system, guards, cleanup.
@@ -203,6 +222,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- World update (2026-11-28, branch feature/world): see 2h. Perf not re-run (more drawing: textures, shadows, lights).
 - Storeys update (2026-11-28, branch feature/storeys): see 2g. Tests: 225 unit, 46 e2e x 2 browsers (soak in final report). Perf not re-run.
 - Farm update (2026-11-28, branch feature/farm): see 2f. Tests: 218 unit, 44 e2e x 2 browsers (soak in final report). Perf not re-run (the street is 60 % longer and has more objects).
 - Town update (2026-11-28, branch feature/city): city, interiors, exploration, wild mushrooms. Tests: 207 unit, 42 e2e × 2 browsers (see final report for soak). Perf not re-run.

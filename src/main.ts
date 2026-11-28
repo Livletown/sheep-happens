@@ -9,11 +9,53 @@ import { Audio } from './audio/synth';
 import { Hud } from './ui/hud';
 import { DiagOverlay, installErrorCapture, errors, percentile } from './diagnostics/overlay';
 import { installTestApi } from './debug/testApi';
-import { toolDef } from './data/tools';
+import { toolDef, TOOLS, WEAPONS, POTIONS } from './data/tools';
+import type { MenuInfo } from './ui/hud';
+import { HOW, WILD_HINTS } from './data/discover';
+import { itemName, strainPotion, type Item } from './data/items';
+import { STRAINS } from './data/fungi';
+import { SECTIONS } from './data/sections';
+
+function itemIcon(it: Item): string {
+  if (it.kind === 'tool') return TOOLS.find((t) => t.id === it.id)?.icon ?? '?';
+  if (it.kind === 'weapon') return WEAPONS[it.i]?.icon ?? '?';
+  return POTIONS[it.i] ? '🧪' : '?';
+}
 import { roomAt, roomX0, ROOM_W, ROOM_H } from './core/world';
 import { VIEW_H } from './core/config';
 
 installErrorCapture();
+
+/** Everything the menu shows (built only when it opens). */
+function menuInfo(g: Game): MenuInfo {
+  const items: MenuInfo['items'] = [];
+  for (const h of HOW) items.push({ name: itemName(h.item), icon: itemIcon(h.item), found: g.inv.has(h.item), hint: h.hint });
+  for (const st of STRAINS) {
+    const p = strainPotion(st.id);
+    items.push({ name: st.name + ' potion', icon: '🍄', found: g.inv.potions.has(p), hint: WILD_HINTS[st.id] ?? '' });
+  }
+  const mins = Math.floor(g.time / 60);
+  return {
+    sections: SECTIONS.map((s, i) => ({ name: s.name, x0: s.x0, x1: s.x1, visited: g.sections.generated.has(i) })),
+    worldW: SECTIONS[SECTIONS.length - 1]!.x1,
+    playerX: Math.min(SECTIONS[SECTIONS.length - 1]!.x1, g.player.x),
+    money: g.things.money,
+    stars: g.wanted.stars,
+    bribeCost: g.jobs.bribeCost,
+    items,
+    stats: [
+      ['Money', '$ ' + g.things.money],
+      ['Odd jobs done', String(g.jobs.done)],
+      ['Rampages won', String(g.jobs.rampages)],
+      ['Things broken', String(g.stats.breaks)],
+      ['Explosions', String(g.stats.explosions)],
+      ['Creatures killed', String(g.stats.deaths)],
+      ['Times you died', String(g.player.deaths)],
+      ['Cars driven', String(g.vehicle.drives)],
+      ['Time in this world', mins + ' min'],
+    ],
+  };
+}
 
 const params = new URLSearchParams(location.search);
 const manual = params.has('manual');
@@ -71,6 +113,8 @@ export class App {
       mute: (m) => this.audio.setMuted(m),
       diagnostics: (on) => this.diag.setVisible(on),
       chaos: (on) => (this.input.ui.chaosVisible = on),
+      bribe: () => this.game.jobs.bribe(),
+      info: () => menuInfo(this.game),
     });
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const app = this;

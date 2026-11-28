@@ -15,6 +15,7 @@ import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
 import { drawPlayer } from './drawPlayer';
 import { drawBackdrop } from './drawBackdrop';
+import { Textures, texFor } from './textures';
 import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
 import { roomAt } from '../core/world';
@@ -59,7 +60,10 @@ export class Renderer {
     const ctx = canvas.getContext('2d', { alpha: false });
     if (!ctx) throw new Error('Canvas 2D not supported');
     this.ctx = ctx;
+    this.tex = new Textures(ctx);
   }
+  readonly tex: Textures;
+  private vignette: HTMLCanvasElement | null = null;
 
   resize(cssW: number, cssH: number, dpr: number, resScale: number): void {
     this.k = Math.max(0.5, Math.min(dpr, MAX_DPR) * resScale);
@@ -224,6 +228,7 @@ export class Renderer {
       if (!this.hills) this.hills = this.buildHills();
       const off = -(cam.x - cam.halfW) * cam.ppm * 0.25 * this.k;
       ctx.drawImage(this.hills, Math.round(off), Math.round(cam.sy * cam.ppm * this.k * 0.2));
+      this.skyTint(g);
       // the town (behind the ground line)
       drawBackdrop(this, g);
     }
@@ -234,6 +239,8 @@ export class Renderer {
     drawWorldExtras(this, g, 'back');
     for (const z of g.zones) this.drawZoneBack(z);
 
+    // soft contact shadows on the ground (things, people, the wizard)
+    this.shadows(g);
     // objects
     ctx.lineJoin = 'round';
     for (const o of g.objs) if (o.alive) this.drawObj(g, o);
@@ -252,8 +259,9 @@ export class Renderer {
     this.worldXf();
     drawWorldExtras(this, g, 'front');
 
-    // things to find
+    // things to find, rampage skulls, job givers
     drawPickups(this, g);
+    this.drawJobMarks(g);
     // projectiles
     for (const p of g.projs) if (p.alive) this.drawProj(p);
 
@@ -270,6 +278,8 @@ export class Renderer {
     if (g.aimActive) this.drawAim(g);
     if (g.grab && ui.grabFinger.active) this.drawTether(g);
 
+    // night: darkness, then the lights (lamps, windows, fires) glowing through it; and a vignette
+    this.lighting(g);
     // flash
     this.screenXf();
     if (g.flash > 0.01) {
@@ -281,6 +291,7 @@ export class Renderer {
     this.drawPopups(g);
     drawWorldExtras(this, g, 'hud');
     this.drawControls(ui, g);
+    this.drawGameHud(g);
     if (ui.chaosVisible) this.drawChaos(g);
   }
 
@@ -389,6 +400,17 @@ export class Renderer {
     ctx.fillStyle = o.mat.id === 'glass' ? 'rgba(190,232,242,0.72)' : o.fill;
     if (o.mat.id === 'glass' && v[FROZEN]! > 0.3) ctx.fillStyle = 'rgba(220,244,255,0.85)';
     ctx.fill();
+    // the material's texture (grain, speckle, brushing...), turning with the object
+    const tn = texFor(o.mat.id);
+    if (tn && o.radius > 0.1) {
+      const pat = this.tex.pattern(tn, tn === 'plastic' ? 1.6 : 0.9);
+      if (pat) {
+        ctx.globalAlpha = fade * (tn === 'plastic' ? 0.8 : 0.6);
+        ctx.fillStyle = pat;
+        ctx.fill();
+        ctx.globalAlpha = fade;
+      }
+    }
     if (o.fx.charred && v[FIRE]! > 0.04) {
       // glowing embers in the charcoal
       ctx.fillStyle = `rgba(255,120,40,${0.25 + 0.2 * Math.sin(this.t * 6 + o.id)})`;
@@ -398,7 +420,7 @@ export class Renderer {
     ctx.lineWidth = 0.045;
     ctx.stroke(); // same path: one path build per object
     // material details (inside the outline)
-    if (o.radius > 0.12) this.detail(o, s);
+    if (o.radius > 0.12) this.detail(o, s, g);
     // effect overlays in local space
     if (v[FUNGUS]! > 0.02) this.fungusSpots(g, o, s);
     if (v[WET]! > 0.15) {
@@ -421,20 +443,41 @@ export class Renderer {
     if (fade < 1) ctx.globalAlpha = 1;
   }
 
-  private detail(o: Obj, s: number): void {
+  private detail(o: Obj, s: number, g: Game): void {
     const ctx = this.ctx, p = o.poly;
     const r = o.radius * s;
     if (o.tag === 'car') {
       // wheels, windows line, lights (in the body's frame, which is ~2.9 x 0.64)
       const burnt = o.fx.charred;
+      // the cabin's windows
+      ctx.fillStyle = burnt ? '#2a2220' : 'rgba(190,228,242,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(-0.62 * s, 0.14 * s);
+      ctx.lineTo(-0.5 * s, 0.47 * s);
+      ctx.lineTo(0.42 * s, 0.47 * s);
+      ctx.lineTo(0.75 * s, 0.14 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.fillRect(-0.08 * s, 0.14 * s, 0.07 * s, 0.33 * s);
+      if (g.vehicle.car === o) {
+        // the wizard's hat in the window
+        ctx.fillStyle = '#6e5a43';
+        ctx.beginPath();
+        ctx.moveTo(-0.35 * s, 0.2 * s);
+        ctx.lineTo(0.05 * s, 0.2 * s);
+        ctx.lineTo(-0.1 * s, 0.6 * s);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.fillStyle = '#1f1d1c';
       for (const wx of [-0.9, 0.9]) {
         ctx.beginPath();
-        ctx.arc(wx * s, -0.2 * s, 0.27 * s, 0, Math.PI * 2);
+        ctx.arc(wx * s, -0.32 * s, 0.27 * s, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = burnt ? '#3b3330' : '#9aa0a6';
         ctx.beginPath();
-        ctx.arc(wx * s, -0.2 * s, 0.12 * s, 0, Math.PI * 2);
+        ctx.arc(wx * s, -0.32 * s, 0.12 * s, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#1f1d1c';
       }
@@ -1395,6 +1438,166 @@ export class Renderer {
       }
     }
     ctx.globalAlpha = 1;
+  }
+
+  /** Morning / evening glow and night (stars, the moon) over the cached sky. */
+  private skyTint(g: Game): void {
+    const ctx = this.ctx, cam = this.cam, d = g.daylight;
+    this.screenXf();
+    if (d < 0.75) {
+      // dusk / dawn: orange near the horizon, then deep blue
+      const dusk = Math.max(0, 1 - Math.abs(d - 0.45) / 0.3);
+      if (dusk > 0) {
+        ctx.fillStyle = `rgba(255,120,60,${0.28 * dusk})`;
+        ctx.fillRect(0, cam.h * 0.25, cam.w, cam.h * 0.5);
+      }
+      const n = Math.max(0, 0.75 - d) / 0.75;
+      ctx.fillStyle = `rgba(10,16,50,${0.85 * n})`;
+      ctx.fillRect(0, 0, cam.w, cam.h);
+      if (n > 0.4) {
+        ctx.fillStyle = `rgba(255,255,255,${(n - 0.4) * 1.4})`;
+        for (let i = 0; i < 60; i++) {
+          const sx = hash01(i, 500) * cam.w, sy = hash01(i, 501) * cam.h * 0.55;
+          const tw = 0.6 + 0.4 * Math.sin(this.t * 2 + i);
+          ctx.fillRect(sx, sy, 1.5 * tw, 1.5 * tw);
+        }
+        ctx.fillStyle = `rgba(250,246,226,${(n - 0.4) * 1.6})`;
+        ctx.beginPath();
+        ctx.arc(cam.w * 0.18, cam.h * 0.16, cam.h * 0.045, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  private shadows(g: Game): void {
+    const ctx = this.ctx, cam = this.cam, img = this.tex.shadow;
+    this.worldXf();
+    const l = cam.x - cam.halfW - 2, r = cam.x + cam.halfW + 2;
+    const one = (x: number, bottom: number, w: number): void => {
+      if (x < l || x > r) return;
+      const gy = g.terrain.groundAt(x);
+      const h = bottom - gy;
+      if (h > 2.5) return;
+      const k = 1 - h / 2.5;
+      ctx.globalAlpha = 0.55 * k;
+      ctx.drawImage(img, x - w * 0.6, gy - 0.12, w * 1.2, 0.3);
+    };
+    for (const o of g.objs) if (o.alive && o.radius > 0.15) one(o.x, o.y - o.radius * 0.8, o.radius * 2);
+    for (const c of g.creatures.list) if (c.alive) one(c.x, c.y - c.standH, 1.1);
+    if (!g.vehicle.driving) one(g.player.x, g.player.y - 0.75, 0.9);
+    ctx.globalAlpha = 1;
+  }
+
+  /** Day and night: a darkness wash, then additive glows for lamps, lit windows, fires and the staff. */
+  private lighting(g: Game): void {
+    const ctx = this.ctx, cam = this.cam;
+    const dark = 1 - g.daylight;
+    const night = roomAt(cam.x) >= 0 ? 0 : Math.max(0, dark - 0.25) / 0.75; // indoors the lamp is on
+    if (night > 0.02) {
+      this.screenXf();
+      ctx.fillStyle = `rgba(12,18,48,${0.62 * night})`;
+      ctx.fillRect(0, 0, cam.w, cam.h);
+      this.worldXf();
+      ctx.globalCompositeOperation = 'lighter';
+      const l = cam.x - cam.halfW - 4, r = cam.x + cam.halfW + 4;
+      const glow = (img: HTMLCanvasElement, x: number, y: number, rad: number, a: number): void => {
+        if (x < l || x > r) return;
+        ctx.globalAlpha = Math.min(1, a);
+        ctx.drawImage(img, x - rad, y - rad, rad * 2, rad * 2);
+      };
+      for (const it of g.backdrop.items) {
+        if (it.x < l - 10 || it.x > r + 10) continue;
+        if (it.kind === 'lamp' && it.cover > 0) glow(this.tex.glowWarm, it.x, it.base + it.h + 0.1, 3.2, night * 0.9);
+        if (it.fire > 0.3) glow(this.tex.glowFire, it.x, it.base + it.h * 0.6, 3 + it.w * 0.4, it.fire);
+      }
+      for (const o of g.objs) if (o.alive && o.fx.v[FIRE]! > 0.3) glow(this.tex.glowFire, o.x, o.y, 1.2 + o.radius * 2, o.fx.v[FIRE]! * night);
+      if (!g.player.dead) glow(this.tex.glowWarm, g.player.x - g.player.facing * 0.26, g.player.y + 1.3, 1.6, 0.5 * night);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
+    // vignette (cached)
+    this.screenXf();
+    if (!this.vignette || this.vignette.width !== Math.round(cam.w)) {
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(cam.w));
+      c.height = Math.max(1, Math.round(cam.h));
+      const x = c.getContext('2d')!;
+      const gr = x.createRadialGradient(c.width / 2, c.height * 0.55, c.height * 0.45, c.width / 2, c.height * 0.55, c.width * 0.75);
+      gr.addColorStop(0, 'rgba(0,0,0,0)');
+      gr.addColorStop(1, 'rgba(20,10,0,0.28)');
+      x.fillStyle = gr;
+      x.fillRect(0, 0, c.width, c.height);
+      this.vignette = c;
+    }
+    ctx.drawImage(this.vignette, 0, 0, cam.w, cam.h);
+  }
+
+  /** Red skull tokens (rampages) and the '!' over a villager who has a job for you. */
+  private drawJobMarks(g: Game): void {
+    const ctx = this.ctx, cam = this.cam, t = this.t;
+    this.worldXf();
+    for (const tk of g.jobs.tokens) {
+      if (tk.taken || Math.abs(tk.x - cam.x) > cam.halfW + 2) continue;
+      const y = tk.y + Math.sin(t * 3) * 0.1;
+      ctx.fillStyle = 'rgba(255,60,60,' + (0.25 + 0.1 * Math.sin(t * 6)) + ')';
+      ctx.beginPath();
+      ctx.arc(tk.x, y, 0.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f4f1ea';
+      ctx.beginPath();
+      ctx.arc(tk.x, y + 0.06, 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillRect(tk.x - 0.15, y - 0.3, 0.3, 0.18);
+      ctx.fillStyle = '#2b2622';
+      ctx.beginPath();
+      ctx.arc(tk.x - 0.1, y + 0.08, 0.07, 0, Math.PI * 2);
+      ctx.arc(tk.x + 0.1, y + 0.08, 0.07, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const gv = g.jobs.giver;
+    if (gv && gv.alive && Math.abs(gv.x - cam.x) < cam.halfW + 2) {
+      const y = gv.head.y + 0.8 + Math.sin(t * 5) * 0.08;
+      ctx.fillStyle = '#ffd166';
+      ctx.strokeStyle = '#2b2622';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.arc(gv.head.x, y, 0.28, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#2b2622';
+      ctx.fillRect(gv.head.x - 0.04, y - 0.02, 0.08, 0.17);
+      ctx.fillRect(gv.head.x - 0.04, y - 0.14, 0.08, 0.07);
+    }
+  }
+
+  /** Money, the current job, the rampage countdown (screen space, no DOM). */
+  private drawGameHud(g: Game): void {
+    const ctx = this.ctx, cam = this.cam;
+    this.screenXf();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    const line = (txt: string, x: number, y: number, size: number, fill: string): void => {
+      ctx.font = '900 ' + size + 'px system-ui, sans-serif';
+      ctx.lineWidth = Math.max(3, size * 0.22);
+      ctx.strokeStyle = '#2b2622';
+      ctx.strokeText(txt, x, y);
+      ctx.fillStyle = fill;
+      ctx.fillText(txt, x, y);
+    };
+    const m = g.things.money;
+    if (m > 0 || g.things.moneyFlashT > 0) line('$ ' + m, 12, 56, g.things.moneyFlashT > 0 ? 20 : 17, '#ffd34d');
+    const job = g.jobs.active;
+    if (job) {
+      const txt = 'JOB  ' + Math.min(job.target, g.jobs.progress) + '/' + job.target + '  ' + job.text;
+      line(txt.length > 70 ? txt.slice(0, 68) + '…' : txt, 12, 80, 12, '#fff4c2');
+    }
+    if (g.jobs.rampageT > 0) {
+      ctx.textAlign = 'center';
+      line('RAMPAGE  ' + Math.min(20, g.jobs.rampageCount) + '/20   ' + Math.ceil(g.jobs.rampageT) + ' s', cam.w / 2, 58, 18, '#ff6b6b');
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
   }
 
   private drawControls(ui: UiState, g: Game): void {

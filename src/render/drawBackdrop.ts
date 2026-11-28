@@ -17,6 +17,8 @@ import { drawMiniShroom } from './drawGround';
 import { drawMerule } from './drawFungi';
 
 const HAZE = '#cfe3ec';
+/** buildings with brick walls (the others are plastered) */
+const BRICK = new Set(['police', 'tenement', 'warehouse', 'warehouse2', 'barn', 'powerhouse', 'pawnshop', 'fireworks', 'house', 'bank', 'cafe']);
 const LEAF = ['#6ea95a', '#5f9e52', '#7ab565'];
 const P = { x: 0, y: 0 };
 
@@ -209,6 +211,14 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
+  // the wall's texture: brick for the older houses, plaster for the rest
+  const pat = R.tex.pattern(BRICK.has(def.id) ? 'brick' : 'plaster', BRICK.has(def.id) ? 2 : 3);
+  if (pat) {
+    ctx.globalAlpha = 0.9;
+    ctx.fillStyle = pat;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   // roof (gone when burnt / gutted)
   if (gut < 0.55) {
     ctx.fillStyle = tone(def.roofColor, it, haze);
@@ -331,7 +341,8 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
       const bit = r * cols + c <= 30 ? 1 << (r * cols + c) : 0;
       const broken = (it.broken & bit) !== 0 || it.burnt > 0.55;
       const burning = r < fireRows && hash01(it.seed + r, c) < 0.8;
-      const lit = it.elec > 0.2 && Math.sin(t * 37 + c * 3 + r * 5) > 0;
+      // at night many windows are lit (and they flicker with lightning)
+      const lit = it.elec > 0.2 ? Math.sin(t * 37 + c * 3 + r * 5) > 0 : g.daylight < 0.4 && hash01(it.seed + r, c + 7) < 0.55;
       ctx.fillStyle = burning ? (Math.sin(t * 9 + c + r) > 0 ? '#ff9a3c' : '#ffcf5a') : lit ? '#fff4a8' : broken ? '#2a2220' : tone('#a9d0e2', it, 0.2);
       ctx.fillRect(P.x - 0.45, P.y - 0.6, 0.9, 1.2);
       ctx.strokeStyle = trim;

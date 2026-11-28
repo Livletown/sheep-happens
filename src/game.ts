@@ -38,6 +38,8 @@ import { RoomSystem } from './entities/rooms';
 import { WildMushrooms } from './entities/wild';
 import { SectionSystem } from './entities/sections';
 import { Things } from './entities/things';
+import { Jobs } from './entities/jobs';
+import { Vehicle } from './entities/vehicle';
 import { BUILDINGS } from './data/buildings';
 import { roomAt } from './core/world';
 import { WORLD_W, MAX_ROOMS, ROOM_W, ROOM_H, ROOM_EXIT_DX, ROOM_STAIRS_DX, roomX0, regionX0, regionX1 } from './core/world';
@@ -50,6 +52,8 @@ export function initPhysics(): Promise<void> {
   return rapierReady;
 }
 
+/** a whole day and night (s) */
+export const DAY_LEN = 360;
 /** grenade fuse (s) */
 export const GRENADE_FUSE = 1.2;
 /** seconds between two police shouts (all officers share it) */
@@ -90,6 +94,8 @@ export interface Bolt {
 export interface Stats {
   objsCreated: number;
   tinderBlasts: number;
+  /** how many things of each kind (tag) were broken */
+  brokenTags: Record<string, number>;
   objsRemoved: number;
   nanRemoved: number;
   fellCleaned: number;
@@ -136,6 +142,10 @@ export class Game {
   readonly sections: SectionSystem;
   /** gas cylinders, fuel drums, beehives, cash machines... and the money */
   readonly things: Things;
+  /** odd jobs, rampages, bribes */
+  readonly jobs: Jobs;
+  /** the car the wizard drives */
+  readonly vehicle: Vehicle;
   buildsStructures = true;
   groundBody!: RAPIER.RigidBody;
   readonly gases: GasSystem;
@@ -177,10 +187,17 @@ export class Game {
 
   // input
   input = { moveX: 0, jump: false };
+  /** time of day: seconds into a DAY_LEN cycle (starts in the morning) */
+  dayT = DAY_LEN * 0.3;
+  /** 1 at noon, 0 at midnight (smooth) */
+  get daylight(): number {
+    const u = (this.dayT / DAY_LEN) * Math.PI * 2;
+    return Math.max(0, Math.min(1, 0.5 - 0.62 * Math.cos(u)));
+  }
   /** how much fire and acid there is around the wizard (0..1, for the ambient sounds) */
   readonly amb = { fire: 0, acid: 0 };
 
-  stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0, tinderBlasts: 0 };
+  stats: Stats = { objsCreated: 0, objsRemoved: 0, nanRemoved: 0, fellCleaned: 0, breaks: 0, explosions: 0, deaths: 0, spinFixes: 0, creaturesSpawned: 0, creaturesRemoved: 0, maxBodies: 0, tinderBlasts: 0, brokenTags: {} };
 
   private ev = new EffectEvents();
   private mul: PhysMul = { strength: 1, friction: 1, massMul: 1 };
@@ -216,6 +233,8 @@ export class Game {
     this.wild = new WildMushrooms(this);
     this.sections = new SectionSystem(this);
     this.things = new Things(this);
+    this.jobs = new Jobs(this);
+    this.vehicle = new Vehicle(this);
     this.particles.collect = () => this.things.collect();
     this.buildGround();
     this.gases = new GasSystem(this);
@@ -250,18 +269,32 @@ export class Game {
   /** Can the door button be used right now (at a street door, or at a room's exit)? */
   canUseDoor(): boolean {
     if (this.player.dead) return false;
+    if (this.vehicle.driving || this.vehicle.carHere()) return true;
     return roomAt(this.player.x) >= 0 ? this.rooms.atExit(this.player.x) : !!this.doorHere();
   }
   useDoor(): boolean {
     if (!this.canUseDoor()) return false;
+    if (this.vehicle.driving) {
+      this.vehicle.exit();
+      return true;
+    }
+    const car = this.vehicle.carHere();
+    if (car) {
+      this.weapons.triggerUp();
+      if (this.grab) this.grabEnd(0, 0);
+      this.vehicle.enter(car);
+      return true;
+    }
     this.aimActive = false;
     this.weapons.triggerUp();
     if (this.grab) this.grabEnd(0, 0);
     return this.rooms.use();
   }
-  /** What the door button does here ('ENTER', 'EXIT', 'UP', 'DOWN'), or '' if nothing. */
+  /** What the door button does here ('ENTER', 'EXIT', 'UP', 'DOWN', 'DRIVE', 'GET OUT'), or ''. */
   doorLabel(): string {
     if (this.player.dead) return '';
+    if (this.vehicle.driving) return 'GET OUT';
+    if (this.vehicle.carHere()) return 'DRIVE';
     if (roomAt(this.player.x) < 0) return this.doorHere() ? 'ENTER' : '';
     const s = this.rooms.spotAt(this.player.x);
     // in a cave or a mine, "up" goes deeper underground
@@ -533,6 +566,7 @@ export class Game {
   breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number; resetAsh?: boolean } = {}): void {
     if (!o.alive) return;
     this.spill(o);
+    this.stats.brokenTags[o.tag] = (this.stats.brokenTags[o.tag] ?? 0) + 1;
     if (this.things.onBreak(o)) return; // it went off
     // charcoal that has started to turn to ash just crumbles to ash
     if (o.fx.charred && o.fx.ash > 0.3 && !opts.mat) {
@@ -893,6 +927,7 @@ export class Game {
 
   /** false while a no-fire blast (grenade) is being applied */
   blastFire = true;
+  private h2Acc = new WeakMap<Obj, number>();
 
   /** A little grenade: smaller, and it starts no fire (no flames, no embers). */
   grenadeBlast(x: number, y: number): void {
@@ -1488,6 +1523,9 @@ export class Game {
     this.backdrop.tick(dt);
     this.wild.tick(dt);
     this.things.tick(dt);
+    this.jobs.tick(dt);
+    // hiding inside a building cools the police down much faster
+    this.wanted.hiding = roomAt(this.player.x) >= 0;
     this.rooms.tick(dt);
     this.ambience();
     this.ground.tick(dt);
@@ -1536,7 +1574,12 @@ export class Game {
       }
       if (this.fungi.objTick(o, dt)) continue;
       // acid eating metal releases hydrogen
-      if (o.mat.id === 'metal' && v[ACID]! > 0.15 && this.rng.chance(0.06)) this.gases.add('h2', o.x, o.y + o.radius * 0.6, 0.5, 7, 0, v[ACID]! * 0.6);
+      if (o.mat.id === 'metal' && v[ACID]! > 0.15) {
+        // a steady trickle: a puff of hydrogen for every bit of acid the metal soaks up
+        const acc = (this.h2Acc.get(o) ?? 0) + v[ACID]! * dt;
+        if (acc >= 0.25) this.gases.add('h2', o.x, o.y + o.radius * 0.6, 0.5, 7, 0, v[ACID]! * 0.6);
+        this.h2Acc.set(o, acc >= 0.25 ? 0 : acc);
+      }
       if (ev.steam) this.steam(o.x, o.y + o.radius * 0.5);
       if (ev.charred) this.chaos.add(1);
       if (ev.sporeBurst) this.sporeBurst(o.x, o.y, o);
@@ -1836,10 +1879,12 @@ export class Game {
     const dt = DT;
     this.time += dt;
     this.stepCount++;
+    this.dayT = (this.dayT + dt) % DAY_LEN;
     if (this.cooldown > 0) this.cooldown -= dt;
     this.flash = Math.max(0, this.flash - dt * 3);
 
-    this.player.preStep(dt);
+    if (this.vehicle.driving) this.vehicle.step(dt);
+    else this.player.preStep(dt);
     this.creatures.preStep(dt);
     this.stepGrab();
     this.weapons.step(dt);

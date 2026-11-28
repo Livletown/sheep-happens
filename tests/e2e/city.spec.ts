@@ -14,6 +14,7 @@ test('exploring: start with telekinesis only; break the farm toolbox for the ham
   // go to the farm, break the builders' toolbox
   await page.evaluate(() => {
     const s = (window as any).__sheep, g = s.game;
+    g.sections.loadAt(130); // the farm
     const box = g.objs.find((o: any) => o.alive && o.holds && o.holds.id === 'hammer');
     s.teleportPlayer(box.x - 2.5);
   });

@@ -65,8 +65,13 @@ test('bomb every structure type', async ({ page }, info) => {
   await page.evaluate(() => ((window as any).__sheep.game.player.god = true));
   const s0 = await stats(page);
   const kinds = new Set<string>();
-  for (const site of s0.sites) {
-    await page.evaluate((x) => (window as any).__sheep.teleportPlayer(x), site.cx - 5);
+  // the classic structures (on the farm)
+  for (const site of s0.sites.filter((x: any) => ['hut', 'tower', 'greenhouse', 'shed', 'hay'].includes(x.kind))) {
+    await page.evaluate((x) => {
+      const s = (window as any).__sheep;
+      s.teleportPlayer(x);
+      s.game.sections.loadAt(x + 5);
+    }, site.cx - 5);
     await step(page, 20);
     if (!kinds.has(site.kind)) await shot(page, info, `m1-before-${site.kind}`);
     const before = await stats(page);

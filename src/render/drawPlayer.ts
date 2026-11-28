@@ -17,6 +17,7 @@ const OUT = '#2b2622';
 export function drawPlayer(R: Renderer, g: Game, t: number): void {
   const ctx = R.ctx;
   const p = g.player;
+  if (g.vehicle.driving) return;
   const f = p.facing;
   const sq = p.squash; // +: squashed, -: stretched
   const sx = 1 + sq * 0.5, sy = 1 - sq * 0.5;

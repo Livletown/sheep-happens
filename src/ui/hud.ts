@@ -14,7 +14,23 @@ export interface HudHandlers {
   mute(m: boolean): void;
   diagnostics(on: boolean): void;
   chaos(on: boolean): void;
+  /** what the menu shows (asked only when it opens / a tab is picked) */
+  info(): MenuInfo;
+  bribe(): boolean;
 }
+
+export interface MenuInfo {
+  sections: { name: string; x0: number; x1: number; visited: boolean }[];
+  worldW: number;
+  playerX: number;
+  money: number;
+  stars: number;
+  bribeCost: number;
+  items: { name: string; icon: string; found: boolean; hint: string }[];
+  stats: [string, string][];
+}
+
+type Tab = 'map' | 'collection' | 'stats' | 'settings';
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement, text = ''): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -145,36 +161,55 @@ export class Hud {
     onTap(pause, () => this.setPaused(!this.state.paused));
 
     this.panel = el('div', 'panel hidden', this.root);
-    const card = el('div', 'card', this.panel);
-    el('div', 'title', card, 'The Mushroomer');
-    const resume = el('button', 'pbtn primary', card, 'Resume');
+    const card = el('div', 'card menu', this.panel);
+    const head = el('div', 'mhead', card);
+    el('div', 'title', head, '🍄 The Mushroomer');
+    this.moneyEl = el('div', 'mmoney', head, '');
+    const resume = el('button', 'pbtn primary big', card, '▶  Resume');
     onTap(resume, () => this.setPaused(false));
-    const reset = el('button', 'pbtn', card, 'Reset world');
+    this.bribeBtn = el('button', 'pbtn bribe hidden', card, '');
+    onTap(this.bribeBtn, () => {
+      if (this.h.bribe()) this.refreshMenu();
+    });
+    const tabs = el('div', 'tabs', card);
+    for (const [id, label] of [['map', '🗺 Map'], ['collection', '🎒 Collection'], ['stats', '📊 Stats'], ['settings', '⚙ Settings']] as const) {
+      const b = el('button', 'tab', tabs, label);
+      b.dataset.tab = id;
+      onTap(b, () => this.showTab(id));
+      this.tabBtns.set(id, b);
+    }
+    this.mapPane = el('div', 'pane map', card);
+    this.collectionPane = el('div', 'pane collection hidden', card);
+    this.statsPane = el('div', 'pane stats hidden', card);
+    const settings = el('div', 'pane settings hidden', card);
+    this.settingsPane = settings;
+    const reset = el('button', 'pbtn', settings, 'Reset world');
     reset.dataset.action = 'reset';
     onTap(reset, () => {
       this.h.reset();
       this.setPaused(false);
     });
-    this.muteBtn = el('button', 'pbtn', card, 'Sound: on');
+    this.muteBtn = el('button', 'pbtn', settings, 'Sound: on');
     onTap(this.muteBtn, () => {
       this.state.muted = !this.state.muted;
       this.muteBtn.textContent = this.state.muted ? 'Sound: off' : 'Sound: on';
       this.h.mute(this.state.muted);
     });
-    this.diagBtn = el('button', 'pbtn', card, 'Diagnostics: off');
+    this.diagBtn = el('button', 'pbtn', settings, 'Diagnostics: off');
     this.diagBtn.dataset.action = 'diag';
     onTap(this.diagBtn, () => {
       this.state.diag = !this.state.diag;
       this.diagBtn.textContent = this.state.diag ? 'Diagnostics: on' : 'Diagnostics: off';
       this.h.diagnostics(this.state.diag);
     });
-    this.chaosBtn = el('button', 'pbtn', card, 'Chaos meter: on');
+    this.chaosBtn = el('button', 'pbtn', settings, 'Chaos meter: on');
     onTap(this.chaosBtn, () => {
       this.state.chaos = !this.state.chaos;
       this.chaosBtn.textContent = this.state.chaos ? 'Chaos meter: on' : 'Chaos meter: off';
       this.h.chaos(this.state.chaos);
     });
-    el('div', 'hint', card, 'Bottom-left: run · ⤴ jump · anywhere else: use tool (left or right of you)');
+    el('div', 'hint', settings, 'Bottom-left: run · ⤴ jump · 🚪 doors, stairs, cars · anywhere else: use your tool (left or right of you)');
+    this.showTab('map');
 
     const rot = el('div', 'rotate', this.root);
     el('div', 'phone', rot);
@@ -264,6 +299,63 @@ export class Hud {
     this.state.paused = p;
     this.panel.classList.toggle('hidden', !p);
     this.h.pause(p);
+    if (p) this.refreshMenu();
+  }
+
+  private tabBtns = new Map<Tab, HTMLButtonElement>();
+  private mapPane!: HTMLElement;
+  private collectionPane!: HTMLElement;
+  private statsPane!: HTMLElement;
+  private settingsPane!: HTMLElement;
+  private moneyEl!: HTMLElement;
+  private bribeBtn!: HTMLButtonElement;
+  private tab: Tab = 'map';
+
+  showTab(t: Tab): void {
+    this.tab = t;
+    for (const [id, b] of this.tabBtns) b.classList.toggle('active', id === t);
+    this.mapPane.classList.toggle('hidden', t !== 'map');
+    this.collectionPane.classList.toggle('hidden', t !== 'collection');
+    this.statsPane.classList.toggle('hidden', t !== 'stats');
+    this.settingsPane.classList.toggle('hidden', t !== 'settings');
+    if (this.state.paused) this.refreshMenu();
+  }
+
+  /** Rebuild the menu's contents (only when it is opened or a tab is picked). */
+  private refreshMenu(): void {
+    const info = this.h.info();
+    this.moneyEl.textContent = '$ ' + info.money + (info.stars > 0 ? '   ' + '★'.repeat(info.stars) : '');
+    this.bribeBtn.classList.toggle('hidden', info.stars === 0);
+    this.bribeBtn.textContent = '🤝 Bribe the police ($' + info.bribeCost + ')';
+    this.bribeBtn.classList.toggle('disabled', info.money < info.bribeCost);
+    if (this.tab === 'map') {
+      this.mapPane.textContent = '';
+      const strip = el('div', 'mapstrip', this.mapPane);
+      for (const sec of info.sections) {
+        const d = el('div', 'msec' + (sec.visited ? ' visited' : ''), strip, sec.visited ? sec.name : '???');
+        d.style.flexGrow = String(sec.x1 - sec.x0);
+      }
+      const me = el('div', 'mme', strip, '🧙');
+      me.style.left = (100 * info.playerX) / info.worldW + '%';
+      el('div', 'hint', this.mapPane, 'The street goes on for 800 m. Places you have not visited yet are marked ???');
+    } else if (this.tab === 'collection') {
+      this.collectionPane.textContent = '';
+      const n = info.items.filter((i) => i.found).length;
+      el('div', 'hint', this.collectionPane, n + ' / ' + info.items.length + ' found');
+      const grid = el('div', 'cgrid', this.collectionPane);
+      for (const it of info.items) {
+        const c = el('div', 'citem' + (it.found ? ' found' : ''), grid);
+        el('div', 'cicon', c, it.found ? it.icon : '?');
+        el('div', 'cname', c, it.found ? it.name : it.hint);
+      }
+    } else if (this.tab === 'stats') {
+      this.statsPane.textContent = '';
+      const tbl = el('div', 'stbl', this.statsPane);
+      for (const [k, v] of info.stats) {
+        el('div', 'sk', tbl, k);
+        el('div', 'sv', tbl, v);
+      }
+    }
   }
 
   hideStart(): void {
