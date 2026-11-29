@@ -384,7 +384,7 @@ export class Player {
 
   respawn(at?: number): void {
     const x0 = at ?? this.x;
-    const fx0 = Number.isFinite(x0) ? x0 : this.g.terrain.spawnX;
+    const fx0 = Number.isFinite(x0) ? x0 : this.g.spawnX;
     const x = clamp(fx0, regionX0(fx0) + 1.5, regionX1(fx0) - 1.5);
     const y = this.g.terrain.groundAt(x) + (at === undefined ? 3 : 1.3);
     this.body.setTranslation({ x, y }, true);

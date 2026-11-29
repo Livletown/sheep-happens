@@ -21,7 +21,7 @@ export interface PieceSpec {
 
 export type StructureKind = 'hut' | 'tower' | 'greenhouse' | 'shed' | 'hay' | 'fence' | 'crates' | 'tnt' | 'quarry' | 'car' | 'bins' | 'bushes' | 'booth'
   | 'logpile' | 'hive' | 'boulders' | 'minecart' | 'explosives' | 'gastanks' | 'fuel' | 'containers' | 'toilets'
-  | 'garden' | 'piano' | 'melons' | 'atms' | 'statue' | 'swordstone' | 'freezer';
+  | 'garden' | 'piano' | 'melons' | 'atms' | 'statue' | 'swordstone' | 'freezer' | 'firetruck' | 'dozerpark';
 
 /** what stands in the town's street / in the farmland */
 export const TOWN_KINDS: readonly StructureKind[] = ['car', 'bins', 'bushes', 'booth'];
@@ -152,6 +152,19 @@ export const STRUCTURES: Record<StructureKind, StructureDef> = {
       const t = crate(out, cx, gy);
       crate(out, cx - 0.42, t);
       crate(out, cx + 0.9, gy, 0.6);
+    },
+  },
+  // the fire truck in front of the fire station, the bulldozer at the builders' yard
+  firetruck: {
+    width: 7.2,
+    build(cx, gy, _rng, out) {
+      out.push({ mat: 'carbody', poly: rectPoly(6.4, 2.0), x: cx, y: gy + 1.03, tag: 'truck' });
+    },
+  },
+  dozerpark: {
+    width: 5.2,
+    build(cx, gy, _rng, out) {
+      out.push({ mat: 'carbody', poly: rectPoly(4.4, 2.3), x: cx, y: gy + 1.18, tag: 'dozer' });
     },
   },
   // the sword in the stone (forest): only a sledgehammer (or a blast) cracks it

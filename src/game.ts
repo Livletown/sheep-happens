@@ -87,6 +87,8 @@ export interface GameOptions {
   structures?: boolean;
   /** exploration mode: start with telekinesis only and find the rest (the app); tests get everything */
   explore?: boolean;
+  /** where the wizard starts (the app: the middle of the map; tests: the old town) */
+  spawnX?: number;
   /** showers and storms come on their own (the app, the soak test); off by default for tests */
   weather?: boolean;
 }
@@ -302,7 +304,8 @@ export class Game {
       if (e.kind === 'obj') this.floodNb.push(e);
       else if (e.kind === 'cpart') this.floodNb.push(e.creature);
     };
-    this.player = new Player(this, this.terrain.spawnX, this.terrain.groundAt(this.terrain.spawnX) + 1.2);
+    this.spawnX = this.findSpawn(opts.spawnX ?? this.terrain.spawnX);
+    this.player = new Player(this, this.spawnX, this.terrain.groundAt(this.spawnX) + 1.2);
     this.creatures = new CreatureSystem(this);
     // the street is streamed: only the sections near the wizard exist (entities/sections.ts)
     this.buildsStructures = opts.structures !== false;
@@ -312,6 +315,22 @@ export class Game {
     }
     this.sections.init(this.player.x);
     if (opts.explore) this.tool = 'hand';
+  }
+
+  /** where the wizard starts (and comes back to if he falls out of the world) */
+  spawnX = 7;
+
+  /** A flat spot near x with nothing built on it. */
+  private findSpawn(x: number): number {
+    const t = this.terrain;
+    for (let d = 0; d < 120; d++) {
+      const cx = x + (d % 2 ? 1 : -1) * Math.ceil(d / 2) * 0.5;
+      if (cx < 3 || cx > ARENA_W - 3) continue;
+      if (t.sites.some((st) => cx > st.x0 - 2 && cx < st.x1 + 2)) continue;
+      if (Math.abs(t.slopeAt(cx)) > 0.15 || Math.abs(t.groundAt(cx - 1.5) - t.groundAt(cx + 1.5)) > 0.4) continue;
+      return cx;
+    }
+    return x;
   }
 
   // ---------------------------------------------------------------- doors, exploration
@@ -373,6 +392,8 @@ export class Game {
     if (this.stealth.bin) return 'GET OUT';
     if (roomAt(this.player.x) === PRISON_ROOM) return this.prison.atExit(this.player.x) ? 'ESCAPE' : '';
     if (this.vehicle.driving) return 'GET OUT';
+    // standing at a building's door: going in wins over a car parked in front of it
+    if (roomAt(this.player.x) < 0 && this.doorHere()) return 'ENTER';
     if (this.vehicle.carHere()) return 'DRIVE';
     if (this.supplies.shopHere()) return 'BUY';
     const base = this.roomLabel();
@@ -422,16 +443,15 @@ export class Game {
     const h = this.terrain.heights;
     const ground: Ent = { kind: 'ground' };
     const grp = groups(G_GROUND, 0xffff);
-    for (let i = 0; i < h.length - 1; i++) {
-      const x0 = i * RES, x1 = (i + 1) * RES;
-      if (x0 > ARENA_W + 1) break; // interiors get one floor box per room (below)
-      const pts = new Float32Array([x0, h[i]!, x1, h[i + 1]!, x1, -6, x0, -6]);
-      const d = RAPIER.ColliderDesc.convexHull(pts);
-      if (!d) continue;
-      d.setFriction(0.9).setRestitution(0.05).setCollisionGroups(grp);
-      const c = this.world.createCollider(d, body);
-      this.owner.set(c.handle, ground);
-    }
+    // the street's ground: ONE heightfield collider (it used to be one convex piece per 0.5 m:
+    // ~1600 colliders that cost the broad phase every step, with seams that cars caught on)
+    const n = Math.min(h.length, Math.floor((ARENA_W + 1) / RES) + 2);
+    const hs = new Float32Array(n);
+    for (let i = 0; i < n; i++) hs[i] = h[i]!;
+    const width = (n - 1) * RES;
+    const hf = RAPIER.ColliderDesc.heightfield(hs, { x: width, y: 1 }).setTranslation(width / 2, 0).setFriction(0.9).setRestitution(0.05).setCollisionGroups(grp);
+    const hc = this.world.createCollider(hf, body);
+    this.owner.set(hc.handle, ground);
     // invisible walls
     for (const wx of [-0.5, ARENA_W + 0.5]) {
       const d = RAPIER.ColliderDesc.cuboid(0.5, WALL_H).setTranslation(wx, WALL_H - 8).setCollisionGroups(grp).setFriction(0.2);
@@ -1259,10 +1279,15 @@ export class Game {
     if (Math.hypot(this.aimX, this.aimY) < 0.35 || this.cooldown > 0) return false;
     const v = throwVelocity(this.aimX, this.aimY, SCRATCH2);
     const h = this.hand(SCRATCH);
+    if ((this.tool === 'bomb' || this.tool === 'grenade') && !this.inv.useThrown(this.tool)) {
+      this.popups.add('No ' + this.tool + 's left!', this.player.x, this.player.y + 1.8, '#ff9a8a', 0.8, 1.4, 'empty');
+      this.supplies.shopHint(this.tool + 's');
+      return false;
+    }
     if (this.tool === 'bomb') this.throwBomb(h.x, h.y, v.x, v.y);
     else if (this.tool === 'grenade') this.throwGrenade(h.x, h.y, v.x, v.y);
     else if (this.tool === 'nuke') this.throwNuke(h.x, h.y, v.x, v.y);
-    else if (this.tool === 'potion') {
+    else if (this.tool === 'potion' || this.tool === 'spore') {
       if (!this.inv.usePotion(this.potion)) {
         this.potionEmpty(this.potion);
         return false;

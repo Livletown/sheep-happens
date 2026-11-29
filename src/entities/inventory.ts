@@ -17,7 +17,12 @@ import type { Item, KeyId, TrapKind } from '../data/items';
 export const POTION_CHARGES = 10;
 /** mushroom power: maximum, and what one spore throw costs */
 export const POWER_MAX = 100;
-export const SPORE_COST = 25;
+export const SPORE_COST = 34;
+/** bombs and grenades: how many come with the find, a pack at the pawn shop, its price */
+export const THROWN = {
+  bomb: { start: 4, pack: 3, price: 60 },
+  grenade: { start: 5, pack: 4, price: 40 },
+} as const;
 /** ammunition: what a newly found gun comes with, what a pack holds, what it costs ($), the most you can carry */
 export const AMMO = [
   { start: 0, pack: 0, price: 0, max: 0 }, // sword: none needed
@@ -46,6 +51,9 @@ export class Inventory {
   readonly foundAt: (number | null)[] = POTIONS.map(() => null);
   readonly traps: Record<TrapKind, number> = { tnt: 0, c4: 0, bear: 0 };
   trapKind: TrapKind = 'tnt';
+  /** bombs and grenades left */
+  bombs = 0;
+  grenades = 0;
   /** mushroom power */
   power = 0;
   version = 0;
@@ -71,6 +79,7 @@ export class Inventory {
     this.ammo.forEach((_, i) => (this.ammo[i] = AMMO[i]?.max ?? 0));
     this.charges.fill(POTION_CHARGES);
     this.traps.tnt = this.traps.c4 = this.traps.bear = 9;
+    this.bombs = this.grenades = 9;
     this.power = POWER_MAX;
     this.infinite = true;
     this.version++;
@@ -97,6 +106,8 @@ export class Inventory {
     if (it.kind === 'tool') {
       this.tools.add(it.id);
       if (it.id === 'trap') for (const k of ['tnt', 'c4', 'bear'] as const) this.traps[k] += TRAP_KIT[k].start;
+      if (it.id === 'bomb') this.bombs += THROWN.bomb.start;
+      if (it.id === 'grenade') this.grenades += THROWN.grenade.start;
     } else if (it.kind === 'weapon') {
       this.weapons.add(it.i);
       this.ammo[it.i] = Math.max(this.ammo[it.i]!, AMMO[it.i]?.start ?? 0);
@@ -116,7 +127,8 @@ export class Inventory {
   /** Can this top-bar tool be used at all? (potion / weapons need at least one found) */
   toolAvailable(t: ToolId): boolean {
     if (this.locked && t !== 'hand') return false;
-    if (t === 'potion') return this.potions.size > 0;
+    if (t === 'potion') return [...this.potions].some((i) => !POTIONS[i]?.fungal);
+    if (t === 'spore') return [...this.potions].some((i) => POTIONS[i]?.fungal);
     if (t === 'weapon') return this.weapons.size > 0;
     return this.tools.has(t);
   }
@@ -141,6 +153,20 @@ export class Inventory {
     }
     if (this.charges[i]! <= 0) return false;
     this.charges[i]!--;
+    return true;
+  }
+
+  /** One bomb / grenade thrown: false when there are none left. */
+  useThrown(k: 'bomb' | 'grenade'): boolean {
+    if (this.infinite) return true;
+    if (k === 'bomb') {
+      if (this.bombs <= 0) return false;
+      this.bombs--;
+    } else {
+      if (this.grenades <= 0) return false;
+      this.grenades--;
+    }
+    this.version++;
     return true;
   }
 

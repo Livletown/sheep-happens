@@ -596,7 +596,8 @@ export class CreatureSystem {
 
   get civilians(): number {
     let n = 0;
-    for (const c of this.list) if (c.alive && c.type !== 'police') n++;
+    // the street's people (not the police, the workers or the people who live in rooms)
+    for (const c of this.list) if (c.alive && c.type !== 'police' && !isWorker(c.type) && !c.stationed) n++;
     return n;
   }
   get cops(): number {

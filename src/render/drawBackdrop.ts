@@ -365,7 +365,7 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
   }
   // ground floor: a door + shop window and sign, or a plain door
   const dx = it.room >= 0 ? it.doorX : it.x;
-  const gy = g.terrain.groundAt(Math.max(0, Math.min(100, dx)));
+  const gy = g.terrain.groundAt(dx);
   ctx.fillStyle = it.burnt > 0.6 ? '#1d1714' : tone(it.room >= 0 ? '#6b4a2e' : '#7d6a58', it, 0.15);
   ctx.fillRect(dx - 0.65, gy - 0.1, 1.3, 2.25);
   ctx.strokeStyle = doorLit ? '#ffe066' : trim;
@@ -375,6 +375,47 @@ function drawBuilding(R: Renderer, g: Game, it: BackItem, doorLit: boolean): voi
   ctx.beginPath();
   ctx.arc(dx + 0.4, gy + 1, 0.07, 0, Math.PI * 2);
   ctx.fill();
+  if (it.room < 0 && def.sign) {
+    // the workers' buildings: a sign; the fire station has its big red garage doors
+    if (it.bid === 'firestation') {
+      for (const s2 of [-1, 1]) {
+        const gx = it.x + s2 * Math.min(2.2, it.w * 0.22);
+        ctx.fillStyle = it.burnt > 0.6 ? '#1d1714' : tone('#c62828', it, 0.12);
+        ctx.fillRect(gx - 1.4, gy - 0.1, 2.8, 3.2);
+        ctx.strokeStyle = '#7f1d1d';
+        ctx.lineWidth = 0.06;
+        ctx.beginPath();
+        for (let y = gy + 0.3; y < gy + 3; y += 0.4) {
+          ctx.moveTo(gx - 1.35, y);
+          ctx.lineTo(gx + 1.35, y);
+        }
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(190,230,245,0.8)';
+        ctx.fillRect(gx - 1.1, gy + 2.2, 2.2, 0.5);
+      }
+    }
+    ctx.fillStyle = it.burnt > 0.5 ? '#2b2420' : tone(def.signColor, it, 0.1);
+    const sw = Math.min(it.w - 0.6, 0.42 * def.sign.length + 0.8);
+    const sy = it.bid === 'firestation' ? gy + 3.4 : gy + 2.3;
+    ctx.fillRect(it.x - sw / 2, sy, sw, 0.62);
+    worldText(R, def.sign, it.x, sy + 0.31, 0.42, it.burnt > 0.5 ? '#6b5a50' : '#fffaf0');
+    R.xfWorld();
+  }
+  // the builder's scaffolding on the building he is repairing
+  if (g.workers.target === it) {
+    ctx.strokeStyle = '#8b5e34';
+    ctx.lineWidth = 0.1;
+    ctx.beginPath();
+    for (let x = x0 + 0.3; x <= x1 - 0.2; x += 1.6) {
+      ctx.moveTo(x, it.base);
+      ctx.lineTo(x, Math.min(top, it.base + 7));
+    }
+    for (let y = it.base + 1.5; y < Math.min(top, it.base + 7); y += 1.6) {
+      ctx.moveTo(x0 + 0.2, y);
+      ctx.lineTo(x1 - 0.2, y);
+    }
+    ctx.stroke();
+  }
   if (it.room >= 0) {
     // shop windows either side of the door
     for (const s of [-1, 1]) {
@@ -874,4 +915,27 @@ function drawFence(R: Renderer, it: BackItem): void {
     ctx.fillRect(x0 - 0.1, b + it.h * 0.75, it.w + 0.2, 0.09);
   }
   if (it.fire > 0.3) R.flame(it.x, b + 0.3, 0.4, 0.6 + it.fire, it.seed);
+}
+
+/**
+ * The windows of a building that are lit at night (the same choice as when they are drawn):
+ * the night veil gets a soft hole of light at each of them.
+ */
+export function litWindows(g: Game, it: BackItem, t: number, out: (x: number, y: number) => void): void {
+  if (it.layer !== 'far' || it.kind !== 'building') return;
+  const def = BUILDINGS[it.bid ?? 'townhouse'];
+  if (def.roof === 'rock' || def.roof === 'crane' || def.roof === 'dome' || it.burnt > 0.55) return;
+  const gut = Math.max(it.burnt, Math.min(1, it.damage) * 0.7);
+  const top = it.base + it.h * (1 - (1 - SHELL_MIN) * gut) * (1 - it.rot * 0.05);
+  const { cols, rows } = windowGrid(it);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      windowPos(it, c, r, P);
+      if (P.y + 0.7 > top - 0.2) continue;
+      const bit = r * cols + c <= 30 ? 1 << (r * cols + c) : 0;
+      if ((it.broken & bit) !== 0) continue;
+      const lit = it.elec > 0.2 ? Math.sin(t * 37 + c * 3 + r * 5) > 0 : g.daylight < 0.4 && hash01(it.seed + r, c + 7) < 0.55;
+      if (lit) out(P.x, P.y);
+    }
+  }
 }

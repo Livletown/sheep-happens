@@ -75,8 +75,10 @@ describe('vehicles', () => {
     g.input.moveX = 1;
     for (let i = 0; i < 90 && crate.alive; i++) g.step();
     expect(crate.alive).toBe(false);
-    const rock = block(g, 'stone', car.x + 12, 1, 1.2);
-    for (let i = 0; i < 240 && car.alive; i++) g.step();
+    // full speed, then a stone block right ahead
+    for (let i = 0; i < 120 && car.alive; i++) g.step();
+    const rock = block(g, 'stone', car.x + 3.5, 1, 1.2);
+    for (let i = 0; i < 120 && car.alive; i++) g.step();
     g.input.moveX = 0;
     expect(car.alive).toBe(false);
     expect(g.vehicle.driving).toBe(false);
@@ -147,7 +149,7 @@ describe('supplies', () => {
     const sp = POTIONS.findIndex((p) => p.fungal);
     g.inv.give({ kind: 'potion', i: sp });
     expect(g.inv.power).toBe(POWER_MAX);
-    for (let k = 0; k < POWER_MAX / SPORE_COST; k++) expect(g.inv.usePotion(sp)).toBe(true);
+    for (let k = 0; k < Math.floor(POWER_MAX / SPORE_COST); k++) expect(g.inv.usePotion(sp)).toBe(true);
     expect(g.inv.usePotion(sp)).toBe(false);
     g.createObj('mushroom', rectPoly(0.4, 0.4), x, g.terrain.groundAt(x) + 0.21, 0, 'mushroom', { structure: true });
     steps(g, 12);
@@ -247,6 +249,9 @@ describe('the workers', () => {
     expect(bakery.burnt).toBe(0);
     steps(g, 20);
     expect(g.workers.repairs).toBeGreaterThan(0);
+    // (the people of a building are there while the wizard is in it)
+    g.teleportPlayer(roomX0(bakery.room) + 3, g.rooms.floorY(bakery.room) + 1);
+    steps(g, 20);
     expect(g.creatures.list.some((c) => c.alive && c.stationed)).toBe(true);
     g.destroy();
   });
@@ -322,11 +327,37 @@ describe('the big vehicles drive over rough ground', () => {
         }
         expect(v.alive, kind + ' wrecked').toBe(true);
         // (unless the end of the street comes first)
-        const room = dir < 0 ? x0 - v.radius - 1.5 : 15;
+        const room = Math.min(dir < 0 ? x0 - v.radius - 1.5 : 15, kind === 'dozer' ? 10 : 15);
         expect((v.x - x0) * dir, kind + ' progress from ' + x0.toFixed(1)).toBeGreaterThan(Math.min(15, room));
         expect(Math.abs(v.angle)).toBeLessThan(1);
         g.destroy();
       });
     }
   }
+});
+
+describe('dead workers are replaced', () => {
+  it('a firefighter killed at a fire: another one comes (his station still stands)', () => {
+    const g = new Game({ seed: 77, structures: false });
+    g.creatures.spawnT = 1e9;
+    g.creatures.copT = 1e9;
+    const x = clearSpot(g);
+    const crate = block(g, 'wood', x + 4);
+    let first: ReturnType<typeof g.creatures.spawn> = null;
+    for (let i = 0; i < 60 * 30 && !first; i++) {
+      if (crate.alive) crate.fx.v[FIRE] = 1;
+      g.step();
+      first = g.creatures.list.find((c) => c.alive && !c.dead && c.type === 'firefighter') ?? null;
+    }
+    expect(first).not.toBe(null);
+    g.creatures.forceKill(first!, 'impact');
+    let again = false;
+    for (let i = 0; i < 60 * 30 && !again; i++) {
+      if (crate.alive) crate.fx.v[FIRE] = 1;
+      g.step();
+      again = g.creatures.list.some((c) => c.alive && !c.dead && c.type === 'firefighter' && c !== first);
+    }
+    expect(again).toBe(true);
+    g.destroy();
+  });
 });

@@ -432,7 +432,7 @@ function drawTool(R: Renderer, g: Game, hx: number, hyy: number, ax: number, ay:
     ctx.fill();
     return;
   }
-  if (g.tool === 'potion') {
+  if (g.tool === 'potion' || g.tool === 'spore') {
     if (g.cooldown > 0) return;
     const def = potionFor(g.potion);
     ctx.fillStyle = def.color;

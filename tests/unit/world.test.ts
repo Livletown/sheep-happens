@@ -95,7 +95,7 @@ describe('bombs and fracture in the world', () => {
     const g = new Game({ seed: 11, creatures: false });
     const seen = new Set<string>();
     for (const s of g.terrain.sites) {
-      if (seen.has(s.kind)) continue; // one of each kind
+      if (seen.has(s.kind) || s.kind === 'firetruck' || s.kind === 'dozerpark') continue; // one of each kind (not the parked vehicles: built to last)
       seen.add(s.kind);
       g.teleportPlayer(s.cx - 9, g.terrain.groundAt(s.cx - 9) + 1);
       g.sections.loadAt(s.cx);

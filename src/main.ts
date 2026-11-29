@@ -24,7 +24,7 @@ function itemIcon(it: Item): string {
   return POTIONS[it.i] ? (POTIONS[it.i]!.fungal ? '🍄' : '🧪') : '?';
 }
 import { roomAt, roomX0, ROOM_W, ROOM_H } from './core/world';
-import { VIEW_H } from './core/config';
+import { VIEW_H, ARENA_W } from './core/config';
 
 installErrorCapture();
 
@@ -160,7 +160,7 @@ export class App {
   newGame(seed: number): void {
     const keepTool = this.game ? { tool: this.game.tool, potion: this.game.potion, weapon: this.game.weapons.weapon } : null;
     if (this.game) this.game.destroy();
-    this.game = new Game({ seed, quality: this.quality, explore: !unlockAll, weather: true });
+    this.game = new Game({ seed, quality: this.quality, explore: !unlockAll, weather: true, spawnX: ARENA_W / 2 });
     if (keepTool && this.game.inv.toolAvailable(keepTool.tool)) {
       this.game.tool = keepTool.tool;
       if (this.game.inv.potions.has(keepTool.potion)) this.game.potion = keepTool.potion;

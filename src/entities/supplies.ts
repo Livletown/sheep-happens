@@ -7,17 +7,17 @@ import { roomAt, roomX0 } from '../core/world';
 import { POTIONS, WEAPONS } from '../data/tools';
 import { sectionAt } from '../data/sections';
 import { TRAP_NAMES, type Item } from '../data/items';
-import { AMMO, TRAP_KIT, POTION_CHARGES, POWER_MAX } from './inventory';
+import { AMMO, TRAP_KIT, THROWN, POTION_CHARGES, POWER_MAX } from './inventory';
 import { color, P_SPORE } from '../fx/particles';
 import type { Game } from '../game';
 
 /** how close to where a potion was found the wizard must stand to refill it (m) */
 export const REFILL_R = 4;
 /** mushroom power per second on mycelium / lush grass, in the woods, at night; per eaten mushroom */
-export const POWER_GROUND = 6;
-export const POWER_WOODS = 1.5;
-export const POWER_NIGHT = 0.5;
-export const POWER_EAT = 30;
+export const POWER_GROUND = 2;
+export const POWER_WOODS = 0.3;
+export const POWER_NIGHT = 0.15;
+export const POWER_EAT = 15;
 /** the pawn shop's counter (from the room's left wall) */
 export const SHOP_DX = 7.5;
 
@@ -83,6 +83,10 @@ export class Supplies {
       const k = inv.trapKind, t = TRAP_KIT[k];
       return { what: t.pack + ' × ' + TRAP_NAMES[k], price: t.price, give: () => (inv.traps[k] += t.pack) };
     }
+    if ((g.tool === 'bomb' || g.tool === 'grenade') && inv.tools.has(g.tool)) {
+      const k = g.tool, t = THROWN[k];
+      return { what: t.pack + (k === 'bomb' ? ' bombs' : ' grenades'), price: t.price, give: () => (k === 'bomb' ? (inv.bombs += t.pack) : (inv.grenades += t.pack)) };
+    }
     const w = g.weapons.weapon;
     const a = AMMO[w];
     if (g.tool === 'weapon' && inv.weapons.has(w) && a && a.max > 0) {
@@ -96,7 +100,7 @@ export class Supplies {
     const g = this.g, p = g.player;
     const o = this.offer();
     if (!o) {
-      g.dialog.say('The pawnbroker', 'Ammunition for your guns, traps for your... hobbies. Hold up the weapon or the trap you want, then BUY.');
+      g.dialog.say('The pawnbroker', 'Ammunition for your guns, bombs, grenades, traps for your... hobbies. Hold up what you want (pick it in the tool bar), then BUY.');
       return;
     }
     if (g.things.money < o.price) {
@@ -109,6 +113,15 @@ export class Supplies {
     this.bought++;
     g.popups.add('Bought ' + o.what + ' (-$' + o.price + ')', p.x, p.y + 1.8, '#ffd166', 0.8, 1.6, 'buy');
     g.sound('kaching', p.x, 0.8);
+  }
+
+  private shopHintT = -99;
+  /** Out of something the pawn shop sells: where to get more. */
+  shopHint(what: string): void {
+    const g = this.g;
+    if (g.time - this.shopHintT < 30) return;
+    this.shopHintT = g.time;
+    g.dialog.say('🛒 Out of ' + what, 'The pawn shop in the Sleepy Suburbs sells more: walk to its counter, hold up what you want and press BUY. (Policemen and ammo boxes drop ammunition too.)');
   }
 
   /** Ammunition for one of the wizard's guns (or the pistol): a box, a dead policeman. */

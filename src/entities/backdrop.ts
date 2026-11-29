@@ -15,6 +15,7 @@ import { Rng } from '../core/rng';
 import { ARENA_W, TOWN_W } from '../core/config';
 import { MAX_ROOMS } from '../core/world';
 import { CRIME } from './police';
+import { STRUCTURES } from './structures';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, FX } from '../data/effects';
 import { BACK_TUNING, BACK_DECAY, BACK_SPREAD_DIST, BACK_SPREAD_FROM, BACK_SPREAD_RATE, BACK_COOL, TOWN_SPREAD, FARM_SPREAD, FUNGUS_SPREAD_CHANCE, FUNGUS_SPREAD_RATE, type BackKind } from '../data/backdrop';
 import { BUILDINGS, ENTERABLE, FILLERS, FARM_BUILDINGS, SECTION_SKYLINE, type BuildingId, type BuildingDef } from '../data/buildings';
@@ -115,6 +116,7 @@ export class Backdrop {
   constructor(private g: Game, seed: number) {
     const R = new Rng((seed ^ 0x5bd1e995) >>> 0);
     this.buildFar(R);
+    this.parkVehicles();
     this.buildMid(R);
   }
 
@@ -199,6 +201,40 @@ export class Backdrop {
         xx += w + R.range(sky.gap[0], sky.gap[1]);
       }
     }
+  }
+
+  /**
+   * The fire truck's and the bulldozer's parking spots (in front of their buildings) become
+   * structure sites, so they are built first and nothing else is put there.
+   */
+  private parkVehicles(): void {
+    const t = this.g.terrain;
+    for (const [bid, kind] of [['firestation', 'firetruck'], ['builders', 'dozerpark']] as const) {
+      const it = this.items.find((i) => i.bid === bid);
+      if (!it) continue;
+      const half = STRUCTURES[kind].width / 2;
+      let best = NaN, bestD = 1e9;
+      for (let d = 0; d < 90; d++) {
+        const cx = it.x + (d % 2 ? 1 : -1) * Math.ceil(d / 2) * 0.5;
+        if (cx - half < 10.5 || cx + half > ARENA_W - 1) continue;
+        // the whole spot in the building's own place
+        const sec = sectionAt(it.x);
+        if (cx - half < sec.x0 + 0.5 || cx + half > sec.x1 - 0.5) continue;
+        if (t.sites.some((st) => cx + half > st.x0 - 0.5 && cx - half < st.x1 + 0.5)) continue;
+        const flat = Math.abs(t.groundAt(cx - half) - t.groundAt(cx + half)) + Math.abs(t.groundAt(cx) - t.groundAt(cx - half));
+        if (flat > 0.8) continue;
+        if (Math.abs(cx - it.x) < bestD) {
+          bestD = Math.abs(cx - it.x);
+          best = cx;
+        }
+        break;
+      }
+      if (Number.isNaN(best)) continue; // no room in front of it (never on top of something else)
+      let gy = -1e9;
+      for (let k = -2; k <= 2; k++) gy = Math.max(gy, t.groundAt(best + (k * half) / 2));
+      t.sites.push({ kind, x0: best - half, x1: best + half, cx: best, y: gy, raised: false });
+    }
+    t.sites.sort((a, b) => a.x0 - b.x0);
   }
 
   private nextRoom = 0;

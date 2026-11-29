@@ -20,9 +20,9 @@ export type VehicleKind = 'car' | 'truck' | 'dozer';
  * than `boomSpeed` blows it up (the wizard is thrown out).
  */
 export const VEHICLES: Record<VehicleKind, { name: string; speed: number; accel: number; crush: number; boom: number; boomSpeed: number; hurt: number; grip: number }> = {
-  car: { name: 'car', speed: CAR_SPEED, accel: CAR_ACCEL, crush: 9, boom: 12, boomSpeed: 8.5, hurt: 6, grip: 0.03 },
-  truck: { name: 'fire truck', speed: 13, accel: 13, crush: 16, boom: 20, boomSpeed: 11, hurt: 9, grip: 0.25 },
-  dozer: { name: 'bulldozer', speed: 6.5, accel: 12, crush: 40, boom: 999, boomSpeed: 99, hurt: 12, grip: 0.9 },
+  car: { name: 'car', speed: CAR_SPEED, accel: CAR_ACCEL, crush: 9, boom: 13, boomSpeed: 12.5, hurt: 6, grip: 0.03 },
+  truck: { name: 'fire truck', speed: 13, accel: 13, crush: 16, boom: 22, boomSpeed: 12.5, hurt: 9, grip: 0.25 },
+  dozer: { name: 'bulldozer', speed: 7.5, accel: 14, crush: 40, boom: 999, boomSpeed: 99, hurt: 12, grip: 0.9 },
 };
 /** below this speed a vehicle just pushes */
 export const RAM_SPEED = 3.5;
@@ -89,6 +89,7 @@ export class Vehicle {
     // it rolls on its wheels: little friction against the road while driven (the bulldozer's tracks grip)
     o.col.setFriction(VEHICLES[vehicleKind(o) ?? 'car'].grip);
     o.col.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+    this.addWheels(o);
     o.body.wakeUp();
     g.sound('engine', o.x, 1);
     g.popups.add('VROOM!', o.x, o.y + 1.4, '#ffd166', 0.9, 1);
@@ -98,6 +99,7 @@ export class Vehicle {
     const g = this.g, p = g.player, o = this.car;
     if (!o) return;
     this.car = null;
+    this.removeWheels();
     if (o.alive) {
       o.col.setFriction(o.mat.friction);
       o.col.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average);
@@ -107,6 +109,33 @@ export class Vehicle {
     const x = o.alive ? o.x : p.x;
     g.teleportPlayer(x, g.terrain.groundAt(x) + 1.6 + (o.alive ? 0.6 : 0));
     g.sound('wood', x, 0.6);
+  }
+
+  private wheels: RAPIER.Collider[] = [];
+  /**
+   * While driven a vehicle rolls on two round wheels under its front and back corners: a rigid box
+   * caught its nose on every bump of the road and stopped dead.
+   */
+  private addWheels(o: Obj): void {
+    const g = this.g;
+    const k = o.fx.scale / o.builtScale;
+    const hw = Math.abs(o.poly[0]!) * k, hh = Math.abs(o.poly[1]!) * k;
+    const r = Math.min(0.55, Math.max(0.3, hh * 0.55));
+    for (const sx of [-1, 1]) {
+      const d = RAPIER.ColliderDesc.ball(r).setTranslation(sx * (hw - r * 0.7), -hh + r * 0.55).setFriction(0.05).setRestitution(0.05)
+        .setDensity(0.2).setCollisionGroups(o.col.collisionGroups()).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+      const c = g.world.createCollider(d, o.body);
+      g.owner.set(c.handle, o);
+      this.wheels.push(c);
+    }
+  }
+  private removeWheels(): void {
+    const g = this.g;
+    for (const c of this.wheels) {
+      g.owner.delete(c.handle);
+      if (g.world.getCollider(c.handle)) g.world.removeCollider(c, false);
+    }
+    this.wheels.length = 0;
   }
 
   /**
@@ -123,6 +152,14 @@ export class Vehicle {
       const ahead = (q.x - o.x) * dir;
       if (ahead < 0 || ahead > reach + q.radius * 0.6 || Math.abs(q.y - o.y) > 0.6 + q.radius) continue;
       const st = q.mat.strength * q.strengthMul;
+      // small stuff (debris, a cone, a can) is knocked out of the way: it never stops a vehicle
+      if (q.area < 0.6 && !q.structure) {
+        const m = q.body.mass();
+        q.body.setLinvel({ x: vx * 1.15 + dir * 1.5, y: 2.5 + sp * 0.15 }, true);
+        q.body.applyTorqueImpulse(-dir * m * 0.3, true);
+        if (st <= V.crush && sp > 7) g.requestBreak(q, q.x - dir * q.radius * 0.5, q.y, 1.6 + sp / 6);
+        continue;
+      }
       if (st <= V.crush) {
         g.requestBreak(q, q.x - dir * q.radius * 0.5, q.y, 1.6 + sp / 6);
       } else if (st >= V.boom && sp > V.boomSpeed && q.area > 0.15) {
@@ -177,6 +214,12 @@ export class Vehicle {
       const V = VEHICLES[this.kind];
       const target = g.input.moveX * V.speed;
       vx += clamp(target - vx, -V.accel * dt, V.accel * dt);
+      // follow the road over the bumps: the vertical speed goes with the slope ahead
+      const slope = g.terrain.slopeAt(o.x + Math.sign(vx) * o.radius * 0.5);
+      if (Math.abs(vx) > 0.5 && !g.input.jump && Math.abs(slope) < 0.8) {
+        const want = vx * clamp(slope, -1.2, 1.2);
+        if (vy < want + 2) vy += (want - vy) * 0.35;
+      }
       // caught on a seam between two pieces of the road: a tiny hop frees it
       if (Math.abs(target) > 1 && Math.abs(v.x) < 0.3 && Math.abs(vy) < 0.3) vy = 1.2;
       // no real progress for a second (a step, a ledge, a slope too steep): it climbs onto the ground ahead
@@ -189,7 +232,7 @@ export class Vehicle {
             let ahead = -1e9;
             for (let k = -2; k <= 2; k++) ahead = Math.max(ahead, g.terrain.groundAt(nx + (k * o.radius) / 2.5));
             o.body.setTranslation({ x: nx, y: Math.max(o.y, ahead + halfH + 0.12) }, true);
-            o.body.setRotation(Math.atan(g.terrain.slopeAt(nx)), true);
+            o.body.setRotation(clamp(Math.atan(g.terrain.slopeAt(nx)), -0.5, 0.5), true);
             o.body.setAngvel(0, true);
             vx = dir * 2;
             vy = 0;
@@ -207,7 +250,7 @@ export class Vehicle {
     o.body.setLinvel({ x: vx, y: vy }, true);
     if (this.ram(o, v.x)) return;
     // keep it on its wheels: lean back towards the slope of the road
-    const slope = Math.atan(g.terrain.slopeAt(o.x));
+    const slope = clamp(Math.atan(g.terrain.slopeAt(o.x)), -0.6, 0.6);
     o.body.setAngvel(clamp((slope - o.angle) * 5, -3, 3) * (onGround ? 1 : 0.3) + o.body.angvel() * (onGround ? 0 : 0.7), true);
     // the wizard rides along (hidden inside)
     const p = g.player;

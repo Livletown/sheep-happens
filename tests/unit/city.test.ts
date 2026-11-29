@@ -176,6 +176,10 @@ describe('doors and rooms', () => {
       standAt(g, roomX0(d.room) + ROOM_EXIT_DX);
       g.useDoor();
     }
+    // (the baker is home while the wizard is in the bakery)
+    const bk = g.backdrop.doors.find((k) => k.bid === 'bakery')!;
+    g.teleportPlayer(roomX0(bk.room) + 3, g.rooms.floorY(bk.room) + 1);
+    steps(g, 12);
     const baker = g.creatures.list.find((c) => c.carries?.kind === 'potion')!;
     expect(baker).toBeDefined();
     g.creatures.forceKill(baker, 'impact');
@@ -327,8 +331,8 @@ describe('mushroom potions grow wild where you make them grow', () => {
   it('once learned, the potion can be thrown', () => {
     const g = town();
     g.inv.give({ kind: 'potion', i: strainPotion(COPRIN) });
-    g.setTool('potion');
-    expect(g.tool).toBe('potion');
+    g.setTool('spore');
+    expect(g.tool).toBe('spore');
     void FUNGUS;
     g.destroy();
   });

@@ -86,3 +86,39 @@ test('furniture that looks like furniture; the HUD shows ammo and mushroom power
   expect(await page.evaluate(() => (window as any).__sheep.game.doorLabel())).toBe('BUY');
   await noErrors(page, c);
 });
+
+test('worker buildings, the night filter, the spore bar (screenshots)', async ({ page }, info) => {
+  const c = await openGame(page, 'seed=12345&manual=1');
+  await start(page);
+  for (const bid of ['firestation', 'funeral', 'pestcontrol', 'builders']) {
+    await page.evaluate((bid) => {
+      const s = (window as any).__sheep, g = s.game;
+      g.dayT = 360 * 0.5;
+      const b = g.backdrop.items.find((i: any) => i.bid === bid);
+      g.sections.update(b.x, false);
+      s.teleportPlayer(b.x + 5);
+    }, bid);
+    await step(page, 30);
+    await page.waitForTimeout(250);
+    await shot(page, info, 'sys-bld-' + bid);
+  }
+  // night: a black filter with holes around the lights
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
+    g.dayT = 0;
+    g.sections.update(40, false);
+    s.teleportPlayer(40);
+  });
+  await step(page, 20);
+  await page.waitForTimeout(300);
+  await shot(page, info, 'sys-night');
+  // the spores have their own tool and bar
+  await page.evaluate(() => ['pointerdown', 'pointerup'].forEach((ty) => (document.querySelector('[data-tool="spore"]') as HTMLElement).dispatchEvent(new PointerEvent(ty, { bubbles: true }))));
+  await page.waitForTimeout(300);
+  await shot(page, info, 'sys-spores');
+  const shown = await page.evaluate(() => [...document.querySelectorAll('.potions:not(.hidden) .btn.potion:not(.hidden)')].map((b) => (b as HTMLElement).getAttribute('aria-label')));
+  expect(shown.length).toBeGreaterThan(3);
+  expect(shown.every((l) => (l ?? '').includes('spores'))).toBe(true);
+  expect(await page.evaluate(() => (window as any).__sheep.game.tool)).toBe('spore');
+  await noErrors(page, c);
+});

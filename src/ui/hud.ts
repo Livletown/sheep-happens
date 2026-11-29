@@ -126,7 +126,7 @@ export class Hud {
   private diagBtn: HTMLButtonElement;
   private chaosBtn: HTMLButtonElement;
   readonly startOverlay: HTMLElement;
-  state = { tool: 'bomb' as ToolId, potion: 0, weapon: 0, paused: false, muted: false, diag: false, chaos: true, potionsOpen: false, weaponsOpen: false };
+  state = { tool: 'bomb' as ToolId, potion: 0, spore: 1, weapon: 0, paused: false, muted: false, diag: false, chaos: true, potionsOpen: false, weaponsOpen: false };
 
   private inv: Inventory | null = null;
 
@@ -141,11 +141,17 @@ export class Hud {
     for (const [i, b] of this.weaponBtns) b.classList.toggle('locked', !inv.weapons.has(i));
     // the game must always use what the HUD shows (after a reset the game had gone back to its
     // defaults while the HUD still showed the old choice: water threw fire, the pistol slashed)
-    if (inv.potions.has(this.state.potion)) this.selectPotion(this.state.potion, false);
+    if (!inv.potions.has(this.state.spore)) {
+      const first = [...inv.potions].find((i) => POTIONS[i]?.fungal);
+      if (first !== undefined) this.state.spore = first;
+    }
+    if (inv.potions.has(this.state.potion) && !POTIONS[this.state.potion]?.fungal) this.selectPotion(this.state.potion, false);
     else {
-      const first = [...inv.potions][0];
+      const first = [...inv.potions].find((i) => !POTIONS[i]?.fungal);
       if (first !== undefined) this.selectPotion(first, false);
     }
+    // the game throws what the selected tool shows
+    if (tool === 'spore') this.h.potion(this.state.spore);
     if (inv.weapons.has(this.state.weapon)) this.selectWeapon(this.state.weapon, false);
     else {
       const first = [...inv.weapons][0];
@@ -153,7 +159,7 @@ export class Hud {
     }
     this.state.tool = tool;
     for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === tool);
-    if (tool !== 'potion') this.setPotionsOpen(false);
+    if (tool !== 'potion' && tool !== 'spore') this.setPotionsOpen(false);
     if (tool !== 'weapon') this.setWeaponsOpen(false);
   }
 
@@ -190,7 +196,7 @@ export class Hud {
     this.potionBar = el('div', 'potions hidden', this.root);
     POTIONS.forEach((p, i) => {
       const b = el('button', 'btn potion' + (p.fungal ? ' fungal' : ''), this.potionBar);
-      b.setAttribute('aria-label', p.name + ' potion');
+      b.setAttribute('aria-label', p.name + (p.fungal ? ' spores' : ' potion'));
       b.title = p.fungal ? p.name + ' (' + strainDef(p.strain).latin + ')' : p.name;
       b.dataset.potion = String(i);
       const d = el('span', 'flask', b);
@@ -336,11 +342,17 @@ export class Hud {
     this.setWeaponsOpen(false);
   }
   private potionDotEl: HTMLElement | undefined;
+  private sporeMode = false;
 
   selectTool(t: ToolId): void {
-    if (t === 'potion' && this.state.tool === 'potion') {
+    // the bar shows potions or spores, never both
+    this.sporeMode = t === 'spore';
+    for (const [i, b] of this.potionBtns) b.classList.toggle('hidden', !!POTIONS[i]?.fungal !== this.sporeMode);
+    if ((t === 'potion' || t === 'spore') && this.state.tool === t) {
       this.setPotionsOpen(!this.state.potionsOpen);
-    } else this.setPotionsOpen(t === 'potion');
+    } else this.setPotionsOpen(t === 'potion' || t === 'spore');
+    if (t === 'potion') this.h.potion(this.state.potion);
+    if (t === 'spore') this.h.potion(this.state.spore);
     if (t === 'trap' && this.state.tool === 'trap') this.h.cycleTrap();
     if (t === 'weapon' && this.state.tool === 'weapon') this.setWeaponsOpen(!this.state.weaponsOpen);
     else this.setWeaponsOpen(t === 'weapon');
@@ -352,16 +364,20 @@ export class Hud {
   selectPotion(p: number, switchTool = true): void {
     const pd = POTIONS[p];
     if (switchTool && pd && this.lockedHint({ kind: 'potion', i: p }, pd.fungal ? pd.strain : undefined)) return;
-    this.state.potion = p;
-    for (const [id, b] of this.potionBtns) b.classList.toggle('active', id === p);
     const def = POTIONS[p] ?? POTIONS[0]!;
-    this.potionDot.style.background = def.color;
-    this.h.potion(p);
-    if (switchTool) this.showName(def.fungal ? def.name + ' · ' + strainDef(def.strain).latin : def.name);
-    if (switchTool && this.state.tool !== 'potion') {
-      this.state.tool = 'potion';
-      for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === 'potion');
-      this.h.tool('potion');
+    const tool: ToolId = def.fungal ? 'spore' : 'potion';
+    if (def.fungal) this.state.spore = p;
+    else {
+      this.state.potion = p;
+      this.potionDot.style.background = def.color;
+    }
+    for (const [id, b] of this.potionBtns) b.classList.toggle('active', id === this.state.potion || id === this.state.spore);
+    if (switchTool || this.state.tool === tool) this.h.potion(p);
+    if (switchTool) this.showName(def.fungal ? def.name + ' spores · ' + strainDef(def.strain).latin : def.name + ' potion');
+    if (switchTool && this.state.tool !== tool) {
+      this.state.tool = tool;
+      for (const [id, b] of this.toolBtns) b.classList.toggle('active', id === tool);
+      this.h.tool(tool);
     }
     this.setPotionsOpen(false);
   }

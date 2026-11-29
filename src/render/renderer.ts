@@ -15,7 +15,7 @@ import { predictTrajectory, throwVelocity } from '../tools/trajectory';
 import { Camera } from './camera';
 import { drawCreature, drawStatueParts } from './drawCreature';
 import { drawPlayer } from './drawPlayer';
-import { drawBackdrop } from './drawBackdrop';
+import { drawBackdrop, litWindows } from './drawBackdrop';
 import { Textures, texFor } from './textures';
 import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
@@ -1383,7 +1383,7 @@ export class Renderer {
     const h = g.hand({ x: 0, y: 0 });
     const v = throwVelocity(g.aimX, g.aimY, { x: 0, y: 0 });
     const n = predictTrajectory(h.x, h.y, v.x, v.y, GRAVITY, DT, 4, 40, this.arc, g.terrain.groundAt);
-    const col = g.tool === 'potion' ? potionFor(g.potion).color : '#ffffff';
+    const col = g.tool === 'potion' || g.tool === 'spore' ? potionFor(g.potion).color : '#ffffff';
     void DIRT;
     for (let i = 1; i < n; i++) {
       const x = this.arc[i * 2]!, y = this.arc[i * 2 + 1]!;
@@ -1530,31 +1530,74 @@ export class Renderer {
   }
 
   /** Day and night: a darkness wash, then additive glows for lamps, lit windows, fires and the staff. */
+  private nightCv: HTMLCanvasElement | null = null;
+  private holeImg: HTMLCanvasElement | null = null;
+
+  /**
+   * Day and night: at night a black filter covers the screen, with holes cut where the lights are
+   * (lamps, fires, burning things, the wizard's staff). Drawn at a quarter of the resolution
+   * (soft edges, cheap).
+   */
   private lighting(g: Game): void {
     const ctx = this.ctx, cam = this.cam;
     const dark = 1 - g.daylight;
     const night = roomAt(cam.x) >= 0 ? 0 : Math.max(0, dark - 0.25) / 0.75; // indoors the lamp is on
     if (night > 0.02) {
-      this.screenXf();
-      ctx.fillStyle = `rgba(12,18,48,${0.62 * night})`;
-      ctx.fillRect(0, 0, cam.w, cam.h);
+      const W = this.canvas.width, H = this.canvas.height, q = 4;
+      const cw = Math.max(1, Math.ceil(W / q)), ch = Math.max(1, Math.ceil(H / q));
+      if (!this.nightCv || this.nightCv.width !== cw || this.nightCv.height !== ch) {
+        this.nightCv = document.createElement('canvas');
+        this.nightCv.width = cw;
+        this.nightCv.height = ch;
+      }
+      if (!this.holeImg) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const x = c.getContext('2d')!;
+        const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+        gr.addColorStop(0, 'rgba(0,0,0,1)');
+        gr.addColorStop(0.45, 'rgba(0,0,0,0.85)');
+        gr.addColorStop(1, 'rgba(0,0,0,0)');
+        x.fillStyle = gr;
+        x.fillRect(0, 0, 64, 64);
+        this.holeImg = c;
+      }
+      const nc = this.nightCv.getContext('2d')!;
+      nc.setTransform(1, 0, 0, 1, 0, 0);
+      nc.globalCompositeOperation = 'source-over';
+      nc.clearRect(0, 0, cw, ch);
+      nc.fillStyle = `rgba(14,28,78,${0.55 * night})`; // a night-blue veil, holes where the lights are
+      nc.fillRect(0, 0, cw, ch);
+      // the same world transform as the screen, at a quarter of the size
       this.worldXf();
-      ctx.globalCompositeOperation = 'lighter';
+      const m = ctx.getTransform();
+      nc.setTransform(m.a / q, m.b / q, m.c / q, m.d / q, m.e / q, m.f / q);
+      nc.globalCompositeOperation = 'destination-out';
+      const hole = this.holeImg;
       const l = cam.x - cam.halfW - 4, r = cam.x + cam.halfW + 4;
-      const glow = (img: HTMLCanvasElement, x: number, y: number, rad: number, a: number): void => {
+      const cut = (x: number, y: number, rad: number, a: number): void => {
         if (x < l || x > r) return;
-        ctx.globalAlpha = Math.min(1, a);
-        ctx.drawImage(img, x - rad, y - rad, rad * 2, rad * 2);
+        nc.globalAlpha = Math.min(1, a);
+        nc.drawImage(hole, x - rad, y - rad, rad * 2, rad * 2);
       };
+      const winCut = (x: number, y: number): void => cut(x, y, 1.5, 0.8);
       for (const it of g.backdrop.items) {
         if (it.x < l - 10 || it.x > r + 10) continue;
-        if (it.kind === 'lamp' && it.cover > 0) glow(this.tex.glowWarm, it.x, it.base + it.h + 0.1, 3.2, night * 0.9);
-        if (it.fire > 0.3) glow(this.tex.glowFire, it.x, it.base + it.h * 0.6, 3 + it.w * 0.4, it.fire);
+        if (it.kind === 'lamp' && it.cover > 0) cut(it.x, it.base + it.h - 0.6, 4.2, 1);
+        // lit windows glow through the night
+        if (it.layer === 'far') litWindows(g, it, this.t, winCut);
+        if (it.fire > 0.3) cut(it.x, it.base + it.h * 0.5, 3.5 + it.w * 0.5, it.fire);
       }
-      for (const o of g.objs) if (o.alive && o.fx.v[FIRE]! > 0.3) glow(this.tex.glowFire, o.x, o.y, 1.2 + o.radius * 2, o.fx.v[FIRE]! * night);
-      if (!g.player.dead) glow(this.tex.glowWarm, g.player.x - g.player.facing * 0.26, g.player.y + 1.3, 1.6, 0.5 * night);
-      ctx.globalCompositeOperation = 'source-over';
-      ctx.globalAlpha = 1;
+      for (const o of g.objs) if (o.alive && o.fx.v[FIRE]! > 0.3) cut(o.x, o.y, 1.8 + o.radius * 2.5, o.fx.v[FIRE]!);
+      for (const z of g.zones) if (z.eff === FIRE) cut(z.x, z.y, z.r * 1.6, 0.9);
+      if (g.player.burning) cut(g.player.x, g.player.y, 3, 1);
+      // the glowing mushrooms on the wizard's staff light his way
+      if (!g.player.dead && !g.vehicle.driving) cut(g.player.x - g.player.facing * 0.26, g.player.y + 0.9, 4.5, 0.95);
+      if (g.vehicle.car) cut(g.vehicle.car.x + Math.sign(g.vehicle.car.body.linvel().x || 1) * 3, g.vehicle.car.y, 4, 0.9);
+      nc.globalAlpha = 1;
+      nc.globalCompositeOperation = 'source-over';
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(this.nightCv, 0, 0, W, H);
     }
     // vignette (cached)
     this.screenXf();
@@ -1637,6 +1680,9 @@ export class Renderer {
         const pd = POTIONS[g.potion];
         if (pd && !pd.fungal) left = '▪ ' + pd.name + ' potion: ' + inv.charges[g.potion] + ' / 10';
       } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + ' × ' + inv.traps[inv.trapKind] + '  (tap 🪤 again to switch)';
+      else if (g.tool === 'bomb') left = '▪ Bombs × ' + inv.bombs;
+      else if (g.tool === 'grenade') left = '▪ Grenades × ' + inv.grenades;
+      else if (g.tool === 'spore') left = '▪ ' + (POTIONS[g.potion]?.name ?? '') + ' spores: ' + Math.floor(inv.power / 34) + ' throws of mushroom power';
     } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + '  (tap 🪤 again to switch)';
     if (left) line(left, 12, 104, 13, '#fffaf0');
     if ([...inv.potions].some((i) => POTIONS[i]?.fungal)) {

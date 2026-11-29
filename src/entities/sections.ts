@@ -129,6 +129,7 @@ export class SectionSystem {
       if (!o) continue;
       if (p.holds) o.holds = p.holds;
       if (p.releaseOn) o.releaseOn = p.releaseOn;
+      if (p.tag === 'truck' || p.tag === 'dozer') o.strengthMul = BIG_TOUGH;
       if (p.payload !== undefined) o.payload = p.payload;
       if (asleep) o.body.sleep();
     }

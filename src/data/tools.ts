@@ -1,7 +1,7 @@
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, type EffectId } from './effects';
 import { STRAINS, MERULE, type StrainId } from './fungi';
 
-export type ToolId = 'bomb' | 'potion' | 'hammer' | 'hand' | 'weapon' | 'grenade' | 'nuke' | 'trap';
+export type ToolId = 'bomb' | 'potion' | 'spore' | 'hammer' | 'hand' | 'weapon' | 'grenade' | 'nuke' | 'trap';
 
 export interface ToolDef {
   id: ToolId;
@@ -15,6 +15,8 @@ export interface ToolDef {
 export const TOOLS: readonly ToolDef[] = [
   { id: 'bomb', label: 'Bombs', icon: '💣', mode: 'throw', cooldown: 0.4 },
   { id: 'potion', label: 'Potions', icon: '🧪', mode: 'throw', cooldown: 0.35 },
+  // mushroom spores (they cost mushroom power)
+  { id: 'spore', label: 'Spores', icon: '🍄', mode: 'throw', cooldown: 0.35 },
   { id: 'hammer', label: 'Sledgehammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
   { id: 'hand', label: 'Telekinesis', icon: '✋', mode: 'grab', cooldown: 0 },
   { id: 'weapon', label: 'Weapons', icon: '⚔️', mode: 'shoot', cooldown: 0 },

@@ -167,6 +167,7 @@ export class WeaponSystem {
     if (g.time - this.emptyT > 3) {
       this.emptyT = g.time;
       g.popups.add('*click* OUT OF AMMO', g.player.x, g.player.y + 1.6, '#ff9a8a', 0.8, 1.4, 'ammo');
+      g.supplies.shopHint('ammunition');
     }
   }
 

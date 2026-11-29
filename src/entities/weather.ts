@@ -10,8 +10,8 @@ import { Rng } from '../core/rng';
 import type { Game } from '../game';
 
 /** dry spells and showers (s) */
-export const DRY_T: [number, number] = [100, 220];
-export const RAIN_T: [number, number] = [35, 75];
+export const DRY_T: [number, number] = [360, 720];
+export const RAIN_T: [number, number] = [30, 60];
 /** how far around the wizard the rain acts (m) */
 export const RAIN_R = 40;
 

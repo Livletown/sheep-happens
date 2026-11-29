@@ -49,13 +49,51 @@ export class RoomSystem {
     return UPPER_FLOORS[(b.room + k * 2) % UPPER_FLOORS.length];
   }
 
+  /** the residents of rooms the wizard is not in: stored, brought back when he returns */
+  private stash = new Map<number, { type: import('./types').CreatureType; x: number; carries?: import('../data/items').Item; talk?: { name: string; lines: readonly string[]; i: number; cd: number } }[]>();
+
+  /**
+   * People who live in rooms exist only while the wizard is in that building (else they would fill
+   * the world's creature budget: empty rooms, no villagers in the street, no police).
+   */
+  private residents(): void {
+    const g = this.g, pr = roomAt(g.player.x);
+    const here = pr >= 0 ? this.building(pr) : null;
+    for (const c of g.creatures.list) {
+      if (!c.alive || c.dead || !c.stationed || c === g.prison.guard) continue;
+      const r = roomAt(c.x);
+      if (r < 0 || (here && this.building(r) === here)) continue;
+      const list = this.stash.get(r) ?? [];
+      list.push({ type: c.type, x: c.x, carries: c.carries, talk: c.talk });
+      this.stash.set(r, list);
+      g.creatures.remove(c);
+    }
+    if (here) {
+      for (let k = 0; k < here.floors; k++) {
+        const i = here.room + k, list = this.stash.get(i);
+        if (!list) continue;
+        this.stash.delete(i);
+        for (const n of list) {
+          const c = g.creatures.spawn(n.type, n.x, 0);
+          if (!c) continue;
+          c.enteringFrom = 0;
+          c.stationed = true;
+          if (n.carries) c.carries = n.carries;
+          if (n.talk) c.talk = n.talk;
+        }
+      }
+    }
+    if (g.creatures.list.some((c) => !c.alive)) g.creatures.list = g.creatures.list.filter((c) => c.alive);
+  }
+
   /** A rebuilt building: its people come back (in the rooms that were furnished already). */
   repopulate(b: BackItem): void {
     const g = this.g;
     if (b.room < 0) return;
     for (let k = 0; k < b.floors; k++) {
       const i = b.room + k;
-      if (!this.built.has(i)) continue;
+      // (people stored while the wizard is away come back on their own)
+      if (!this.built.has(i) || this.stash.has(i)) continue;
       const def = this.def(i);
       if (!def) continue;
       const x0 = roomX0(i);
@@ -221,6 +259,7 @@ export class RoomSystem {
   tick(dt: number): void {
     const g = this.g;
     if (this.built.size === 0) return;
+    this.residents();
     for (const i of this.built) {
       const b = this.building(i);
       if (!b) continue;

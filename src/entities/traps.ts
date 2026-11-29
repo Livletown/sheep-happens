@@ -55,7 +55,8 @@ export class Traps {
       return false;
     }
     if (!inv.useTrap(k)) {
-      g.popups.add('No ' + TRAP_NAMES[k] + ' left (the pawn shop sells them)', p.x, p.y + 1.8, '#ff9a8a', 0.7, 1.6, 'trap');
+      g.popups.add('No ' + TRAP_NAMES[k] + ' left', p.x, p.y + 1.8, '#ff9a8a', 0.7, 1.6, 'trap');
+      g.supplies.shopHint(TRAP_NAMES[k]);
       return false;
     }
     inv.version++;
