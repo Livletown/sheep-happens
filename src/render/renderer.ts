@@ -2,7 +2,8 @@
 import { ARENA_W, TOWN_W, GRAVITY, DT, MAX_DPR } from '../core/config';
 import { hash01 } from '../core/rng';
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC } from '../data/effects';
-import { POTIONS, potionFor } from '../data/tools';
+import { POTIONS, WEAPONS, potionFor } from '../data/tools';
+import { TRAP_NAMES } from '../data/items';
 import { RES } from '../entities/terrain';
 import type { Game } from '../game';
 import type { Obj, Projectile, Zone } from '../entities/types';
@@ -19,6 +20,7 @@ import { Textures, texFor } from './textures';
 import { drawMerule } from './drawFungi';
 import { drawRoom, drawPickups } from './drawRooms';
 import { drawFunny, drawGhost, drawOverlays, FUNNY_TAGS } from './drawThings';
+import { drawLook } from './drawLooks';
 import { roomAt } from '../core/world';
 import { pavedAt } from '../data/sections';
 import type { Layout } from '../input/gestures';
@@ -398,6 +400,11 @@ export class Renderer {
     if (o.tag === 'mushroom') {
       this.drawMushroomObj(o, s);
       ctx.globalAlpha = 1;
+      return;
+    }
+    if (o.look && drawLook(this, o, s)) {
+      if (v[FUNGUS]! > 0.02) this.fungusSpots(g, o, s);
+      if (fade < 1) ctx.globalAlpha = 1;
       return;
     }
     if (FUNNY_TAGS.has(o.tag)) {
@@ -1621,6 +1628,26 @@ export class Renderer {
     };
     const m = g.things.money;
     if (m > 0 || g.things.moneyFlashT > 0) line('$ ' + m, 12, 56, g.things.moneyFlashT > 0 ? 20 : 17, '#ffd34d');
+    // what the current tool has left
+    const inv = g.inv;
+    let left = '';
+    if (!inv.infinite) {
+      if (g.tool === 'weapon' && g.weapons.weapon > 0) left = '▪ ' + (WEAPONS[g.weapons.weapon]?.name ?? '') + ': ' + inv.ammo[g.weapons.weapon] + ' ammo';
+      else if (g.tool === 'potion') {
+        const pd = POTIONS[g.potion];
+        if (pd && !pd.fungal) left = '▪ ' + pd.name + ' potion: ' + inv.charges[g.potion] + ' / 10';
+      } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + ' × ' + inv.traps[inv.trapKind] + '  (tap 🪤 again to switch)';
+    } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + '  (tap 🪤 again to switch)';
+    if (left) line(left, 12, 104, 13, '#fffaf0');
+    if ([...inv.potions].some((i) => POTIONS[i]?.fungal)) {
+      // mushroom power
+      const w = 110, x0 = 12, y0 = 124;
+      ctx.fillStyle = 'rgba(43,38,34,0.6)';
+      ctx.fillRect(x0, y0, w + 4, 10);
+      ctx.fillStyle = inv.power >= 25 ? '#9be15d' : '#6a8a4a';
+      ctx.fillRect(x0 + 2, y0 + 2, (w * inv.power) / 100, 6);
+      line('🍄 ' + Math.floor(inv.power), x0 + w + 10, y0 - 3, 12, '#c9f27b');
+    }
     const job = g.jobs.active;
     if (job) {
       const txt = 'JOB  ' + Math.min(job.target, g.jobs.progress) + '/' + job.target + '  ' + job.text;

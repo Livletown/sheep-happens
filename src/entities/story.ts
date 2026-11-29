@@ -5,6 +5,7 @@
  */
 import { roomAt, sameRegion } from '../core/world';
 import { BUILDINGS, underground } from '../data/buildings';
+import { ARMY_COPS, ARMY_BURNT, WANTED_AT } from './police';
 import type { Game } from '../game';
 
 export interface Chapter {
@@ -85,6 +86,8 @@ export class Story {
   wentUnder = false;
   burnt = 0;
   talks = 0;
+  /** the army was called in (once) */
+  army = false;
   private acc = 0;
   private talkCd = 0;
 
@@ -111,6 +114,12 @@ export class Story {
     let n = 0;
     for (const it of g.backdrop.items) if (it.layer === 'far' && it.burnt >= 1) n++;
     this.burnt = n;
+    // enough is enough: the army is called in (straight to five stars)
+    if (!this.army && (g.copsKilled >= ARMY_COPS || n >= ARMY_BURNT)) {
+      this.army = true;
+      g.wanted.add(Math.max(0, WANTED_AT[4] + 20 - g.wanted.crime));
+      g.dialog.say('📻 Police radio', g.copsKilled >= ARMY_COPS ? 'Officer down... fifteen officers down! Send in EVERYTHING!' : 'The town is burning! Send in EVERYTHING!');
+    }
     for (const c of CHAPTERS) {
       if (this.isUnlocked(c.id) || !c.when(g, this)) continue;
       this.unlocked.push(c.id);

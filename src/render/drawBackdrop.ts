@@ -487,56 +487,130 @@ function wallDetails(R: Renderer, it: BackItem, x0: number, x1: number, base: nu
 function drawTree(R: Renderer, it: BackItem): void {
   const ctx = R.ctx, t = R.time;
   const fall = it.ruin * (Math.PI / 2) * 0.92 * -it.fallDir;
+  const pine = it.variant % 3 === 2; // some are conifers
   ctx.save();
   ctx.translate(it.x, it.base);
   ctx.rotate(fall);
-  const trunkH = it.h * 0.55, tw = 0.22 + it.w * 0.05;
-  ctx.fillStyle = tone('#7d5b43', it, 0.12);
-  ctx.strokeStyle = tone('#4a3626', it, 0.1);
-  ctx.lineWidth = 0.05;
+  const trunkH = it.h * (pine ? 0.3 : 0.5), tw = 0.18 + it.w * 0.045;
+  const bark = tone('#6e4f38', it, 0.12), barkDark = tone('#4a3626', it, 0.1);
+  // the trunk: flared roots, a slight lean, bark lines
+  ctx.fillStyle = bark;
+  ctx.strokeStyle = barkDark;
+  ctx.lineWidth = 0.04;
   ctx.beginPath();
-  ctx.moveTo(-tw, -0.4);
-  ctx.lineTo(tw, -0.4);
-  ctx.lineTo(tw * 0.6, trunkH);
-  ctx.lineTo(-tw * 0.6, trunkH);
+  ctx.moveTo(-tw * 1.9, -0.35);
+  ctx.quadraticCurveTo(-tw * 0.9, -0.2, -tw, 0.3);
+  ctx.lineTo(-tw * 0.55, trunkH + 0.3);
+  ctx.lineTo(tw * 0.55, trunkH + 0.3);
+  ctx.lineTo(tw, 0.3);
+  ctx.quadraticCurveTo(tw * 0.9, -0.2, tw * 1.9, -0.35);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
-  ctx.strokeStyle = tone('#7d5b43', it, 0.12);
-  ctx.lineWidth = 0.09;
+  ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+  ctx.lineWidth = 0.025;
   ctx.beginPath();
-  ctx.moveTo(0, trunkH * 0.8);
-  ctx.lineTo(-it.w * 0.3, trunkH + it.h * 0.2);
-  ctx.moveTo(0, trunkH * 0.9);
-  ctx.lineTo(it.w * 0.32, trunkH + it.h * 0.25);
-  ctx.moveTo(0, trunkH);
-  ctx.lineTo(0.05, it.h * 0.92);
+  for (let k = 0; k < 4; k++) {
+    const bx = (hash01(it.seed, k + 200) - 0.5) * tw * 1.2;
+    ctx.moveTo(bx, 0.1 + hash01(it.seed, k + 201) * 0.4);
+    ctx.lineTo(bx * 0.8, 0.5 + hash01(it.seed, k + 202) * trunkH * 0.8);
+  }
   ctx.stroke();
   const cover = it.cover * (1 - it.burnt * 0.9);
+  const sway = Math.sin(t * 0.8 + it.seed) * 0.06;
+  // branches (bare when the leaves are gone)
+  if (!pine) {
+    ctx.strokeStyle = bark;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < 5; k++) {
+      const side = k % 2 ? 1 : -1, y0 = trunkH * (0.55 + 0.1 * k);
+      const len = it.w * (0.25 + hash01(it.seed, k + 210) * 0.2);
+      ctx.lineWidth = 0.1 - k * 0.012;
+      ctx.beginPath();
+      ctx.moveTo(0, y0);
+      ctx.quadraticCurveTo(side * len * 0.5, y0 + len * 0.3, side * len + sway, y0 + len * 0.75);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+  }
+  let cy = trunkH + it.h * 0.22, r = it.w * 0.3;
   if (cover > 0.05) {
-    const r = it.w * 0.32 * (0.5 + 0.5 * cover) * (1 + it.lush * 0.25);
-    const sway = Math.sin(t * 0.8 + it.seed) * 0.05;
-    ctx.fillStyle = tone(LEAF[it.variant]!, it, 0.12);
+    const leaf = tone(pine ? '#3f7d4f' : LEAF[it.variant]!, it, 0.12);
+    const dark = shadeHex(leaf, -0.28), light = shadeHex(leaf, 0.22);
     ctx.globalAlpha = Math.min(1, 0.4 + cover);
-    ctx.beginPath();
-    const cy = trunkH + it.h * 0.22;
-    ctx.arc(-r * 0.6 + sway, cy, r, 0, Math.PI * 2);
-    ctx.arc(r * 0.6 + sway, cy + r * 0.1, r * 0.95, 0, Math.PI * 2);
-    ctx.arc(sway, cy + r * 0.7, r * 1.05, 0, Math.PI * 2);
-    ctx.fill();
+    if (pine) {
+      // tiers of a fir tree
+      const h = it.h - trunkH, n = 4;
+      for (let k = 0; k < n; k++) {
+        const y0 = trunkH + (k * h) / (n + 0.6), w = it.w * 0.55 * (1 - k / (n + 0.5)) * (0.6 + 0.4 * cover);
+        const s2 = sway * (k + 1) * 0.5;
+        ctx.fillStyle = dark;
+        ctx.beginPath();
+        ctx.moveTo(-w + s2, y0);
+        ctx.lineTo(w + s2, y0);
+        ctx.lineTo(s2 * 1.4, y0 + h * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = leaf;
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.75 + s2, y0 + 0.12);
+        ctx.lineTo(w * 0.35 + s2, y0 + 0.12);
+        ctx.lineTo(s2 * 1.4, y0 + h * 0.4);
+        ctx.closePath();
+        ctx.fill();
+      }
+      cy = trunkH + h * 0.4;
+      r = it.w * 0.4;
+    } else {
+      // a canopy of leafy clumps: dark underneath, lit on top
+      r = it.w * 0.3 * (0.55 + 0.45 * cover) * (1 + it.lush * 0.2);
+      const n = 11;
+      ctx.fillStyle = dark;
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const cr = r * (0.45 + hash01(it.seed, k + 220) * 0.25);
+        const px = Math.cos(a) * r * 0.85 + sway, py = cy + r * 0.35 + Math.sin(a) * r * 0.65;
+        ctx.moveTo(px + cr, py);
+        ctx.arc(px, py, cr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.fillStyle = leaf;
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const cr = r * (0.38 + hash01(it.seed, k + 230) * 0.22);
+        const px = Math.cos(a) * r * 0.7 + sway * 1.2, py = cy + r * 0.5 + Math.sin(a) * r * 0.55;
+        ctx.moveTo(px + cr, py);
+        ctx.arc(px, py, cr, 0, Math.PI * 2);
+      }
+      ctx.moveTo(sway + r * 0.7, cy + r * 0.55);
+      ctx.arc(sway, cy + r * 0.55, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      // sunlit tops
+      ctx.fillStyle = light;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const px = (hash01(it.seed, k + 240) - 0.5) * r * 1.4 + sway * 1.4, py = cy + r * (0.8 + hash01(it.seed, k + 241) * 0.45);
+        const cr = r * (0.14 + hash01(it.seed, k + 242) * 0.12);
+        ctx.moveTo(px + cr, py);
+        ctx.arc(px, py, cr, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
     ctx.globalAlpha = 1;
     if (it.lush > 0.3 && it.burnt < 0.2) {
       ctx.fillStyle = '#ffd1e8';
       for (let k = 0; k < Math.round(it.lush * 10); k++) {
         ctx.beginPath();
-        ctx.arc(sway + (hash01(it.seed, k + 110) - 0.5) * r * 2.2, cy + (hash01(it.seed, k + 111) - 0.2) * r * 1.4, 0.07, 0, Math.PI * 2);
+        ctx.arc(sway + (hash01(it.seed, k + 110) - 0.5) * r * 2.2, cy + (hash01(it.seed, k + 111) - 0.2) * r * 1.4 + r * 0.4, 0.07, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     if (it.frost > 0.3) {
       ctx.fillStyle = `rgba(250,253,255,${0.6 * it.frost})`;
       ctx.beginPath();
-      ctx.arc(sway, cy + r * 1.2, r * 0.9, Math.PI * 0.1, Math.PI * 0.9);
+      ctx.arc(sway, cy + r * 1.1, r * 0.9, Math.PI * 0.1, Math.PI * 0.9);
       ctx.fill();
     }
   }
@@ -557,6 +631,16 @@ function drawTree(R: Renderer, it: BackItem): void {
     const fx = it.x + Math.sin(fall) * -it.h * 0.6, fy = it.base + Math.cos(fall) * it.h * 0.6;
     for (let k = 0; k < 2; k++) R.flame(fx + (k - 0.5) * it.w * 0.3, fy, 0.3 + it.fire * 0.3, 0.7 + it.fire * (0.9 + 0.3 * Math.sin(t * 8 + k)), it.seed + k);
   }
+}
+
+/** A hex colour made lighter (k > 0) or darker (k < 0). */
+function shadeHex(c: string, k: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(c);
+  if (!m) return c;
+  const n = parseInt(m[1]!, 16);
+  const ch = (v: number) => Math.max(0, Math.min(255, Math.round(k > 0 ? v + (255 - v) * k : v * (1 + k))));
+  const r = ch((n >> 16) & 255), g = ch((n >> 8) & 255), b = ch(n & 255);
+  return '#' + ((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1);
 }
 
 function drawBench(R: Renderer, it: BackItem): void {

@@ -6,6 +6,7 @@
  * costs physics at any time. People are simply sent home (new ones live there next time).
  */
 import { SECTIONS, type SectionDef } from '../data/sections';
+import { BIG_TOUGH } from './workers';
 import { STRUCTURES, type PieceSpec } from './structures';
 import { rectPoly, regularPoly } from '../fracture/geometry';
 import { EffectState } from '../effects/state';
@@ -34,6 +35,12 @@ interface SavedObj {
 export class SectionSystem {
   /** sections whose things exist now */
   readonly loaded = new Set<number>();
+
+  /** Index of the section at x. */
+  indexAt(x: number): number {
+    for (let i = 0; i < SECTIONS.length; i++) if (x < SECTIONS[i]!.x1) return i;
+    return SECTIONS.length - 1;
+  }
   /** sections that have been generated once (afterwards they are restored from `saved`) */
   readonly generated = new Set<number>();
   private saved = new Map<number, SavedObj[]>();
@@ -91,6 +98,7 @@ export class SectionSystem {
       o.releaseOn = so.releaseOn;
       o.payload = so.payload;
       o.palette = so.palette;
+      if (so.tag === 'truck' || so.tag === 'dozer') o.strengthMul = BIG_TOUGH;
       o.tintKey = -1;
       g.refreshObj(o, true);
       o.body.sleep();
@@ -165,6 +173,7 @@ export function scatterThing(kind: string, x: number, gy: number): PieceSpec | n
     case 'fuel': return { mat: 'metal', poly: regularPoly(8, 0.32, 0.45, Math.PI / 8), x, y: gy + 0.46, tag: 'fuel' };
     case 'toilet': return { mat: 'porcelain', poly: rectPoly(0.5, 0.45), x, y: gy + 0.23, tag: 'toilet' };
     case 'atm': return { mat: 'metal', poly: rectPoly(0.8, 1.6), x, y: gy + 0.81, tag: 'atm' };
+    case 'ammobox': return { mat: 'metal', poly: rectPoly(0.55, 0.32), x, y: gy + 0.17, tag: 'ammobox' };
     case 'duck': return { mat: 'rubber', poly: regularPoly(8, 0.22, 0.2, 0), x, y: gy + 0.21, tag: 'duck' };
     case 'flamingo': return { mat: 'rubber', poly: rectPoly(0.5, 1.1), x, y: gy + 0.56, tag: 'flamingo' };
     case 'cone': return { mat: 'rubber', poly: [-0.24, -0.3, 0.24, -0.3, 0.06, 0.3, -0.06, 0.3], x, y: gy + 0.31, tag: 'cone' };

@@ -19,7 +19,9 @@ import { SECTIONS } from './data/sections';
 function itemIcon(it: Item): string {
   if (it.kind === 'tool') return TOOLS.find((t) => t.id === it.id)?.icon ?? '?';
   if (it.kind === 'weapon') return WEAPONS[it.i]?.icon ?? '?';
-  return POTIONS[it.i] ? '🧪' : '?';
+  if (it.kind === 'key') return '🔑';
+  if (it.kind === 'ammo') return '📦';
+  return POTIONS[it.i] ? (POTIONS[it.i]!.fungal ? '🍄' : '🧪') : '?';
 }
 import { roomAt, roomX0, ROOM_W, ROOM_H } from './core/world';
 import { VIEW_H } from './core/config';
@@ -124,6 +126,7 @@ export class App {
       chaos: (on) => (this.input.ui.chaosVisible = on),
       bribe: () => this.game.jobs.bribe(),
       dialogNext: () => this.game.dialog.next(),
+      cycleTrap: () => this.game.traps.cycle(),
       info: () => menuInfo(this.game),
     });
     // eslint-disable-next-line @typescript-eslint/no-this-alias

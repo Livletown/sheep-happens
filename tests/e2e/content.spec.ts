@@ -31,8 +31,13 @@ test('funny things in the street, rain, a disco, the journal (screenshots)', asy
     const s = (window as any).__sheep, g = s.game;
     g.dayT = 360 * 0.5;
     g.sections.update(40, false);
+  });
+  // (let the street settle: the fire truck gets parked)
+  await step(page, 20);
+  await page.evaluate(() => {
+    const s = (window as any).__sheep, g = s.game;
     let x = 20;
-    while (x < 95 && g.objs.some((o: any) => o.alive && Math.abs(o.x - x) < 5)) x += 1;
+    while (x < 95 && g.objs.some((o: any) => o.alive && Math.abs(o.x - x) < o.radius + 5)) x += 1;
     s.teleportPlayer(x);
   });
   await step(page, 20);

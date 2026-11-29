@@ -129,7 +129,10 @@ export class Input {
   private actionDown(g: Game, p: Ptr): void {
     const mode = TOOLS.find((t) => t.id === g.tool)?.mode;
     if (mode === 'throw') g.aimStart();
-    else if (mode === 'tap') g.hammer(p.wx, p.wy);
+    else if (mode === 'tap') {
+      if (g.tool === 'trap') g.traps.place(p.wx, p.wy);
+      else g.hammer(p.wx, p.wy);
+    }
     else if (mode === 'shoot') g.triggerDown(p.wx, p.wy);
     else if (mode === 'grab') {
       if (g.grabStart(p.wx, p.wy)) {

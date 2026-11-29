@@ -4,7 +4,7 @@
  * never visit cost nothing) and stays as you left it: what you burnt stays burnt.
  * The door is a button: stand at a building's door in the street, or at a room's exit.
  */
-import { BUILDINGS, UPPER_FLOORS, type RoomDef } from '../data/buildings';
+import { BUILDINGS, UPPER_FLOORS, type RoomDef, type Furn } from '../data/buildings';
 import { FIRE, FUNGUS, ACID, FROZEN, ELEC, FX } from '../data/effects';
 import { MERULE, ARMILLAIRE } from '../data/fungi';
 import { MATERIALS } from '../data/materials';
@@ -49,6 +49,28 @@ export class RoomSystem {
     return UPPER_FLOORS[(b.room + k * 2) % UPPER_FLOORS.length];
   }
 
+  /** A rebuilt building: its people come back (in the rooms that were furnished already). */
+  repopulate(b: BackItem): void {
+    const g = this.g;
+    if (b.room < 0) return;
+    for (let k = 0; k < b.floors; k++) {
+      const i = b.room + k;
+      if (!this.built.has(i)) continue;
+      const def = this.def(i);
+      if (!def) continue;
+      const x0 = roomX0(i);
+      for (const n of def.npcs) {
+        const have = g.creatures.list.some((c) => c.alive && !c.dead && c.type === n.type && roomAt(c.x) === i && Math.abs(c.x - (x0 + n.x)) < 4);
+        if (have) continue;
+        const c = g.creatures.spawn(n.type, x0 + n.x, 0);
+        if (!c) continue;
+        c.enteringFrom = 0;
+        c.stationed = true;
+        if (n.name && n.lines) c.talk = { name: n.name, lines: n.lines, i: 0, cd: 0 };
+      }
+    }
+  }
+
   /** Furnish a room and put its people and its find in it (once). */
   build(i: number): void {
     if (this.built.has(i)) return;
@@ -63,6 +85,7 @@ export class RoomSystem {
         const x = x0 + f.x + k * (f.w + (f.gap ?? 0.05));
         const o = g.createObj(f.mat, rectPoly(f.w, f.h), x, floor + (f.y ?? 0) + f.h / 2 + 0.005, 0, f.tag ?? 'block', { structure: true });
         if (o && f.payload !== undefined) o.payload = f.payload;
+        if (o) o.look = f.look ?? inferLook(f);
         if (o && f.holds) {
           o.holds = f.holds;
           o.releaseOn = f.releaseOn;
@@ -211,7 +234,7 @@ export class RoomSystem {
         frost += v[FROZEN]!;
         if (v[ELEC]! > 0.3) elec = 1;
       }
-      if (fire > 0 && b.burnt < 1) b.fire = Math.min(1, b.fire + fire * 0.06 * dt);
+      if (fire > 0 && b.burnt < 1 && !g.backdrop.stony(b)) b.fire = Math.min(1, b.fire + fire * 0.06 * dt);
       this.fromOutside(i, b, dt);
       if (rot > 0) b.rot = Math.min(1, b.rot + rot * 0.02 * dt);
       if (acid > 0) b.etched = Math.min(1, b.etched + acid * 0.01 * dt);
@@ -219,4 +242,54 @@ export class RoomSystem {
       if (elec) b.elec = 1;
     }
   }
+}
+
+/**
+ * What a piece of furniture looks like, guessed from its material and size (when the room data
+ * does not say): a small glass thing is a vial or a jar, a low wooden thing a chair or a table...
+ */
+export function inferLook(f: Furn): string | undefined {
+  if (f.tag && f.tag !== 'block') return undefined;
+  const w = f.w, h = f.h, up = (f.y ?? 0) > 0;
+  switch (f.mat) {
+    case 'glass':
+      if (w <= 0.1) return undefined;
+      if (w >= 1.4 && h >= 1.4) return 'lens';
+      if (w >= 1.1 && h >= 0.6 && h <= 1 && up) return 'tv';
+      if (w >= 0.55 && h >= 0.65 && h <= 1) return 'mirror';
+      if (w <= 0.5 && h <= 0.6) return w / h < 0.75 ? 'vial' : 'jar';
+      if (w <= 0.6 && h <= 1) return 'jar';
+      return undefined;
+    case 'wood':
+      if (h >= 1.5) return w >= 1.15 ? 'bookcase' : 'wardrobe';
+      if (w >= 0.35 && w <= 0.6 && h >= 0.4 && h <= 0.6) return 'chair';
+      if (w >= 1.6 && h <= 0.6) return 'bed';
+      if (h >= 0.7 && h <= 1.05 && w >= 2.3) return 'counter';
+      if (h >= 0.7 && h <= 1.05 && w >= 0.9) return 'table';
+      if (w >= 0.8 && w <= 1 && h >= 1.3 && h < 1.5) return 'shelf';
+      return undefined;
+    case 'metal':
+      if (w <= 0.55 && h >= 2) return 'coil';
+      if (h >= 1.7) return w <= 1 ? 'locker' : 'machine';
+      if (w >= 0.5 && w <= 0.7 && h >= 1.2 && h <= 1.45) return 'cabinet';
+      if (w >= 1 && w <= 1.2 && h >= 0.9 && h <= 1.1) return 'safe';
+      if (w >= 1.6 && h <= 1.05 && h >= 0.5) return h >= 0.95 ? 'console' : 'workbench';
+      if (w >= 1.1 && h >= 1.2) return 'machine';
+      return undefined;
+    case 'stone':
+      if (w >= 1.3 && h >= 1.4) return 'fireplace';
+      if (w >= 0.65 && w <= 0.85 && h >= 0.95 && h <= 1.25) return 'pedestal';
+      if (w <= 0.55 && h <= 0.55 && up) return 'bust';
+      return undefined;
+    case 'hay':
+      if (w >= 1.6 && h <= 0.7) return 'sofa';
+      if (w >= 0.6 && w <= 0.8 && h >= 0.45 && h <= 0.6) return 'sack';
+      if (w <= 0.55 && h <= 0.45) return 'bread';
+      return undefined;
+    case 'porcelain':
+      return w <= 0.3 ? 'cup' : undefined;
+    case 'plastic':
+      return w <= 0.5 && h <= 0.45 ? 'pot' : undefined;
+  }
+  return undefined;
 }

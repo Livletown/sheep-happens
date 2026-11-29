@@ -58,7 +58,7 @@ export class Pickups {
   take(p: Pickup): void {
     const g = this.g, R = g.rng;
     p.taken = true;
-    if (!g.inv.give(p.item)) return;
+    if (!g.inv.give(p.item, p.x)) return;
     this.found = p.item;
     this.total++;
     const wild = p.strain >= 0;

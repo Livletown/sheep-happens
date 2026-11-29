@@ -610,7 +610,7 @@ function drawBird(ctx: CanvasRenderingContext2D, x: number, y: number, f: number
 /** Bear traps laid by the police (open jaws; snapped shut once sprung). */
 function drawTraps(R: Renderer, g: Game): void {
   const ctx = R.ctx;
-  for (const tr of g.prison.traps) {
+  for (const tr of [...g.prison.traps, ...g.traps.bears]) {
     const y = g.terrain.groundAt(tr.x);
     ctx.strokeStyle = '#3b3b3b';
     ctx.fillStyle = '#6b6b6b';

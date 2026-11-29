@@ -13,7 +13,8 @@ export type BuildingId =
   | 'townhouse' | 'tenement' | 'church' | 'warehouse' | 'clocktower'
   | 'barn' | 'farmhouse' | 'windmill' | 'silo'
   | 'cabin' | 'cave' | 'cliff' | 'minehead' | 'warehouse2' | 'crane' | 'house' | 'bungalow' | 'skyscraper' | 'office' | 'bank' | 'cafe'
-  | 'townhall' | 'library' | 'arcade' | 'haunted' | 'lighthouse' | 'outfall' | 'bunker';
+  | 'townhall' | 'library' | 'arcade' | 'haunted' | 'lighthouse' | 'outfall' | 'bunker'
+  | 'firestation' | 'pestcontrol' | 'builders' | 'funeral';
 
 /** A piece of furniture: x from the room's left wall (m), `y` = height of its bottom above the floor. */
 export interface Furn {
@@ -31,6 +32,8 @@ export interface Furn {
   /** a find inside: released when it breaks (or on `releaseOn`) */
   holds?: Item;
   releaseOn?: 'elec' | 'fire';
+  /** how it is drawn (else guessed from its size and material: rooms.ts inferLook) */
+  look?: string;
 }
 
 export interface RoomDef {
@@ -543,6 +546,7 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
           { mat: 'metal', w: 1.8, h: 0.5, x: 5, n: 3, gap: 1.2 }, // bunk beds
           { mat: 'metal', w: 1.8, h: 0.1, x: 5, y: 1.2, n: 3, gap: 1.2 },
           { mat: 'metal', w: 0.95, h: 1.85, x: 15.5, tag: 'vending' },
+          { mat: 'wood', w: 0.8, h: 0.6, x: 12.5, tag: 'crate', holds: { kind: 'tool', id: 'trap' } }, // a survivalist's trap kit
         ],
         npcs: [],
       },
@@ -559,18 +563,23 @@ export const BUILDINGS: Record<BuildingId, BuildingDef> = {
       },
     ],
   },
+  // ---- the workers' buildings (see entities/workers.ts)
+  firestation: { id: 'firestation', sign: 'FIRE STATION', signColor: '#c62828', w: [10, 11], h: [9, 10], wall: '#c9b8a6', trim: '#c62828', roof: 'flat', roofColor: '#7a2a22' },
+  pestcontrol: { id: 'pestcontrol', sign: 'PEST CONTROL', signColor: '#2e7d32', w: [7, 8], h: [7, 8], wall: '#dfe8d4', trim: '#2e7d32', roof: 'flat', roofColor: '#4a5a44' },
+  builders: { id: 'builders', sign: "BUILDERS' YARD", signColor: '#e65100', w: [8, 9], h: [6, 7], wall: '#c8b89a', trim: '#e65100', roof: 'sawtooth', roofColor: '#6b5a44' },
+  funeral: { id: 'funeral', sign: 'FUNERAL HOME', signColor: '#3a3440', w: [7, 8], h: [8, 9], wall: '#bdb6c4', trim: '#3a3440', roof: 'gable', roofColor: '#3a3440' },
   clocktower: { id: 'clocktower', sign: '', signColor: '', w: [5, 6], h: [13, 15], wall: '#d2c4a8', trim: '#7a6a4a', roof: 'clock', roofColor: '#5a4a3a' },
 };
 
 /** The buildings you can enter (one room each). */
-export const ENTERABLE: readonly BuildingId[] = ['police', 'bakery', 'apothecary', 'museum', 'townhall'];
+export const ENTERABLE: readonly BuildingId[] = ['police', 'bakery', 'apothecary', 'museum', 'townhall', 'firestation', 'funeral'];
 export const FILLERS: readonly BuildingId[] = ['townhouse', 'tenement', 'church', 'warehouse', 'clocktower'];
 /** What the far layer of each new place is made of: [enterable buildings], [fillers], gap between buildings (m) */
 export const SECTION_SKYLINE: Record<string, { enter: BuildingId[]; fill: BuildingId[]; gap: [number, number] }> = {
   forest: { enter: ['cabin', 'cave', 'bunker'], fill: ['cliff'], gap: [6, 12] },
-  mine: { enter: ['minehead'], fill: ['cliff', 'cliff'], gap: [0, 2] },
+  mine: { enter: ['minehead', 'builders'], fill: ['cliff', 'cliff'], gap: [0, 2] },
   harbour: { enter: ['warehouse2', 'powerhouse', 'lighthouse', 'lab', 'outfall'], fill: ['crane', 'warehouse', 'warehouse'], gap: [0, 4] },
-  suburbs: { enter: ['house', 'library', 'pawnshop', 'house', 'haunted'], fill: ['bungalow', 'bungalow'], gap: [2, 4] },
+  suburbs: { enter: ['house', 'library', 'pawnshop', 'pestcontrol', 'house', 'haunted'], fill: ['bungalow', 'bungalow'], gap: [0, 1] },
   downtown: { enter: ['office', 'bank', 'fireworks', 'arcade', 'cafe'], fill: ['skyscraper', 'skyscraper', 'tenement'], gap: [0, 0] },
 };
 /** the farm's buildings, standing apart (the countryside shows between them) */

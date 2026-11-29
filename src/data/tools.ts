@@ -1,7 +1,7 @@
 import { FIRE, FUNGUS, ACID, WET, FROZEN, ELEC, type EffectId } from './effects';
 import { STRAINS, MERULE, type StrainId } from './fungi';
 
-export type ToolId = 'bomb' | 'potion' | 'hammer' | 'hand' | 'weapon' | 'grenade' | 'nuke';
+export type ToolId = 'bomb' | 'potion' | 'hammer' | 'hand' | 'weapon' | 'grenade' | 'nuke' | 'trap';
 
 export interface ToolDef {
   id: ToolId;
@@ -22,6 +22,8 @@ export const TOOLS: readonly ToolDef[] = [
   { id: 'grenade', label: 'Grenades', icon: '🍍', mode: 'throw', cooldown: 0.35 },
   // a tiny nuclear bomb: everything on screen goes up in flames (recharges for NUKE_RECHARGE s)
   { id: 'nuke', label: 'Tiny nuke', icon: '☢️', mode: 'throw', cooldown: 0.5 },
+  // traps: TNT, C4 (set off with the DETONATE button), bear traps. Tap the button again to switch.
+  { id: 'trap', label: 'Traps', icon: '🪤', mode: 'tap', cooldown: 0.3 },
 ];
 
 export function toolDef(id: ToolId): ToolDef {

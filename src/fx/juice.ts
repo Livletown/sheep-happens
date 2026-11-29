@@ -66,11 +66,11 @@ export class Popups {
   }
 }
 
-const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW', police: 'POLICEMAN' };
+const NAMES: Record<CreatureType, string> = { villager: 'VILLAGER', sheep: 'SHEEP', chicken: 'CHICKEN', cow: 'COW', police: 'POLICEMAN', firefighter: 'FIREFIGHTER', exterminator: 'EXTERMINATOR', builder: 'BUILDER', undertaker: 'UNDERTAKER' };
 
 export class Combos {
-  private counts: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0 };
-  private timers: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0 };
+  private counts: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0, firefighter: 0, exterminator: 0, builder: 0, undertaker: 0 };
+  private timers: Record<CreatureType, number> = { villager: 0, sheep: 0, chicken: 0, cow: 0, police: 0, firefighter: 0, exterminator: 0, builder: 0, undertaker: 0 };
   chainId = 0;
   chainCount = 0;
   chainShown = -1;

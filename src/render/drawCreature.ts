@@ -1,5 +1,5 @@
 /** Vector creatures: X eyes, tongue out, skeleton flash; corpses, sword cuts and blood. */
-import { CREATURES } from '../data/creatures';
+import { CREATURES, isHuman } from '../data/creatures';
 import { FIRE, FUNGUS, WET, FROZEN, ELEC, ACID } from '../data/effects';
 import { hash01 } from '../core/rng';
 import type { Creature, CreaturePart, Obj, StatuePart, CreatureType } from '../entities/types';
@@ -65,7 +65,7 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
   ctx.lineWidth = 0.04;
   ctx.strokeStyle = pal.outline;
   if (p.role === 'leg' || p.role === 'arm') {
-    const human = type === 'villager' || type === 'police';
+    const human = isHuman(type);
     const col = p.role === 'arm' ? (human ? pal.head : pal.legs) : pal.legs;
     roundRect(ctx, -p.w / 2, -p.h / 2, p.w, p.h, p.w / 2);
     ctx.fillStyle = col;
@@ -83,7 +83,7 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
       ctx.fillStyle = '#2b2622';
       ctx.fillRect(-p.w / 2, -p.h / 2, p.w, 0.08);
     }
-    if (p.role === 'leg' && (type === 'villager' || type === 'police')) {
+    if (p.role === 'leg' && isHuman(type)) {
       ctx.fillStyle = '#2b2622';
       roundRect(ctx, -p.w / 2 - 0.02 + f * 0.03, -p.h / 2 - 0.02, p.w + 0.06, 0.09, 0.04);
       ctx.fill();
@@ -178,6 +178,28 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
     ctx.fillRect(-p.w / 2, -p.h * 0.18, p.w, 0.08);
     ctx.fillStyle = '#e8c547';
     ctx.fillRect(-0.04, -p.h * 0.18, 0.08, 0.08);
+    if (type === 'firefighter' || type === 'builder') {
+      // reflective stripes
+      ctx.fillStyle = type === 'firefighter' ? '#ffe066' : '#e0e0e0';
+      ctx.fillRect(-p.w / 2, p.h * 0.05, p.w, 0.06);
+      ctx.fillRect(-p.w / 2, -p.h * 0.38, p.w, 0.06);
+    } else if (type === 'undertaker') {
+      // white shirt, black tie
+      ctx.fillStyle = '#f4f4f0';
+      ctx.beginPath();
+      ctx.moveTo(-0.08, p.h / 2);
+      ctx.lineTo(0.08, p.h / 2);
+      ctx.lineTo(0, p.h * 0.1);
+      ctx.fill();
+      ctx.fillStyle = '#000';
+      ctx.fillRect(-0.02, p.h * 0.15, 0.04, p.h * 0.3);
+    } else if (type === 'exterminator') {
+      // a tank of fungicide on the back
+      ctx.fillStyle = '#4caf50';
+      roundRect(ctx, -f * 0.36 - 0.08, -0.15, 0.16, 0.42, 0.06);
+      ctx.fill();
+      ctx.stroke();
+    }
     if (type === 'police') {
       // badge, pocket, radio, baton at the belt
       ctx.fillStyle = pal.accent;
@@ -266,6 +288,55 @@ function drawPart(ctx: CanvasRenderingContext2D, type: CreatureType, p: PartLike
     // stern moustache
     ctx.fillStyle = '#4a2f1c';
     ctx.fillRect(f * 0.02, -0.09, f * 0.15, 0.04);
+  } else if (type === 'firefighter' || type === 'exterminator' || type === 'builder' || type === 'undertaker') {
+    drawEyes(ctx, f * 0.08, 0.0, f, face, 0.04, pal);
+    ctx.lineWidth = 0.03;
+    ctx.strokeStyle = pal.outline;
+    if (type === 'firefighter') {
+      // red helmet with a long back brim
+      ctx.fillStyle = '#c62828';
+      ctx.beginPath();
+      ctx.arc(0, 0.06, p.r * 1.05, 0.05 * Math.PI, 0.95 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-f * p.r * 1.3, p.r * 0.2, f * p.r * 2.4, 0.06);
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(-0.04, p.r * 0.55, 0.08, 0.1);
+    } else if (type === 'builder') {
+      // yellow hard hat
+      ctx.fillStyle = '#ffd600';
+      ctx.beginPath();
+      ctx.arc(0, 0.08, p.r * 0.95, 0.02 * Math.PI, 0.98 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillRect(-p.r * 1.25, p.r * 0.3, p.r * 2.5, 0.05);
+    } else if (type === 'undertaker') {
+      // a tall black top hat
+      ctx.fillStyle = '#111';
+      ctx.fillRect(-p.r * 1.1, p.r * 0.6, p.r * 2.2, 0.05);
+      ctx.fillRect(-p.r * 0.7, p.r * 0.6, p.r * 1.4, 0.42);
+      ctx.fillStyle = '#5a1010';
+      ctx.fillRect(-p.r * 0.7, p.r * 0.7, p.r * 1.4, 0.05);
+      // a thin moustache
+      ctx.fillStyle = '#2a2a2a';
+      ctx.fillRect(f * 0.03, -0.09, f * 0.12, 0.025);
+    } else {
+      // gas mask and hood
+      ctx.fillStyle = '#e8e4d0';
+      ctx.beginPath();
+      ctx.arc(0, 0.04, p.r * 1.05, 0.05 * Math.PI, 0.95 * Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.ellipse(f * 0.12, -0.08, 0.07, 0.06, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#9fd3ea';
+      ctx.beginPath();
+      ctx.arc(f * 0.08, 0.02, 0.05, 0, Math.PI * 2);
+      ctx.fill();
+    }
   } else {
     // villager: hair + hat
     ctx.fillStyle = '#6b4226';

@@ -9,7 +9,10 @@
  * One star is easy; five means burning the city down (a burning building is a big crime, see
  * CRIME.buildingFire / buildingBurnt). Crime only counts when someone SEES it (Game.crime).
  */
-export const WANTED_AT = [10, 70, 220, 520, 1100] as const;
+export const WANTED_AT = [10, 70, 220, 520, 750] as const;
+/** the fifth star also comes at once after this many policemen killed, or this many buildings burnt out */
+export const ARMY_COPS = 15;
+export const ARMY_BURNT = 6;
 export const CRIME_MAX = 1500;
 export const CALM_DELAY = 10;
 /** crime added in one go from this much on counts as chaos (resets the calm timer) */

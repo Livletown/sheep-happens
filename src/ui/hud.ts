@@ -20,6 +20,8 @@ export interface HudHandlers {
   bribe(): boolean;
   /** the message box was tapped */
   dialogNext(): void;
+  /** the trap button tapped again: next kind of trap */
+  cycleTrap(): void;
 }
 
 export interface MenuInfo {
@@ -339,6 +341,7 @@ export class Hud {
     if (t === 'potion' && this.state.tool === 'potion') {
       this.setPotionsOpen(!this.state.potionsOpen);
     } else this.setPotionsOpen(t === 'potion');
+    if (t === 'trap' && this.state.tool === 'trap') this.h.cycleTrap();
     if (t === 'weapon' && this.state.tool === 'weapon') this.setWeaponsOpen(!this.state.weaponsOpen);
     else this.setWeaponsOpen(t === 'weapon');
     this.state.tool = t;

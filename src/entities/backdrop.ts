@@ -125,6 +125,11 @@ export class Backdrop {
     return lo;
   }
 
+  /** rock faces and things dug into them (mine, cave, bunker, cliffs) never burn */
+  stony(it: BackItem): boolean {
+    return !!it.bid && BUILDINGS[it.bid].roof === 'rock';
+  }
+
   private inSite(x: number, pad: number): boolean {
     return this.g.terrain.sites.some((s) => x > s.x0 - pad && x < s.x1 + pad);
   }
@@ -343,7 +348,7 @@ export class Backdrop {
       // police taser hitting something in front
       for (const z of g.zones) if (z.eff === ELEC && Math.abs(z.x - it.x) < half + z.r) elecIn = 1;
       // ---- fire
-      if (tu.burnTime > 0 && it.burnt < 1) {
+      if (tu.burnTime > 0 && it.burnt < 1 && !this.stony(it)) {
         if (it.fire < tu.igniteAt) it.fire = Math.max(0, it.fire + (heat * tu.heatGain - BACK_COOL - it.wet * 0.3 - it.frost * 0.3) * dt);
         else {
           if (!it.lit) {

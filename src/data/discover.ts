@@ -11,6 +11,9 @@ import { itemKey, type Item, FIRE_POTION, ACID_POTION, WATER_POTION, FROST_POTIO
 export const HOW: readonly { item: Item; hint: string }[] = [
   { item: { kind: 'weapon', i: PISTOL }, hint: 'Every policeman carries one. Take it from him.' },
   { item: { kind: 'tool', id: 'grenade' }, hint: 'Armed police (2 stars) carry grenades.' },
+  { item: { kind: 'tool', id: 'trap' }, hint: 'A survivalist left a trap kit (TNT, C4, bear traps) in a crate, one level down in the forest bunker.' },
+  { item: { kind: 'key', id: 'truck' }, hint: 'The firefighters keep the fire truck keys on them.' },
+  { item: { kind: 'key', id: 'dozer' }, hint: 'The builder never lets go of his bulldozer keys.' },
   { item: { kind: 'tool', id: 'nuke' }, hint: 'Only the army-grade police (5 stars: the whole town on fire) carries one. Take it from him.' },
   { item: { kind: 'weapon', i: AK47 }, hint: "SWAT-level police (3 stars) carry them. Or crack the steel safe of the pawn shop, out in the suburbs." },
   { item: { kind: 'weapon', i: SWORD }, hint: 'Stuck in a stone in the Whispering Woods. A sledgehammer might help. (The museum only has a replica.)' },

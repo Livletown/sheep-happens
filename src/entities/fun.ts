@@ -146,6 +146,12 @@ export class Fun {
         g.popups.add('THE KING IS DEAD!', o.x, o.y + 2, '#ffffff', 1.3, 2);
         g.sound('squeak', o.x, 1);
         return false;
+      case 'ammobox': {
+        const it = g.supplies.ammoDrop();
+        if (it) g.pickups.add(it, o.x, o.y + 0.3);
+        else g.things.coins(o.x, o.y + 0.3, 3);
+        return false;
+      }
       case 'replica':
         if (!this.replicaSeen) {
           this.replicaSeen = true;

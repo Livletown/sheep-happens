@@ -8,7 +8,7 @@ export type Col = RAPIER.Collider;
 
 export type ObjTag = 'block' | 'piece' | 'crate' | 'tnt' | 'statue' | 'mushroom' | 'cube' | 'bracket' | 'car' | 'bin' | 'bush' | 'booth' | 'hydrant'
   | 'gas' | 'fuel' | 'gnome' | 'piano' | 'melon' | 'hive' | 'toilet' | 'atm' | 'bbq' | 'container' | 'log' | 'boulder' | 'minecart' | 'statue2'
-  | 'duck' | 'flamingo' | 'cone' | 'vending' | 'jukebox' | 'extinguisher' | 'pinata' | 'cuckoo' | 'arcade' | 'gator' | 'button' | 'book' | 'redbook' | 'golden' | 'can' | 'gnomeking' | 'swordstone' | 'replica';
+  | 'duck' | 'flamingo' | 'cone' | 'vending' | 'jukebox' | 'extinguisher' | 'pinata' | 'cuckoo' | 'arcade' | 'gator' | 'button' | 'book' | 'redbook' | 'golden' | 'can' | 'gnomeking' | 'swordstone' | 'replica' | 'c4' | 'ammobox' | 'truck' | 'dozer';
 
 export interface Obj {
   kind: 'obj';
@@ -28,6 +28,8 @@ export interface Obj {
   fill: string;
   stroke: string;
   palette: number;
+  /** what a piece of furniture looks like (render/drawLooks.ts) */
+  look?: string;
   strengthMul: number;
   /** scale the current collider was built with */
   builtScale: number;
@@ -99,7 +101,7 @@ export interface CreaturePart {
   pvx: number; pvy: number;
 }
 
-export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow' | 'police';
+export type CreatureType = 'villager' | 'sheep' | 'chicken' | 'cow' | 'police' | 'firefighter' | 'exterminator' | 'builder' | 'undertaker';
 export type CreatureState = 'wander' | 'flee' | 'limp' | 'burnRun' | 'dead' | 'acidPop' | 'held';
 export type DeathKind = 'impact' | 'fire' | 'acid' | 'elec' | 'frozen' | 'fungus' | 'shot' | 'sliced';
 

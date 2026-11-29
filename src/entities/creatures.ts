@@ -12,6 +12,7 @@ import { weaponDef } from '../data/tools';
 import { PISTOL as PISTOL_I, AK47 as AK_I, ROCKET as ROCKET_I } from '../data/items';
 import { CRIME } from './police';
 import { SIGHT, FOLLOW_MEMORY } from './stealth';
+import { isHuman, isWorker } from '../data/creatures';
 import { sectionAt, type SectionDef } from '../data/sections';
 import { HOW, GOSSIP, WILD_GOSSIP, STEALTH_GOSSIP } from '../data/discover';
 import { itemKey, strainPotion } from '../data/items';
@@ -120,7 +121,7 @@ export class CreatureSystem {
   spawn(type: CreatureType, x: number, enteringFrom: number): Creature | null {
     const g = this.g;
     // police may exceed the civilian cap a little (they come for you)
-    if (this.list.length >= CREATURE_CAP + (type === 'police' ? 4 : 0)) return null;
+    if (this.list.length >= CREATURE_CAP + (type === 'police' || isWorker(type) ? 4 : 0)) return null;
     const def = CREATURES[type];
     if (!g.ensureRoom(def.parts.length)) return null;
     let legH = 0, hipY = 0;
@@ -512,6 +513,9 @@ export class CreatureSystem {
       if (c.zombie > 0) {
         this.zombieBrain(c, dt);
         continue;
+      }
+      if (isWorker(c.type) && c.state !== 'limp' && c.state !== 'held' && c.state !== 'burnRun') {
+        if (g.workers.brain(c, dt)) continue;
       }
       if (c.type === 'police' && c.state !== 'limp' && c.state !== 'held' && c.state !== 'burnRun') {
         if (this.policeBrain(c, dt)) continue;
@@ -911,7 +915,7 @@ export class CreatureSystem {
    * Extinguisher (police at 4-5 stars): the nearest fire within SPRAY_R (a burning thing, person,
    * the burning ground, a burning building or tree) gets a blast of water.
    */
-  private spray(c: Creature): void {
+  spray(c: Creature): void {
     const g = this.g, R = g.rng;
     let tx = 0, ty = 0, best = SPRAY_R;
     for (const o of g.objs) {
@@ -1142,7 +1146,7 @@ export class CreatureSystem {
     const g = this.g;
     if (g.time - c.lastScream < 1.1) return;
     c.lastScream = g.time;
-    const human = c.type === 'villager' || c.type === 'police';
+    const human = isHuman(c.type);
     g.sound(human ? (g.rng.chance(0.6) ? 'shriek' : this.def(c).voice) : this.def(c).voice, c.x, vol);
   }
 
@@ -1217,8 +1221,12 @@ export class CreatureSystem {
       else if (stars >= 4 && !inv.weapons.has(ROCKET_I)) it = { kind: 'weapon', i: ROCKET_I };
       else if (stars >= 3 && !inv.weapons.has(AK_I)) it = { kind: 'weapon', i: AK_I };
       else if (stars >= 2 && !inv.tools.has('grenade')) it = { kind: 'tool', id: 'grenade' };
-      else if (!it) return;
+      else if (!it && g.rng.chance(0.5)) it = g.supplies.ammoDrop(c.armedAt >= 3 ? AK_I : PISTOL_I);
+      if (!it) return;
     }
+    // the workers' keys: the fire truck, the bulldozer
+    if (!it && c.type === 'firefighter' && !inv.keys.has('truck')) it = { kind: 'key', id: 'truck' };
+    if (!it && c.type === 'builder' && !inv.keys.has('dozer')) it = { kind: 'key', id: 'dozer' };
     if (!it) return;
     g.pickups.add(it, c.x, Math.max(c.y, g.terrain.groundAt(c.x) + 0.5));
   }
@@ -1230,7 +1238,7 @@ export class CreatureSystem {
     g.stats.deaths++;
     g.chaos.add(10);
     // police shooting each other (or a bystander) is not your crime
-    if (c.policeHitT <= 0) g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
+    if (c.policeHitT <= 0) g.killed(c);
     const combo = g.combos.kill(c.type);
     if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     if (kind === 'frozen') {
@@ -1271,7 +1279,7 @@ export class CreatureSystem {
     this.flop(c, 1);
     if (kind === 'elec') c.skeletonT = 0.9;
     if (!counted) {
-      if (c.policeHitT <= 0) g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
+      if (c.policeHitT <= 0) g.killed(c);
       g.stats.deaths++;
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
@@ -1310,7 +1318,7 @@ export class CreatureSystem {
     if (!c.dead) {
       g.stats.deaths++;
       g.chaos.add(10);
-      g.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
+      g.killed(c);
       const combo = g.combos.kill(c.type);
       if (combo) g.popups.add(combo, c.x, c.y + 1.6, '#ffd166', 1.2, 1.3, 'combo-' + c.type);
     }

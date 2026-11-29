@@ -62,15 +62,19 @@ describe('world generation', () => {
   it('spawn test: structures are settled and asleep; kinetic energy ~0 after 2 s', () => {
     for (const seed of [1, 2, 3, 4, 5, 99, 1234]) {
       const g = new Game({ seed, creatures: false });
-      const start = g.objs.map((o) => ({ x: o.x, y: o.y }));
+      const start = new Map(g.objs.map((o) => [o.id, { x: o.x, y: o.y }]));
       for (let i = 0; i < 120; i++) g.step();
       const ke = g.kineticEnergy();
       expect(ke, `seed ${seed} KE`).toBeLessThan(1e-3);
       expect(g.stats.breaks, `seed ${seed} breaks at spawn`).toBe(0);
       let maxMove = 0;
-      g.objs.forEach((o, i) => (maxMove = Math.max(maxMove, Math.hypot(o.x - start[i]!.x, o.y - start[i]!.y))));
+      // (the parked fire truck / bulldozer appear after the start)
+      for (const o of g.objs) {
+        const s0 = start.get(o.id);
+        if (s0) maxMove = Math.max(maxMove, Math.hypot(o.x - s0.x, o.y - s0.y));
+      }
       expect(maxMove, `seed ${seed} drift`).toBeLessThan(0.01);
-      expect(g.objs.every((o) => o.body.isSleeping())).toBe(true);
+      expect(g.objs.every((o) => !start.has(o.id) || o.body.isSleeping())).toBe(true);
       g.destroy();
     }
   });

@@ -13,10 +13,35 @@ import { roomAt } from '../core/world';
 export const CAR_SPEED = 15;
 const CAR_ACCEL = 14;
 
+export type VehicleKind = 'car' | 'truck' | 'dozer';
+/**
+ * What each vehicle does when it hits things (speed m/s; strength = Material.strength):
+ * it smashes through anything up to `crush`; hitting something of `boom` strength or more faster
+ * than `boomSpeed` blows it up (the wizard is thrown out).
+ */
+export const VEHICLES: Record<VehicleKind, { name: string; speed: number; accel: number; crush: number; boom: number; boomSpeed: number; hurt: number; grip: number }> = {
+  car: { name: 'car', speed: CAR_SPEED, accel: CAR_ACCEL, crush: 9, boom: 12, boomSpeed: 8.5, hurt: 6, grip: 0.03 },
+  truck: { name: 'fire truck', speed: 13, accel: 13, crush: 16, boom: 20, boomSpeed: 11, hurt: 9, grip: 0.25 },
+  dozer: { name: 'bulldozer', speed: 6.5, accel: 12, crush: 40, boom: 999, boomSpeed: 99, hurt: 12, grip: 0.9 },
+};
+/** below this speed a vehicle just pushes */
+export const RAM_SPEED = 3.5;
+/** a vehicle that moved less than PROGRESS_MIN (m) in PROGRESS_T (s) while driven is helped over the obstacle */
+export const PROGRESS_T = 1;
+export const PROGRESS_MIN = 0.5;
+
+export function vehicleKind(o: Obj): VehicleKind | null {
+  return o.tag === 'car' ? 'car' : o.tag === 'truck' ? 'truck' : o.tag === 'dozer' ? 'dozer' : null;
+}
+
 export class Vehicle {
   car: Obj | null = null;
   drives = 0;
   private engineT = 0;
+  private progT = 0;
+  private progX = 0;
+  /** times a stuck vehicle was helped over something */
+  climbs = 0;
 
   constructor(private g: Game) {}
 
@@ -29,10 +54,30 @@ export class Vehicle {
     const g = this.g, p = g.player;
     if (p.dead || roomAt(p.x) >= 0 || this.car) return null;
     for (const o of g.objs) {
-      if (!o.alive || o.tag !== 'car' || o.heldBy) continue;
-      if (Math.abs(o.x - p.x) < 1.8 && Math.abs(o.y - p.y) < 1.6 && Math.abs(o.angle) < 0.6) return o;
+      const k = o.alive ? vehicleKind(o) : null;
+      if (!k || o.heldBy) continue;
+      if (Math.abs(o.x - p.x) < o.radius * 0.7 + 0.6 && Math.abs(o.y - p.y) < 1.8 && Math.abs(o.angle) < 0.6) {
+        if (k !== 'car' && !g.inv.keys.has(k)) {
+          this.locked(k);
+          continue;
+        }
+        return o;
+      }
     }
     return null;
+  }
+
+  private lockedT = -99;
+  private locked(k: VehicleKind): void {
+    const g = this.g;
+    if (g.time - this.lockedT < 20) return;
+    this.lockedT = g.time;
+    g.dialog.say('🔒 Locked', k === 'truck' ? 'The fire truck is locked. The firefighters keep the keys on them.' : 'The bulldozer is locked. The builder never lets go of his keys.');
+  }
+
+  /** The vehicle being driven (and its data). */
+  get kind(): VehicleKind {
+    return (this.car && vehicleKind(this.car)) || 'car';
   }
 
   enter(o: Obj): void {
@@ -41,8 +86,8 @@ export class Vehicle {
     this.drives++;
     p.col.setEnabled(false);
     p.body.setGravityScale(0, true);
-    // it rolls on its wheels: almost no friction against the road while driven
-    o.col.setFriction(0.03);
+    // it rolls on its wheels: little friction against the road while driven (the bulldozer's tracks grip)
+    o.col.setFriction(VEHICLES[vehicleKind(o) ?? 'car'].grip);
     o.col.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
     o.body.wakeUp();
     g.sound('engine', o.x, 1);
@@ -64,6 +109,54 @@ export class Vehicle {
     g.sound('wood', x, 0.6);
   }
 
+  /**
+   * What is right in front of a moving vehicle: weak things are smashed, people run over, and a
+   * strong thing hit too fast blows the car up (returns true then).
+   */
+  private ram(o: Obj, vx: number): boolean {
+    const g = this.g, V = VEHICLES[this.kind];
+    const sp = Math.abs(vx);
+    if (sp < RAM_SPEED) return false;
+    const dir = vx > 0 ? 1 : -1, reach = o.radius * 0.85 + 0.35;
+    for (const q of g.objs) {
+      if (!q.alive || q === o || q.heldBy) continue;
+      const ahead = (q.x - o.x) * dir;
+      if (ahead < 0 || ahead > reach + q.radius * 0.6 || Math.abs(q.y - o.y) > 0.6 + q.radius) continue;
+      const st = q.mat.strength * q.strengthMul;
+      if (st <= V.crush) {
+        g.requestBreak(q, q.x - dir * q.radius * 0.5, q.y, 1.6 + sp / 6);
+      } else if (st >= V.boom && sp > V.boomSpeed && q.area > 0.15) {
+        this.blowUp(o);
+        return true;
+      }
+    }
+    for (const c of g.creatures.list) {
+      if (!c.alive || c.dead || c.heldBy) continue;
+      const ahead = (c.x - o.x) * dir;
+      if (ahead < 0 || ahead > reach + 0.3 || Math.abs(c.y - o.y) > 1.4) continue;
+      if (c.hitCd > 0) continue;
+      c.hitCd = 0.5;
+      g.creatures.damage(c, sp * V.hurt, 'impact');
+      for (const p of c.parts) p.body.applyImpulse({ x: dir * sp * 0.5 * p.body.mass(), y: 4 * p.body.mass() }, true);
+      g.sound('soft', c.x, 0.8);
+    }
+    return false;
+  }
+
+  /** Smashed into something solid too fast: KABOOM (the wizard is thrown clear, singed). */
+  private blowUp(o: Obj): void {
+    const g = this.g, p = g.player;
+    const x = o.x, y = o.y;
+    this.exit();
+    g.teleportPlayer(x - Math.sign(o.body.linvel().x || 1) * 2.5, g.terrain.groundAt(x) + 2.5);
+    p.hurt(20, 'blast');
+    p.graceT = Math.max(p.graceT, 0.6);
+    g.debrisFromObj(o, 8);
+    g.removeObj(o);
+    g.queueExplosion(x, y + 0.2, 0.01, 1.3, 4.5, 0, 0);
+    g.popups.add('WRECKED!', x, y + 2, '#ff8a4a', 1.3, 1.5);
+  }
+
   /** Every step, before the physics. */
   step(dt: number): void {
     const g = this.g, o = this.car;
@@ -74,16 +167,45 @@ export class Vehicle {
       return;
     }
     const v = o.body.linvel();
-    const onGround = o.y - g.terrain.groundAt(o.x) < 1.3;
+    // on its wheels / tracks (measured from its own height: the truck and the bulldozer are tall)
+    const halfH = Math.abs(o.poly[1]!) * (o.fx.scale / o.builtScale);
+    let low = -1e9;
+    for (let k = -1; k <= 1; k++) low = Math.max(low, g.terrain.groundAt(o.x + k * o.radius * 0.6));
+    const onGround = o.y - halfH - low < 1.3; // (resting on debris counts)
     let vx = v.x, vy = v.y;
     if (onGround && Math.abs(o.angle) < 1.2) {
-      const target = g.input.moveX * CAR_SPEED;
-      vx += clamp(target - vx, -CAR_ACCEL * dt, CAR_ACCEL * dt);
+      const V = VEHICLES[this.kind];
+      const target = g.input.moveX * V.speed;
+      vx += clamp(target - vx, -V.accel * dt, V.accel * dt);
       // caught on a seam between two pieces of the road: a tiny hop frees it
       if (Math.abs(target) > 1 && Math.abs(v.x) < 0.3 && Math.abs(vy) < 0.3) vy = 1.2;
+      // no real progress for a second (a step, a ledge, a slope too steep): it climbs onto the ground ahead
+      if (Math.abs(target) > 1) {
+        const dir = Math.sign(target);
+        this.progT += dt;
+        if (this.progT >= PROGRESS_T) {
+          if ((o.x - this.progX) * dir < PROGRESS_MIN) {
+            const nx = o.x + dir * 0.8;
+            let ahead = -1e9;
+            for (let k = -2; k <= 2; k++) ahead = Math.max(ahead, g.terrain.groundAt(nx + (k * o.radius) / 2.5));
+            o.body.setTranslation({ x: nx, y: Math.max(o.y, ahead + halfH + 0.12) }, true);
+            o.body.setRotation(Math.atan(g.terrain.slopeAt(nx)), true);
+            o.body.setAngvel(0, true);
+            vx = dir * 2;
+            vy = 0;
+            this.climbs++;
+          }
+          this.progT = 0;
+          this.progX = o.x;
+        }
+      } else {
+        this.progT = 0;
+        this.progX = o.x;
+      }
       if (g.input.jump && Math.abs(vy) < 0.5) vy = 6; // a hop
     }
     o.body.setLinvel({ x: vx, y: vy }, true);
+    if (this.ram(o, v.x)) return;
     // keep it on its wheels: lean back towards the slope of the road
     const slope = Math.atan(g.terrain.slopeAt(o.x));
     o.body.setAngvel(clamp((slope - o.angle) * 5, -3, 3) * (onGround ? 1 : 0.3) + o.body.angvel() * (onGround ? 0 : 0.7), true);

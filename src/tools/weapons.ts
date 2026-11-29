@@ -124,6 +124,11 @@ export class WeaponSystem {
     } else if (w.kind === 'hitscan') {
       const auto = !w.semi || this.held > 0.45;
       if (this.cd <= 0 && (this.pressed || auto)) {
+        if (!g.inv.useAmmo(this.weapon)) {
+          this.empty();
+          this.pressed = false;
+          return;
+        }
         const m = this.muzzle(SCR);
         this.fire(m.x, m.y, dx, dy, w, 'player', null);
         p.recoil(-dx * w.recoil);
@@ -132,6 +137,11 @@ export class WeaponSystem {
       }
     } else if (w.kind === 'rocket') {
       if (this.pressed && this.cd <= 0) {
+        if (!g.inv.useAmmo(this.weapon)) {
+          this.empty();
+          this.pressed = false;
+          return;
+        }
         const m = this.muzzle(SCR);
         g.launchRocket(m.x, m.y, dx * 23, dy * 23);
         p.recoil(-dx * w.recoil);
@@ -140,9 +150,24 @@ export class WeaponSystem {
         g.shake.add(0.12);
       }
     } else {
-      this.laser(dx, dy, dt);
+      if (g.inv.ammo[4]! <= 0 && !g.inv.infinite) {
+        this.beamN = 0;
+        if (this.pressed) this.empty();
+      } else this.laser(dx, dy, dt);
     }
     this.pressed = false;
+  }
+
+  private emptyT = -9;
+  /** Click. Out of ammunition (the pawn shop sells it). */
+  private empty(): void {
+    const g = this.g;
+    this.cd = 0.4;
+    g.sound('clang', g.player.x, 0.3);
+    if (g.time - this.emptyT > 3) {
+      this.emptyT = g.time;
+      g.popups.add('*click* OUT OF AMMO', g.player.x, g.player.y + 1.6, '#ff9a8a', 0.8, 1.4, 'ammo');
+    }
   }
 
   /**
@@ -261,7 +286,10 @@ export class WeaponSystem {
     this.beamN = 1;
     this.beamHeat += dt;
     const heatNow = this.beamHeat >= 0.1;
-    if (heatNow) this.beamHeat = 0;
+    if (heatNow) {
+      this.beamHeat = 0;
+      g.inv.useAmmo(4);
+    }
     let range = weaponDef(4).range;
     let exclude: RAPIER.Collider | undefined = g.player.col;
     const pl = g.player;

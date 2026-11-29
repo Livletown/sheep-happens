@@ -11,7 +11,7 @@ import type { Renderer } from './renderer';
 const OUT = '#2b2622';
 
 /** Tags drawn here instead of as a plain shape. */
-export const FUNNY_TAGS = new Set<string>(['duck', 'flamingo', 'cone', 'vending', 'jukebox', 'extinguisher', 'pinata', 'cuckoo', 'arcade', 'gator', 'button', 'book', 'redbook', 'golden', 'can', 'gnome', 'gnomeking', 'swordstone']);
+export const FUNNY_TAGS = new Set<string>(['duck', 'flamingo', 'cone', 'vending', 'jukebox', 'extinguisher', 'pinata', 'cuckoo', 'arcade', 'gator', 'button', 'book', 'redbook', 'golden', 'can', 'gnome', 'gnomeking', 'swordstone', 'bbq', 'c4', 'ammobox', 'truck', 'dozer']);
 
 function ell(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, fill: string, a = 0): void {
   ctx.fillStyle = fill;
@@ -338,6 +338,237 @@ export function drawFunny(R: Renderer, o: Obj, s: number, t: number): void {
       ctx.beginPath();
       ctx.arc(0.02, 0.75, 0.05, 0, Math.PI * 2);
       ctx.fill();
+      break;
+    }
+    case 'truck': {
+      // a fire engine (6.4 x 2.0 m): the crew cab in front (+x), lockers, the ladder, the hose reel
+      const W = 3.2, H = 1.0;
+      const red = '#c62828', darkRed = '#8e1b1b';
+      // chassis and bumpers
+      box(ctx, -W, -H + 0.25, W * 2, 0.25, '#3a3a3e');
+      box(ctx, W - 0.1, -H + 0.3, 0.22, 0.28, '#cfd8dc');
+      box(ctx, -W - 0.12, -H + 0.3, 0.2, 0.24, '#cfd8dc');
+      // the body with roller-shutter lockers
+      box(ctx, -W, -H + 0.5, 4.3, 1.25, red);
+      for (let k = 0; k < 3; k++) {
+        const lx = -W + 0.15 + k * 1.38;
+        box(ctx, lx, -H + 0.62, 1.25, 0.95, darkRed);
+        ctx.strokeStyle = 'rgba(255,255,255,0.18)';
+        ctx.beginPath();
+        for (let y = -H + 0.7; y < -H + 1.55; y += 0.09) {
+          ctx.moveTo(lx + 0.05, y);
+          ctx.lineTo(lx + 1.2, y);
+        }
+        ctx.stroke();
+        ctx.strokeStyle = OUT;
+        box(ctx, lx + 0.55, -H + 0.68, 0.15, 0.05, '#cfd8dc');
+      }
+      // the cab: windscreen, side window, door, mirror, headlight
+      ctx.fillStyle = red;
+      ctx.beginPath();
+      ctx.moveTo(W - 1.95, -H + 0.5);
+      ctx.lineTo(W - 1.95, H - 0.05);
+      ctx.lineTo(W - 0.55, H - 0.05);
+      ctx.lineTo(W, H - 0.6);
+      ctx.lineTo(W, -H + 0.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#9fd3ea';
+      ctx.beginPath();
+      ctx.moveTo(W - 0.62, H - 0.18);
+      ctx.lineTo(W - 0.12, H - 0.62);
+      ctx.lineTo(W - 0.12, 0.05);
+      ctx.lineTo(W - 0.62, 0.05);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      box(ctx, W - 1.8, 0.05, 1.0, 0.75, '#9fd3ea');
+      ctx.strokeRect(W - 1.85, -H + 0.6, 1.15, 1.45);
+      box(ctx, W - 1.05, -0.12, 0.18, 0.05, '#cfd8dc');
+      box(ctx, W + 0.02, 0.35, 0.08, 0.35, '#333');
+      ell(ctx, W - 0.06, -H + 0.85, 0.08, 0.1, '#fff9c4');
+      // stripes and lettering band
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(-W, -H + 0.5, W * 2, 0.08);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-W, -H + 1.62, 4.3, 0.06);
+      // the light bar on the cab roof
+      const on = Math.floor(t * 5) % 2;
+      box(ctx, W - 1.7, H - 0.04, 0.35, 0.12, on ? '#2196f3' : '#0d47a1');
+      box(ctx, W - 1.3, H - 0.04, 0.35, 0.12, on ? '#b71c1c' : '#ff1744');
+      // the ladder on the body roof
+      ctx.strokeStyle = '#cfd8dc';
+      ctx.lineWidth = 0.07;
+      ctx.beginPath();
+      ctx.moveTo(-W + 0.1, H - 0.05);
+      ctx.lineTo(W - 1.9, H - 0.05);
+      ctx.moveTo(-W + 0.1, H + 0.12);
+      ctx.lineTo(W - 1.9, H + 0.12);
+      for (let x = -W + 0.25; x < W - 2; x += 0.28) {
+        ctx.moveTo(x, H - 0.05);
+        ctx.lineTo(x, H + 0.12);
+      }
+      ctx.stroke();
+      // the hose reel at the back
+      ctx.lineWidth = 0.03;
+      ctx.strokeStyle = OUT;
+      // wheels with hubs
+      for (const wx of [-W + 0.85, -W + 1.95, W - 1.0]) {
+        ell(ctx, wx, -H + 0.25, 0.42, 0.42, '#1d1d1f');
+        ell(ctx, wx, -H + 0.25, 0.2, 0.2, '#b0bec5');
+        ell(ctx, wx, -H + 0.25, 0.06, 0.06, '#555');
+      }
+      // mud guards
+      ctx.strokeStyle = '#222';
+      ctx.lineWidth = 0.06;
+      for (const wx of [-W + 1.4, W - 1.0]) {
+        ctx.beginPath();
+        ctx.arc(wx, -H + 0.25, wx < 0 ? 1.05 : 0.5, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'dozer': {
+      // a bulldozer (4.4 x 2.3 m): steel tracks, engine hood with grille and exhaust, a cab with a
+      // roll cage, the blade on its arms in front (+x), a ripper at the back
+      const W = 2.2, H = 1.15;
+      const yel = '#f9a825', dark = '#c17900';
+      // the track: a long rounded loop with treads and rollers
+      ctx.fillStyle = '#2b2b2e';
+      ctx.beginPath();
+      ctx.moveTo(-W + 0.55, -H);
+      ctx.lineTo(W - 1.0, -H);
+      ctx.arc(W - 1.0, -H + 0.38, 0.38, -Math.PI / 2, Math.PI / 2);
+      ctx.lineTo(-W + 0.55, -H + 0.76);
+      ctx.arc(-W + 0.55, -H + 0.38, 0.38, Math.PI / 2, (3 * Math.PI) / 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#555';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      for (let x = -W + 0.3; x < W - 0.7; x += 0.17) {
+        ctx.moveTo(x, -H);
+        ctx.lineTo(x + 0.05, -H + 0.08);
+        ctx.moveTo(x, -H + 0.76);
+        ctx.lineTo(x + 0.05, -H + 0.68);
+      }
+      ctx.stroke();
+      ctx.lineWidth = 0.03;
+      ctx.strokeStyle = OUT;
+      for (let k = 0; k < 5; k++) ell(ctx, -W + 0.55 + k * ((W * 2 - 1.55) / 4), -H + 0.38, 0.2, 0.2, '#6d6d72');
+      ell(ctx, W - 1.0, -H + 0.38, 0.27, 0.27, '#888');
+      // engine hood with grille, exhaust stack
+      box(ctx, -W + 0.15, -H + 0.8, 3.0, 0.75, yel);
+      box(ctx, W - 1.25, -H + 0.85, 0.15, 0.6, dark);
+      ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+      ctx.beginPath();
+      for (let y = -H + 0.95; y < -H + 1.5; y += 0.1) {
+        ctx.moveTo(-W + 0.3, y);
+        ctx.lineTo(-W + 1.1, y);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = OUT;
+      box(ctx, -W + 0.6, -H + 1.55, 0.12, 0.6, '#444');
+      ell(ctx, -W + 0.66, -H + 2.2, 0.08, 0.05, '#222');
+      // the cab and its roll cage
+      box(ctx, -0.35, -H + 1.55, 1.25, 0.9, yel);
+      box(ctx, -0.25, -H + 1.65, 1.05, 0.7, '#9fd3ea');
+      box(ctx, -0.42, H - 0.12, 1.4, 0.12, dark);
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.fillRect(-0.15, -H + 2.0, 0.1, 0.3);
+      // the blade on its push arms and hydraulic ram
+      ctx.lineWidth = 0.09;
+      ctx.strokeStyle = '#555';
+      ctx.beginPath();
+      ctx.moveTo(W - 1.25, -H + 0.5);
+      ctx.lineTo(W - 0.35, -H + 0.35);
+      ctx.moveTo(W - 1.25, -H + 1.35);
+      ctx.lineTo(W - 0.38, -H + 0.95);
+      ctx.stroke();
+      ctx.lineWidth = 0.03;
+      ctx.strokeStyle = OUT;
+      ctx.fillStyle = dark;
+      ctx.beginPath();
+      ctx.moveTo(W - 0.4, -H);
+      ctx.lineTo(W, -H);
+      ctx.quadraticCurveTo(W - 0.32, -H + 0.65, W - 0.02, -H + 1.4);
+      ctx.lineTo(W - 0.42, -H + 1.35);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      box(ctx, W - 0.06, -H, 0.08, 0.12, '#9e9e9e');
+      // the ripper at the back
+      ctx.fillStyle = '#555';
+      ctx.beginPath();
+      ctx.moveTo(-W + 0.1, -H + 0.9);
+      ctx.lineTo(-W - 0.15, -H + 0.6);
+      ctx.lineTo(-W - 0.08, -H + 0.05);
+      ctx.lineTo(-W + 0.05, -H + 0.5);
+      ctx.closePath();
+      ctx.fill();
+      // warning light
+      box(ctx, 0.2, H - 0.02, 0.18, 0.1, Math.floor(t * 3) % 2 ? '#ff9800' : '#e65100');
+      break;
+    }
+    case 'c4': {
+      box(ctx, -0.17, -0.08, 0.34, 0.16, '#d9cfa8');
+      ctx.strokeStyle = '#c62828';
+      ctx.beginPath();
+      ctx.moveTo(-0.1, 0.08);
+      ctx.quadraticCurveTo(0, 0.2, 0.1, 0.08);
+      ctx.stroke();
+      ctx.fillStyle = Math.floor(t * 3) % 2 ? '#ff3b30' : '#5a1010';
+      ctx.fillRect(0.05, -0.03, 0.06, 0.06);
+      break;
+    }
+    case 'ammobox': {
+      box(ctx, -0.27, -0.16, 0.54, 0.32, '#4a5a2a');
+      ctx.fillStyle = '#e8d27a';
+      ctx.fillRect(-0.2, -0.04, 0.4, 0.08);
+      box(ctx, -0.06, 0.16, 0.12, 0.05, '#333');
+      break;
+    }
+    case 'bbq': {
+      // legs, the bowl, glowing coals and the grill
+      ctx.strokeStyle = '#2b2622';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-0.3, 0.05);
+      ctx.lineTo(-0.4, -0.4);
+      ctx.moveTo(0.3, 0.05);
+      ctx.lineTo(0.4, -0.4);
+      ctx.moveTo(0, 0.05);
+      ctx.lineTo(0, -0.4);
+      ctx.stroke();
+      ctx.lineWidth = 0.03;
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.moveTo(-0.45, 0.25);
+      ctx.quadraticCurveTo(0, -0.15, 0.45, 0.25);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      const glow = 0.6 + 0.3 * Math.sin(t * 7 + o.id);
+      ctx.fillStyle = `rgba(255,110,30,${glow})`;
+      ctx.fillRect(-0.38, 0.17, 0.76, 0.07);
+      ctx.strokeStyle = '#888';
+      ctx.beginPath();
+      for (let k = -4; k <= 4; k++) {
+        ctx.moveTo(k * 0.09, 0.25);
+        ctx.lineTo(k * 0.09, 0.27);
+      }
+      ctx.moveTo(-0.45, 0.26);
+      ctx.lineTo(0.45, 0.26);
+      ctx.stroke();
+      // sausages
+      ctx.fillStyle = '#a0522d';
+      for (const x of [-0.2, 0.05, 0.25]) {
+        ctx.beginPath();
+        ctx.ellipse(x, 0.31, 0.08, 0.035, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
     case 'can':

@@ -32,7 +32,8 @@ test('reset world: the ground you see is the ground you stand on (tiles redrawn)
   const cols = await page.evaluate(() => {
     const s = (window as any).__sheep, g = s.game, cam = s.camera();
     const out: { sx: number; above: number; below: number }[] = [];
-    for (let px = 60; px < cam.w - 60; px += 20) {
+    // (the right-hand side of the screen holds the round DOOR / DRIVE and jump buttons)
+    for (let px = 60; px < cam.w - 260; px += 20) {
       const wx = (px - cam.w / 2) / cam.ppm + cam.x;
       if (g.objs.some((o: any) => Math.abs(o.x - wx) < o.radius + 0.6)) continue;
       if (Math.abs(g.player.x - wx) < 1) continue;

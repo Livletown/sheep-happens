@@ -465,7 +465,8 @@ export function drawPickups(R: Renderer, g: Game): void {
       ctx.fillStyle = '#8b5e34';
       ctx.fillRect(p.x - 0.08, y + 0.3, 0.16, 0.07);
     } else {
-      const icon = p.item.kind === 'tool' ? TOOLS.find((k) => k.id === (p.item as { id: string }).id)?.icon ?? '?' : WEAPONS[p.item.i]?.icon ?? '?';
+      const it = p.item;
+      const icon = it.kind === 'tool' ? TOOLS.find((k) => k.id === it.id)?.icon ?? '?' : it.kind === 'weapon' ? WEAPONS[it.i]?.icon ?? '?' : it.kind === 'key' ? '🔑' : it.kind === 'ammo' ? '📦' : '?';
       text(R, icon, p.x, y, 0.55, '#2b2622', 700);
       R.xfWorld();
     }

@@ -44,6 +44,12 @@ import { Stealth } from './entities/stealth';
 import { Prison, PRISON_ROOM } from './entities/prison';
 import { Fun } from './entities/fun';
 import { Dialog } from './fx/dialog';
+import { Supplies } from './entities/supplies';
+import { isHuman } from './data/creatures';
+import { Traps } from './entities/traps';
+import { Workers } from './entities/workers';
+import { POTION_CHARGES } from './entities/inventory';
+import { sectionAt } from './data/sections';
 import { Story } from './entities/story';
 import { Weather } from './entities/weather';
 import { BUILDINGS, underground } from './data/buildings';
@@ -64,6 +70,9 @@ export const DAY_LEN = 360;
 export const WITNESS_R = 14;
 /** grenade fuse (s) */
 export const GRENADE_FUSE = 1.2;
+/** a bomb's blast (the original was 1 / 4.2) */
+export const BOMB_POWER = 1.3;
+export const BOMB_RADIUS = 5;
 /** the tiny nuke: fuse (s), recharge (s), and how far its fire reaches each way (about a screen) */
 export const NUKE_FUSE = 2.5;
 export const NUKE_RECHARGE = 60;
@@ -168,6 +177,12 @@ export class Game {
   readonly fun: Fun;
   /** messages that stay until the player taps them (story, characters, secrets, finds) */
   readonly dialog = new Dialog();
+  /** refills, mushroom power, the pawn shop */
+  readonly supplies: Supplies;
+  /** the wizard's TNT, C4 and bear traps */
+  readonly traps: Traps;
+  /** firefighters, pest control, the builder, the undertaker */
+  readonly workers: Workers;
   /** the Mycelium's story and the talking characters */
   readonly story: Story;
   /** rain and storms */
@@ -270,6 +285,9 @@ export class Game {
     this.fun = new Fun(this);
     this.story = new Story(this);
     this.weather = new Weather(this);
+    this.supplies = new Supplies(this);
+    this.traps = new Traps(this);
+    this.workers = new Workers(this);
     this.weather.auto = opts.weather === true;
     this.particles.collect = () => this.things.collect();
     this.buildGround();
@@ -336,6 +354,12 @@ export class Game {
       case 'VANISH':
         this.stealth.vanish();
         return true;
+      case 'BUY':
+        this.supplies.buy();
+        return true;
+      case 'DETONATE':
+        this.traps.detonate();
+        return true;
     }
     return this.rooms.use();
   }
@@ -350,8 +374,10 @@ export class Game {
     if (roomAt(this.player.x) === PRISON_ROOM) return this.prison.atExit(this.player.x) ? 'ESCAPE' : '';
     if (this.vehicle.driving) return 'GET OUT';
     if (this.vehicle.carHere()) return 'DRIVE';
+    if (this.supplies.shopHere()) return 'BUY';
     const base = this.roomLabel();
     if (base) return base;
+    if (this.traps.hasC4 && this.tool === 'trap') return 'DETONATE';
     if (this.stealth.binHere()) return 'HIDE';
     if (this.stealth.outfitHere()) return 'DISGUISE';
     return this.stealth.draughts > 0 && this.stealth.invisibleT <= 0 && this.wanted.stars > 0 ? 'VANISH' : '';
@@ -1236,7 +1262,13 @@ export class Game {
     if (this.tool === 'bomb') this.throwBomb(h.x, h.y, v.x, v.y);
     else if (this.tool === 'grenade') this.throwGrenade(h.x, h.y, v.x, v.y);
     else if (this.tool === 'nuke') this.throwNuke(h.x, h.y, v.x, v.y);
-    else if (this.tool === 'potion') this.throwPotion(this.potion, h.x, h.y, v.x, v.y);
+    else if (this.tool === 'potion') {
+      if (!this.inv.usePotion(this.potion)) {
+        this.potionEmpty(this.potion);
+        return false;
+      }
+      this.throwPotion(this.potion, h.x, h.y, v.x, v.y);
+    }
     else return false;
     return true;
   }
@@ -1271,6 +1303,23 @@ export class Game {
       this.player.throwAnim = 0.25;
     }
     return p;
+  }
+
+  private emptyT = -9;
+  /** An empty potion / not enough mushroom power: say where to get more. */
+  potionEmpty(i: number): void {
+    if (this.time - this.emptyT < 2.5) return;
+    this.emptyT = this.time;
+    const p = POTIONS[i], pl = this.player;
+    if (!p) return;
+    if (p.fungal) {
+      this.popups.add('Not enough mushroom power!', pl.x, pl.y + 1.8, '#c9f27b', 0.8, 1.6, 'empty');
+      this.dialog.say('🍄 Mushroom power', 'Spores need mushroom power. It comes back on mycelium and lush grass, in the woods, and when you eat a mushroom (walk into it).');
+    } else {
+      const at = this.inv.foundAt[i] ?? null;
+      this.popups.add(p.name + ' potion: empty!', pl.x, pl.y + 1.8, '#ff9a8a', 0.8, 1.6, 'empty');
+      this.dialog.say('🧪 Empty', 'Refill the ' + p.name.toLowerCase() + ' potion where you found it' + (at !== null ? ' (' + sectionAt(at).name + ', around ' + Math.round(at) + ' m)' : '') + ': ' + POTION_CHARGES + ' throws.');
+    }
   }
 
   throwNuke(x: number, y: number, vx: number, vy: number): Projectile | null {
@@ -1652,6 +1701,9 @@ export class Game {
     this.stealth.tick(dt);
     this.prison.tick(dt);
     this.fun.tick(dt);
+    this.supplies.tick(dt);
+    this.traps.tick(dt);
+    this.workers.tick(dt);
     this.story.tick(dt);
     this.weather.tick(dt);
     this.rooms.tick(dt);
@@ -2000,13 +2052,22 @@ export class Game {
    * WITNESS_R in the same place, and the wizard must not be hidden or disguised... a disguised
    * wizard who misbehaves is recognised (the disguise is blown).
    */
+  /** policemen the wizard killed */
+  copsKilled = 0;
+
+  /** A person or animal died by the wizard's hand: a crime (if seen), and the count. */
+  killed(c: Creature): void {
+    if (c.type === 'police') this.copsKilled++;
+    this.crime(c.type === 'police' ? CRIME.killCop : CRIME.death, c.x);
+  }
+
   crime(n: number, x: number): void {
     if (n <= 0 || this.time - this.policeBlastT < 0.2) return;
     const p = this.player;
     if (this.stealth.disguised) this.stealth.blow('misbehaving');
     let witness: Creature | null = null;
     for (const c of this.creatures.list) {
-      if (!c.alive || c.dead || (c.type !== 'villager' && c.type !== 'police')) continue;
+      if (!c.alive || c.dead || !isHuman(c.type)) continue;
       if (Math.abs(c.x - x) < WITNESS_R && Math.abs(c.y - p.y) < 6 && sameRegion(c.x, x)) {
         witness = c;
         break;
@@ -2091,7 +2152,7 @@ export class Game {
         p.fuse -= dt;
         if (p.fuse <= 0) {
           this.removeProj(p);
-          this.explode(p.x, p.y, 1, 4.2);
+          this.explode(p.x, p.y, BOMB_POWER, BOMB_RADIUS);
         }
       } else if (p.type === 'grenade') {
         p.fuse -= dt;

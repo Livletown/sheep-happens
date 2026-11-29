@@ -54,13 +54,13 @@ export const SECTIONS: readonly SectionDef[] = [
   {
     id: 'mine', name: 'Grumbling Mine', x0: 290, x1: 390, ground: 'rock', hills: 1.5, ledges: 3,
     sites: ['minecart', 'explosives', 'boulders', 'minecart', 'quarry'], extras: ['explosives', 'boulders', 'gastanks'], nExtras: 1,
-    scatter: ['boulder', 'gas', 'fuel'], nScatter: 3,
+    scatter: ['boulder', 'gas', 'fuel', 'ammobox'], nScatter: 4,
     people: ['villager', 'villager', 'chicken'], nPeople: 4,
   },
   {
     id: 'harbour', name: 'Rusty Harbour', x0: 390, x1: 520, ground: 'concrete', hills: 0.15, ledges: 0,
     sites: ['containers', 'gastanks', 'fuel', 'containers', 'toilets', 'crates'], extras: ['containers', 'fuel', 'gastanks'], nExtras: 2,
-    scatter: ['fuel', 'gas', 'crate', 'toilet', 'duck', 'duck', 'vending', 'extinguisher'], nScatter: 7,
+    scatter: ['fuel', 'gas', 'crate', 'toilet', 'duck', 'duck', 'vending', 'extinguisher', 'ammobox'], nScatter: 8,
     people: ['villager', 'villager', 'villager'], nPeople: 5,
   },
   {
