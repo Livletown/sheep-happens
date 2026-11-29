@@ -32,7 +32,7 @@ function countColliders(g: Game): number {
 for (const seed of [101, 202, 303]) {
   describe(`soak seed ${seed}`, () => {
     it(`${MINUTES} simulated minutes of chaos`, () => {
-      const g = new Game({ seed, weather: true });
+      const g = new Game({ seed, weather: true, doze: true });
       const bot = new ChaosBot(seed);
       const groundColliders = countColliders(g) - g.objs.length - g.creatures.list.reduce((a, c) => a + c.parts.length, 0) - 1;
       const t0 = performance.now();
@@ -113,7 +113,7 @@ for (const seed of [101, 202, 303]) {
 
 describe('body cap stress', () => {
   it('never exceeds the cap; despawns oldest small debris first with a fade', () => {
-    const g = new Game({ seed: 404, weather: true });
+    const g = new Game({ seed: 404, weather: true, doze: true });
     // pile up lots of crates and blow them up repeatedly
     let fadesSeen = 0;
     for (let round = 0; round < 12; round++) {

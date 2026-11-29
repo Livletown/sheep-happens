@@ -297,8 +297,7 @@ export class Renderer {
     this.drawPopups(g);
     drawWorldExtras(this, g, 'hud');
     this.drawControls(ui, g);
-    this.drawGameHud(g);
-    if (ui.chaosVisible) this.drawChaos(g);
+    this.drawGameHud(g, ui.chaosVisible);
   }
 
   /** Ground cells changed: their tiles get repainted (lazily, a few per frame). */
@@ -1654,54 +1653,130 @@ export class Renderer {
     }
   }
 
-  /** Money, the current job, the rampage countdown (screen space, no DOM). */
-  private drawGameHud(g: Game): void {
-    const ctx = this.ctx, cam = this.cam;
+  /** A rounded rectangle path (screen space). */
+  private rr(x: number, y: number, w: number, h: number, r: number): void {
+    const ctx = this.ctx;
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  /** The dark glass the whole HUD is made of. */
+  glass(x: number, y: number, w: number, h: number, r: number, alpha = 0.55): void {
+    const ctx = this.ctx;
+    this.rr(x, y, w, h, r);
+    ctx.fillStyle = 'rgba(22,17,30,' + alpha + ')';
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+    ctx.stroke();
+  }
+
+  /**
+   * The status card (top left, screen space, no DOM): health, mushroom power, money, what the
+   * current tool has left, the chaos meter; under it the current job; the rampage countdown at the
+   * bottom.
+   */
+  private drawGameHud(g: Game, chaos: boolean): void {
+    const ctx = this.ctx, cam = this.cam, p = g.player, inv = g.inv;
     this.screenXf();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    const line = (txt: string, x: number, y: number, size: number, fill: string): void => {
-      ctx.font = '900 ' + size + 'px system-ui, sans-serif';
-      ctx.lineWidth = Math.max(3, size * 0.22);
-      ctx.strokeStyle = '#2b2622';
-      ctx.strokeText(txt, x, y);
-      ctx.fillStyle = fill;
-      ctx.fillText(txt, x, y);
-    };
-    const m = g.things.money;
-    if (m > 0 || g.things.moneyFlashT > 0) line('$ ' + m, 12, 56, g.things.moneyFlashT > 0 ? 20 : 17, '#ffd34d');
+    const fungal = [...inv.potions].some((i) => POTIONS[i]?.fungal);
     // what the current tool has left
-    const inv = g.inv;
     let left = '';
-    if (!inv.infinite) {
-      if (g.tool === 'weapon' && g.weapons.weapon > 0) left = '▪ ' + (WEAPONS[g.weapons.weapon]?.name ?? '') + ': ' + inv.ammo[g.weapons.weapon] + ' ammo';
-      else if (g.tool === 'potion') {
-        const pd = POTIONS[g.potion];
-        if (pd && !pd.fungal) left = '▪ ' + pd.name + ' potion: ' + inv.charges[g.potion] + ' / 10';
-      } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + ' × ' + inv.traps[inv.trapKind] + '  (tap 🪤 again to switch)';
-      else if (g.tool === 'bomb') left = '▪ Bombs × ' + inv.bombs;
-      else if (g.tool === 'grenade') left = '▪ Grenades × ' + inv.grenades;
-      else if (g.tool === 'spore') left = '▪ ' + (POTIONS[g.potion]?.name ?? '') + ' spores: ' + Math.floor(inv.power / 34) + ' throws of mushroom power';
-    } else if (g.tool === 'trap') left = '▪ ' + TRAP_NAMES[inv.trapKind] + '  (tap 🪤 again to switch)';
-    if (left) line(left, 12, 104, 13, '#fffaf0');
-    if ([...inv.potions].some((i) => POTIONS[i]?.fungal)) {
-      // mushroom power
-      const w = 110, x0 = 12, y0 = 124;
-      ctx.fillStyle = 'rgba(43,38,34,0.6)';
-      ctx.fillRect(x0, y0, w + 4, 10);
-      ctx.fillStyle = inv.power >= 25 ? '#9be15d' : '#6a8a4a';
-      ctx.fillRect(x0 + 2, y0 + 2, (w * inv.power) / 100, 6);
-      line('🍄 ' + Math.floor(inv.power), x0 + w + 10, y0 - 3, 12, '#c9f27b');
+    if (g.tool === 'weapon' && g.weapons.weapon > 0) left = (WEAPONS[g.weapons.weapon]?.name ?? '') + (inv.infinite ? '' : '  ·  ' + inv.ammo[g.weapons.weapon] + ' ammo');
+    else if (g.tool === 'potion') {
+      const pd = POTIONS[g.potion];
+      if (pd && !pd.fungal) left = pd.name + (inv.infinite ? '' : '  ·  ' + inv.charges[g.potion] + ' / 10');
+    } else if (g.tool === 'trap') left = TRAP_NAMES[inv.trapKind] + (inv.infinite ? '' : ' × ' + inv.traps[inv.trapKind]) + '  (tap again: switch)';
+    else if (g.tool === 'bomb' && !inv.infinite) left = 'Bombs × ' + inv.bombs;
+    else if (g.tool === 'grenade' && !inv.infinite) left = 'Grenades × ' + inv.grenades;
+    else if (g.tool === 'spore') left = (POTIONS[g.potion]?.name ?? '') + ' spores' + (inv.infinite ? '' : '  ·  ' + Math.floor(inv.power / 34) + ' throws');
+    const W = 178, x0 = 8, y0 = 66, row = 19;
+    const rows = 2 + (fungal ? 1 : 0) + (left ? 1 : 0) + (chaos ? 1 : 0);
+    this.glass(x0, y0, W, rows * row + 10, 12);
+    let y = y0 + 5 + row / 2;
+    const bar = (icon: string, f: number, col: string, txt: string): void => {
+      ctx.font = '13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fffaf0';
+      ctx.fillText(icon, x0 + 14, y + 1);
+      const bx = x0 + 27, bw = W - 70;
+      this.rr(bx, y - 4, bw, 8, 4);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      if (f > 0.005) {
+        this.rr(bx, y - 4, Math.max(8, bw * Math.min(1, f)), 8, 4);
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+      ctx.font = '800 11px system-ui, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#fffaf0';
+      ctx.fillText(txt, x0 + W - 8, y + 1);
+      y += row;
+    };
+    const hp = p.dead ? 0 : Math.max(0, p.hp);
+    bar('❤', hp / 100, hp > 50 ? '#7bd650' : hp > 25 ? '#ffc93c' : '#ff4d3d', String(Math.ceil(hp)));
+    if (fungal) bar('🍄', inv.power / 100, inv.power >= 34 ? '#9be15d' : '#6a8a4a', String(Math.floor(inv.power)));
+    // money
+    const flash = g.things.moneyFlashT > 0;
+    ctx.textAlign = 'left';
+    ctx.font = '900 ' + (flash ? 16 : 14) + 'px system-ui, sans-serif';
+    ctx.fillStyle = '#ffd34d';
+    ctx.fillText('$ ' + g.things.money, x0 + 9, y + 1);
+    y += row;
+    if (left) {
+      ctx.font = '700 11px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,250,240,0.9)';
+      let t = left;
+      while (t.length > 4 && ctx.measureText(t).width > W - 16) t = t.slice(0, -2);
+      if (t !== left) t = t.slice(0, -1) + '…';
+      ctx.fillText(t, x0 + 9, y + 1);
+      y += row;
+    }
+    if (chaos) {
+      const f = Math.min(1, g.chaos.heat / 100);
+      ctx.font = '800 9px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,250,240,0.75)';
+      ctx.fillText(g.chaos.label + '  ' + g.chaos.score, x0 + 9, y - 3);
+      const bx = x0 + 9, bw = W - 18;
+      this.rr(bx, y + 4, bw, 4, 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      if (f > 0.01) {
+        this.rr(bx, y + 4, Math.max(4, bw * f), 4, 2);
+        ctx.fillStyle = f > 0.7 ? '#f2542d' : f > 0.4 ? '#ff8c2a' : '#ffd166';
+        ctx.fill();
+      }
+      y += row;
     }
     const job = g.jobs.active;
     if (job) {
       const txt = 'JOB  ' + Math.min(job.target, g.jobs.progress) + '/' + job.target + '  ' + job.text;
-      line(txt.length > 70 ? txt.slice(0, 68) + '…' : txt, 12, 80, 12, '#fff4c2');
+      ctx.font = '800 11px system-ui, sans-serif';
+      let t = txt;
+      while (t.length > 4 && ctx.measureText(t).width > W + 80) t = t.slice(0, -2);
+      if (t !== txt) t = t.slice(0, -1) + '…';
+      const tw = ctx.measureText(t).width;
+      this.glass(x0, y0 + rows * row + 14, tw + 18, 22, 11, 0.5);
+      ctx.fillStyle = '#fff4c2';
+      ctx.textAlign = 'left';
+      ctx.fillText(t, x0 + 9, y0 + rows * row + 26);
     }
     if (g.jobs.rampageT > 0) {
+      const t = 'RAMPAGE  ' + Math.min(20, g.jobs.rampageCount) + '/20   ' + Math.ceil(g.jobs.rampageT) + ' s';
+      ctx.font = '900 17px system-ui, sans-serif';
+      const tw = ctx.measureText(t).width;
+      this.glass(cam.w / 2 - tw / 2 - 14, cam.h - 44, tw + 28, 30, 15, 0.6);
       ctx.textAlign = 'center';
-      line('RAMPAGE  ' + Math.min(20, g.jobs.rampageCount) + '/20   ' + Math.ceil(g.jobs.rampageT) + ' s', cam.w / 2, 58, 18, '#ff6b6b');
+      ctx.fillStyle = '#ff6b6b';
+      ctx.fillText(t, cam.w / 2, cam.h - 29);
     }
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1712,14 +1787,12 @@ export class Renderer {
     if (ui.doorPressed > 0) ui.doorPressed -= 1 / 60;
     if (g.canUseDoor()) {
       // the door button: go in / come out
-      const pulse = 1 + 0.06 * Math.sin(this.t * 6);
-      ctx.globalAlpha = 0.85;
-      ctx.fillStyle = ui.doorPressed > 0 ? '#ffd166' : '#fff4d6';
+      const pulse = 1 + 0.05 * Math.sin(this.t * 6);
+      ctx.fillStyle = ui.doorPressed > 0 ? 'rgba(255,209,102,0.9)' : 'rgba(22,17,30,0.62)';
       ctx.beginPath();
       ctx.arc(L.doorX, L.doorY, L.doorR * pulse, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#6b4a2e';
+      ctx.strokeStyle = 'rgba(255,209,102,' + (0.65 + 0.3 * Math.sin(this.t * 6)).toFixed(2) + ')';
       ctx.lineWidth = 3;
       ctx.stroke();
       const dw = L.doorR * 0.62, dh = L.doorR * 0.95;
@@ -1729,23 +1802,27 @@ export class Renderer {
       ctx.beginPath();
       ctx.arc(L.doorX + dw * 0.28, L.doorY - dh * 0.12, 2.5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.font = '900 11px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#2b2622';
       const label = g.doorLabel();
-      ctx.strokeText(label, L.doorX, L.doorY + dh * 0.58);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, L.doorX, L.doorY + dh * 0.58);
+      ctx.font = '900 10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      const lw = ctx.measureText(label).width + 12;
+      this.rr(L.doorX - lw / 2, L.doorY + L.doorR - 9, lw, 16, 8);
+      ctx.fillStyle = '#ffd166';
+      ctx.fill();
+      ctx.fillStyle = '#2b2622';
+      ctx.fillText(label, L.doorX, L.doorY + L.doorR - 1);
     }
     // joystick
     if (ui.joy.active) {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = '#ffffff';
+      ctx.fillStyle = 'rgba(22,17,30,0.4)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(ui.joy.bx, ui.joy.by, L.joyR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 0.8;
+      ctx.stroke();
+      ctx.globalAlpha = 0.85;
+      ctx.fillStyle = '#fffaf0';
       const dx = Math.max(-L.joyR, Math.min(L.joyR, ui.joy.x - ui.joy.bx));
       ctx.beginPath();
       ctx.arc(ui.joy.bx + dx, ui.joy.by, L.joyR * 0.45, 0, Math.PI * 2);
@@ -1772,13 +1849,15 @@ export class Renderer {
       ctx.globalAlpha = 1;
     }
     // jump button
-    ctx.globalAlpha = ui.jumpDown ? 0.75 : 0.45;
-    ctx.fillStyle = ui.jumpDown ? '#ffd166' : '#ffffff';
+    ctx.fillStyle = ui.jumpDown ? 'rgba(255,209,102,0.85)' : 'rgba(22,17,30,0.42)';
     ctx.beginPath();
     ctx.arc(L.jumpX, L.jumpY, L.jumpR * (ui.jumpDown ? 0.92 : 1), 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = 0.9;
-    ctx.strokeStyle = '#2b2622';
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.globalAlpha = 0.95;
+    ctx.strokeStyle = ui.jumpDown ? '#2b2622' : '#fffaf0';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
     ctx.beginPath();
@@ -1788,25 +1867,6 @@ export class Renderer {
     ctx.lineTo(L.jumpX + r, L.jumpY + r * 0.35);
     ctx.stroke();
     ctx.lineCap = 'butt';
-    ctx.globalAlpha = 1;
-  }
-
-  private drawChaos(g: Game): void {
-    const ctx = this.ctx, cam = this.cam;
-    const x = 10, y = cam.h - 26, w = Math.min(150, cam.w * 0.18), h = 10;
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = 'rgba(43,38,34,0.55)';
-    ctx.fillRect(x - 4, y - 18, w + 8, h + 24);
-    ctx.fillStyle = '#3a3330';
-    ctx.fillRect(x, y, w, h);
-    const f = Math.min(1, g.chaos.heat / 100);
-    ctx.fillStyle = f > 0.7 ? '#f2542d' : f > 0.4 ? '#ff8c2a' : '#ffd166';
-    ctx.fillRect(x, y, w * f, h);
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 11px system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(`${g.chaos.label}  ${g.chaos.score}`, x, y - 5);
     ctx.globalAlpha = 1;
   }
 

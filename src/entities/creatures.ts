@@ -32,6 +32,17 @@ import type { Shooter } from '../tools/weapons';
 const FARM_ANIMALS: readonly CreatureType[] = ['sheep', 'sheep', 'cow', 'chicken'];
 /** policemen walk out of the station when the wizard is this close to it (m), else a squad car */
 export const STATION_RANGE = 60;
+/** calm creatures further than this from the wizard (well off screen) doze: not simulated (m) */
+export const DOZE_DIST = 30;
+/** a dozing creature comes back when the wizard is this close (still off screen) */
+export const WAKE_DIST = 26;
+
+/** a calm creature far off screen, kept as a note instead of a body */
+export interface Dozer {
+  type: CreatureType;
+  x: number;
+  carries?: import('../data/items').Item;
+}
 /** tackles: a policeman leaps at the wizard from this range (m) */
 export const TACKLE_R = 3.6;
 /** handcuffs last (s) */
@@ -63,6 +74,45 @@ export class CreatureSystem {
 
   // ------------------------------------------------------------------ spawning
 
+  /** calm locals far off screen: no body, nothing simulated (they come back when you come near) */
+  readonly dozers: Dozer[] = [];
+  dozed = 0;
+
+  /**
+   * 10 Hz. A calm local well off screen dozes off (stored as a note, its body removed); it wakes
+   * (comes back where it was) when the wizard comes near again, or is dropped when its section unloads.
+   */
+  dozeEnabled = false;
+  private doze(): void {
+    const g = this.g, px = g.player.x;
+    if (!this.dozeEnabled || roomAt(px) >= 0) return;
+    let gone = false;
+    for (const c of this.list) {
+      if (!c.alive || c.dead || c.stationed || c.type === 'police' || isWorker(c.type) || c.zombie > 0 || c.heldBy > 0 || c.state !== 'wander') continue;
+      if (roomAt(c.x) >= 0 || Math.abs(c.x - px) < DOZE_DIST || c.talk) continue;
+      const v = c.fx.v;
+      if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! + v[5]! > 0) continue;
+      this.dozers.push({ type: c.type, x: c.x, carries: c.carries });
+      this.remove(c);
+      this.dozed++;
+      gone = true;
+    }
+    if (gone) this.list = this.list.filter((c) => c.alive);
+    for (let i = 0; i < this.dozers.length; i++) {
+      const d = this.dozers[i]!;
+      if (!g.sections.alive(d.x)) {
+        this.dozers.splice(i--, 1);
+        continue;
+      }
+      if (Math.abs(d.x - px) > WAKE_DIST) continue;
+      const c = this.spawn(d.type, d.x, 0);
+      if (!c) break; // no room: later
+      c.enteringFrom = 0;
+      if (d.carries) c.carries = d.carries;
+      this.dozers.splice(i--, 1);
+    }
+  }
+
   /** false in headless tests that want an empty world */
   civiliansEnabled = true;
 
@@ -80,7 +130,7 @@ export class CreatureSystem {
   }
 
   /** Somewhere just off screen near the wizard (inside the street), and the way in. */
-  private offScreen(): { x: number; dir: number } {
+  offScreen(): { x: number; dir: number } {
     const g = this.g, px = g.player.x;
     let left = g.rng.chance(0.5);
     if (px < 25) left = false;
@@ -96,7 +146,7 @@ export class CreatureSystem {
   policeEntry(): { x: number; dir: number; car: boolean } {
     const g = this.g, px = g.player.x;
     const st = g.backdrop.doors.find((d) => d.bid === 'police');
-    if (st && roomAt(px) < 0 && Math.abs(st.doorX - px) < STATION_RANGE) return { x: st.doorX, dir: px >= st.doorX ? 1 : -1, car: false };
+    if (st && roomAt(px) < 0 && Math.abs(st.doorX - px) < STATION_RANGE && g.sections.alive(st.doorX)) return { x: st.doorX, dir: px >= st.doorX ? 1 : -1, car: false };
     const o = this.offScreen();
     return { x: o.x, dir: o.dir, car: true };
   }
@@ -118,10 +168,10 @@ export class CreatureSystem {
     return 'sheep';
   }
 
-  spawn(type: CreatureType, x: number, enteringFrom: number): Creature | null {
+  spawn(type: CreatureType, x: number, enteringFrom: number, extra = 0): Creature | null {
     const g = this.g;
-    // police may exceed the civilian cap a little (they come for you)
-    if (this.list.length >= CREATURE_CAP + (type === 'police' || isWorker(type) ? 4 : 0)) return null;
+    // police may exceed the civilian cap a little (they come for you); so may room residents (`extra`)
+    if (this.aliveCount >= CREATURE_CAP + extra + (type === 'police' || isWorker(type) ? 4 : 0)) return null;
     const def = CREATURES[type];
     if (!g.ensureRoom(def.parts.length)) return null;
     let legH = 0, hipY = 0;
@@ -472,6 +522,11 @@ export class CreatureSystem {
       if (!c.alive) continue;
       // effects
       const v = c.fx.v;
+      // pest control wear a mask and a sprayer: no fungus takes on them (else they would be useless)
+      if (c.type === 'exterminator' && !c.dead && v[FUNGUS]! > 0) {
+        v[FUNGUS] = 0;
+        c.zombie = 0;
+      }
       if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! + v[5]! > 0) {
         const elecBefore = v[ELEC]!;
         ev.reset();
@@ -542,6 +597,7 @@ export class CreatureSystem {
       }
     }
     this.gossip(dt);
+    this.doze();
     // reinforcements walk in from the edges
     this.spawnT -= dt;
     if (this.spawnT <= 0) {
@@ -558,12 +614,20 @@ export class CreatureSystem {
     this.copT -= dt;
     if (this.copT <= 0 && this.policeEnabled) {
       this.copT = 2.2;
-      if (this.cops < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10 && !g.prison.inside) {
+      const coming = g.travel.coming('police');
+      if (this.cops + coming > g.wanted.copsWanted) g.travel.cancel('police', Math.max(0, g.wanted.copsWanted - this.cops));
+      else if (this.cops + coming < g.wanted.copsWanted && g.dynamicCount + 6 <= g.quality.q.bodyCap - 10 && !g.prison.inside) {
         const o = this.policeEntry();
-        const c = this.spawn('police', o.x, o.dir);
-        if (c) {
-          g.sound('hey', c.x, 0.9);
-          g.popups.add(o.car ? 'SQUAD CAR!' : COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
+        if (o.car) {
+          // the squad car drives all the way from the station (it takes the time it takes)
+          const st = g.backdrop.doors.find((d) => d.bid === 'police');
+          g.travel.send('police', st ? st.doorX : o.x, 'SQUAD CAR!', true);
+        } else {
+          const c = this.spawn('police', o.x, o.dir);
+          if (c) {
+            g.sound('hey', c.x, 0.9);
+            g.popups.add(COP_LINES[g.rng.int(0, COP_LINES.length - 1)]!, c.x, c.y + 1.4, '#9fc3ff', 0.8, 1.1);
+          }
         }
       }
     }
@@ -594,11 +658,20 @@ export class CreatureSystem {
     this.gossips++;
   }
 
+  /** Creatures in the alive area (the loaded street, and the rooms of the wizard's building): what the cap counts. */
+  get aliveCount(): number {
+    const g = this.g;
+    let n = 0;
+    for (const c of this.list) if (c.alive && (roomAt(c.x) >= 0 || g.sections.alive(c.x))) n++;
+    return n;
+  }
+
   get civilians(): number {
     let n = 0;
     // the street's people (not the police, the workers or the people who live in rooms)
     for (const c of this.list) if (c.alive && c.type !== 'police' && !isWorker(c.type) && !c.stationed) n++;
-    return n;
+    // (dozing ones count: they are there, just not simulated)
+    return n + this.dozers.length;
   }
   get cops(): number {
     let n = 0;

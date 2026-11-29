@@ -32,7 +32,7 @@ export function installTestApi(app: App): void {
         bodies: g.dynamicCount,
         rapierBodies: g.rapierDynamicBodies(),
         objs: g.objs.length,
-        creatures: g.creatures.list.length,
+        creatures: g.creatures.list.length + g.creatures.dozers.length,
         particles: g.particles.n,
         breaks: g.stats.breaks,
         explosions: g.stats.explosions,

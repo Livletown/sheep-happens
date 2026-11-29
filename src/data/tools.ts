@@ -5,6 +5,8 @@ export type ToolId = 'bomb' | 'potion' | 'spore' | 'hammer' | 'hand' | 'weapon' 
 
 export interface ToolDef {
   id: ToolId;
+  /** the word under its button */
+  short: string;
   label: string;
   icon: string;
   /** throw: drag-release arc; tap: one action at the finger; grab: telekinesis; shoot: hold to fire at the finger */
@@ -13,19 +15,19 @@ export interface ToolDef {
 }
 
 export const TOOLS: readonly ToolDef[] = [
-  { id: 'bomb', label: 'Bombs', icon: '💣', mode: 'throw', cooldown: 0.4 },
-  { id: 'potion', label: 'Potions', icon: '🧪', mode: 'throw', cooldown: 0.35 },
+  { id: 'bomb', short: 'Bombs', label: 'Bombs', icon: '💣', mode: 'throw', cooldown: 0.4 },
+  { id: 'potion', short: 'Potions', label: 'Potions', icon: '🧪', mode: 'throw', cooldown: 0.35 },
   // mushroom spores (they cost mushroom power)
-  { id: 'spore', label: 'Spores', icon: '🍄', mode: 'throw', cooldown: 0.35 },
-  { id: 'hammer', label: 'Sledgehammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
-  { id: 'hand', label: 'Telekinesis', icon: '✋', mode: 'grab', cooldown: 0 },
-  { id: 'weapon', label: 'Weapons', icon: '⚔️', mode: 'shoot', cooldown: 0 },
+  { id: 'spore', short: 'Spores', label: 'Spores', icon: '🍄', mode: 'throw', cooldown: 0.35 },
+  { id: 'hammer', short: 'Hammer', label: 'Sledgehammer', icon: '🔨', mode: 'tap', cooldown: 0.42 },
+  { id: 'hand', short: 'Grab', label: 'Telekinesis', icon: '✋', mode: 'grab', cooldown: 0 },
+  { id: 'weapon', short: 'Weapons', label: 'Weapons', icon: '⚔️', mode: 'shoot', cooldown: 0 },
   // a little grenade: a sharp blast that breaks and throws things, but starts no fire
-  { id: 'grenade', label: 'Grenades', icon: '🍍', mode: 'throw', cooldown: 0.35 },
+  { id: 'grenade', short: 'Grenade', label: 'Grenades', icon: '🍍', mode: 'throw', cooldown: 0.35 },
   // a tiny nuclear bomb: everything on screen goes up in flames (recharges for NUKE_RECHARGE s)
-  { id: 'nuke', label: 'Tiny nuke', icon: '☢️', mode: 'throw', cooldown: 0.5 },
+  { id: 'nuke', short: 'Nuke', label: 'Tiny nuke', icon: '☢️', mode: 'throw', cooldown: 0.5 },
   // traps: TNT, C4 (set off with the DETONATE button), bear traps. Tap the button again to switch.
-  { id: 'trap', label: 'Traps', icon: '🪤', mode: 'tap', cooldown: 0.3 },
+  { id: 'trap', short: 'Traps', label: 'Traps', icon: '🪤', mode: 'tap', cooldown: 0.3 },
 ];
 
 export function toolDef(id: ToolId): ToolDef {

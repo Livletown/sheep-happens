@@ -211,7 +211,8 @@ describe('the workers', () => {
     const crates: Obj[] = [];
     for (let k = 0; k < 9; k++) crates.push(block(g, 'wood', x - 8 + k * 1.2, 0.6, 0.6));
     let done = false;
-    for (let i = 0; i < 60 * 60 && !done; i++) {
+    // (pest control walk all the way from the suburbs: entities/travel.ts)
+    for (let i = 0; i < 60 * 240 && !done; i++) {
       if (i < 60 * 5) for (const c of crates) if (c.alive) c.fx.v[FUNGUS] = Math.max(c.fx.v[FUNGUS]!, 0.8);
       g.step();
       done = g.workers.sprays > 0 && g.creatures.list.some((c) => c.type === 'exterminator');
@@ -263,8 +264,10 @@ describe('furniture looks like furniture', () => {
     const looks = new Set<string>();
     for (const d of g.backdrop.doors) {
       for (let k = 0; k < d.floors; k++) g.rooms.build(d.room + k);
+      for (const o of g.objs) if (o.look) looks.add(o.look);
+      // (rooms the wizard is not in are stored)
+      g.rooms.residents();
     }
-    for (const o of g.objs) if (o.look) looks.add(o.look);
     for (const l of ['chair', 'table', 'vial', 'bed', 'wardrobe', 'bookcase', 'safe', 'locker']) expect(looks.has(l), l).toBe(true);
     g.destroy();
   });

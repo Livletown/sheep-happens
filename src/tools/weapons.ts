@@ -369,6 +369,7 @@ export class WeaponSystem {
   /** Sword slice through an object along a line through (wx, wy) with world angle `ang`. */
   slice(o: Obj, wx: number, wy: number, ang: number, pushX: number, pushY: number): boolean {
     const g = this.g;
+    if (o.keep) return false;
     const s = o.fx.scale / o.builtScale;
     const poly: Poly = [];
     for (let i = 0; i < o.poly.length; i++) poly.push(o.poly[i]! * s);

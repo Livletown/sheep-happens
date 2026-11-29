@@ -109,6 +109,8 @@ describe('exploration: you start with telekinesis only', () => {
     g.sections.loadAt(130);
     const fr = g.objs.find((o) => o.alive && o.holds?.kind === 'potion' && o.holds.i === 4)!;
     expect(fr).toBeDefined();
+    // (the farm must stay in the alive area: the wizard goes there)
+    g.teleportPlayer(fr.x + 8, g.terrain.groundAt(fr.x + 8) + 1);
     expect(fr.x > 100 && fr.x < 160).toBe(true);
     for (let i = 0; i < 30 && !g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 4); i++) {
       if (fr.alive) fr.fx.v[0] = 1;
@@ -184,6 +186,10 @@ describe('doors and rooms', () => {
     expect(baker).toBeDefined();
     g.creatures.forceKill(baker, 'impact');
     expect(g.pickups.list.some((k) => k.item.kind === 'potion' && k.item.i === 0)).toBe(true);
+    // (the lab's things exist while the wizard is in the lab)
+    const lab = g.backdrop.doors.find((k) => k.bid === 'lab')!;
+    g.teleportPlayer(roomX0(lab.room) + 3, g.rooms.floorY(lab.room) + 1);
+    steps(g, 12);
     const coil = g.objs.find((o) => o.alive && o.holds?.kind === 'weapon' && o.holds.i === 4)!;
     coil.fx.v[5] = 1; // ELEC
     steps(g, 8);

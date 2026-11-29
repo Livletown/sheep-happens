@@ -185,6 +185,7 @@ export class Hud {
       b.setAttribute('aria-label', t.label);
       b.dataset.tool = t.id;
       const ic = el('span', 'icon', b, t.icon);
+      el('span', 'tlabel', b, t.short);
       if (t.id === 'potion') {
         this.potionDotEl = el('span', 'pdot', b);
       }

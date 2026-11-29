@@ -26,6 +26,12 @@ export const ARREST_R = 2.6;
 export const GATE_DX = 6.6;
 export const KEY_DX = 11;
 export const PRISON_EXIT_DX = ROOM_W - 1.4;
+/**
+ * The key must stay where telekinesis can reach it: knocked to the floor right of the table it would
+ * lie under the jump button (bottom right of the screen), so after KEY_BACK_T s there it is put back.
+ */
+export const KEY_MAX_DX = KEY_DX + 1.4;
+export const KEY_BACK_T = 1.2;
 
 export interface Trap {
   x: number;
@@ -43,6 +49,7 @@ export class Prison {
   readonly traps: Trap[] = [];
   private trapT = 6;
   private built = false;
+  private keyAwayT = 0;
 
   constructor(private g: Game) {}
 
@@ -65,8 +72,18 @@ export class Prison {
       return;
     }
     if (this.inside) {
-      // the key reaches the gate: click
+      // the key can't be lost: remade on the table if it is gone, put back if it lies out of reach
+      if (!this.key || !this.key.alive) this.makeKey();
       const k = this.key;
+      if (k && k.alive && !this.gateOpen) {
+        const v = k.body.linvel();
+        const away = k.heldBy === 0 && Math.hypot(v.x, v.y) < 0.5 && (k.x > this.x0 + KEY_MAX_DX || k.x < this.x0 + 0.3 || k.y < this.floor - 0.5);
+        this.keyAwayT = away ? this.keyAwayT + dt : 0;
+        if (this.keyAwayT > KEY_BACK_T) {
+          this.keyAwayT = 0;
+          this.putKeyBack();
+        }
+      }
       if (this.gate && k && k.alive && Math.abs(k.x - (this.x0 + GATE_DX)) < 0.9) this.openGate();
       // the guard sees the key moving: he takes it back and tazes the wizard
       const gd = this.guard;
@@ -76,8 +93,7 @@ export class Prison {
         const moving = k.heldBy > 0 || (Math.hypot(v.x, v.y) > 0.8 && Math.abs(k.x - (this.x0 + KEY_DX)) > 0.6);
         if (moving && Math.abs(gd.x - k.x) < 6 && Math.sign(k.x - gd.x) === gd.facing) {
           if (g.grab && g.grab.ent === k) g.grabEnd(0, 0);
-          k.body.setTranslation({ x: this.x0 + KEY_DX, y: this.floor + 1.0 }, true);
-          k.body.setLinvel({ x: 0, y: 0 }, true);
+          this.putKeyBack();
           p.shot(0, 0, true);
           p.toolLock = Math.max(p.toolLock, 2.5);
           g.popups.add('HEY! MY KEY!', gd.x, gd.y + 1.5, '#9fc3ff', 0.9, 1.4, 'guard');
@@ -184,12 +200,10 @@ export class Prison {
       this.gate = g.world.createCollider(d, body);
       g.owner.set(this.gate.handle, { kind: 'ground' });
     }
-    if (!this.key || !this.key.alive) {
-      this.key = g.createObj('metal', rectPoly(0.3, 0.12), x0 + KEY_DX, f + 0.92, 0, 'block', { structure: true });
-    } else {
-      this.key.body.setTranslation({ x: x0 + KEY_DX, y: f + 0.92 }, true);
-      this.key.body.setLinvel({ x: 0, y: 0 }, true);
-    }
+    if (!this.key || !this.key.alive) this.makeKey();
+    else this.putKeyBack();
+    void x0;
+    void f;
     if (!this.guard || !this.guard.alive || this.guard.dead) {
       const c = g.creatures.spawn('police', x0 + 13, 0);
       if (c) {
@@ -198,6 +212,22 @@ export class Prison {
         this.guard = c;
       }
     }
+  }
+
+  /** The key on the guard's table: unbreakable (it must never be lost). */
+  private makeKey(): void {
+    const o = this.g.createObj('metal', rectPoly(0.42, 0.16), this.x0 + KEY_DX, this.floor + 0.94, 0, 'block', { structure: true });
+    if (o) o.keep = true;
+    this.key = o;
+  }
+
+  private putKeyBack(): void {
+    const k = this.key;
+    if (!k || !k.alive) return;
+    k.body.setTranslation({ x: this.x0 + KEY_DX, y: this.floor + 0.94 }, true);
+    k.body.setRotation(0, true);
+    k.body.setLinvel({ x: 0, y: 0 }, true);
+    k.body.setAngvel(0, true);
   }
 
   private openGate(): void {

@@ -56,6 +56,8 @@ export interface Obj {
   /** something to find inside: released when it breaks (or, with `releaseOn`, when that happens to it) */
   holds?: import('../data/items').Item;
   releaseOn?: 'elec' | 'fire';
+  /** can't be broken, sliced, burnt or dissolved (the prison key) */
+  keep?: boolean;
 }
 
 export interface StatuePart {

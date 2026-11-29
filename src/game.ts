@@ -48,6 +48,7 @@ import { Supplies } from './entities/supplies';
 import { isHuman } from './data/creatures';
 import { Traps } from './entities/traps';
 import { Workers } from './entities/workers';
+import { Travel } from './entities/travel';
 import { POTION_CHARGES } from './entities/inventory';
 import { sectionAt } from './data/sections';
 import { Story } from './entities/story';
@@ -91,6 +92,8 @@ export interface GameOptions {
   spawnX?: number;
   /** showers and storms come on their own (the app, the soak test); off by default for tests */
   weather?: boolean;
+  /** calm creatures far off screen doze off (no body) until the wizard comes back: the app, the soak test */
+  doze?: boolean;
 }
 
 interface BreakReq {
@@ -185,6 +188,7 @@ export class Game {
   readonly traps: Traps;
   /** firefighters, pest control, the builder, the undertaker */
   readonly workers: Workers;
+  readonly travel: Travel;
   /** the Mycelium's story and the talking characters */
   readonly story: Story;
   /** rain and storms */
@@ -290,6 +294,7 @@ export class Game {
     this.supplies = new Supplies(this);
     this.traps = new Traps(this);
     this.workers = new Workers(this);
+    this.travel = new Travel(this);
     this.weather.auto = opts.weather === true;
     this.particles.collect = () => this.things.collect();
     this.buildGround();
@@ -307,6 +312,7 @@ export class Game {
     this.spawnX = this.findSpawn(opts.spawnX ?? this.terrain.spawnX);
     this.player = new Player(this, this.spawnX, this.terrain.groundAt(this.spawnX) + 1.2);
     this.creatures = new CreatureSystem(this);
+    this.creatures.dozeEnabled = opts.doze === true;
     // the street is streamed: only the sections near the wizard exist (entities/sections.ts)
     this.buildsStructures = opts.structures !== false;
     if (opts.creatures === false) {
@@ -672,7 +678,7 @@ export class Game {
   }
 
   breakObj(o: Obj, wx: number, wy: number, power: number, opts: { mat?: MaterialId; fungus?: number; resetAsh?: boolean } = {}): void {
-    if (!o.alive) return;
+    if (!o.alive || o.keep) return;
     this.spill(o);
     this.stats.brokenTags[o.tag] = (this.stats.brokenTags[o.tag] ?? 0) + 1;
     if (this.things.onBreak(o)) return; // it went off
@@ -1729,6 +1735,7 @@ export class Game {
     this.supplies.tick(dt);
     this.traps.tick(dt);
     this.workers.tick(dt);
+    this.travel.tick(dt);
     this.story.tick(dt);
     this.weather.tick(dt);
     this.rooms.tick(dt);
@@ -1761,6 +1768,10 @@ export class Game {
         if ((o.releaseOn === 'elec' && v[ELEC]! > 0.4) || (o.releaseOn === 'fire' && v[FIRE]! > 0.4)) this.release(o);
       }
       if (v[0]! + v[1]! + v[2]! + v[3]! + v[4]! + v[5]! <= 0) continue;
+      if (o.keep) {
+        v.fill(0);
+        continue;
+      }
       ev.reset();
       tickEffects(o.fx, o.mat, o.baseArea, dt, ev);
       this.objEffectVisuals(o);

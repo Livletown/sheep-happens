@@ -133,3 +133,38 @@ body.portrait .rotate {
 .dialog .dtext { font-size: 14px; line-height: 1.35; }
 .dialog .dmore { text-align: right; font-size: 11px; font-weight: 800; color: #c9b8ff; margin-top: 3px; animation: dblink 1s infinite; }
 @keyframes dblink { 50% { opacity: 0.35; } }
+
+/* ---------------------------------------------------------------- UI rework: one dark-glass style */
+.topbar { height: 60px; gap: 8px; }
+.tools { gap: 4px; padding: 4px; border-radius: 18px; background: rgba(18,14,24,0.38); box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+.btn {
+  width: 48px; height: 48px; border-radius: 14px; border: 1.5px solid rgba(255,255,255,0.28);
+  background: rgba(30,25,38,0.62); color: #fffaf0; flex-direction: column; gap: 1px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.35); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+  transition: background 0.12s, transform 0.08s;
+}
+.btn .icon { font-size: 20px; line-height: 22px; }
+.btn .tlabel { font-size: 8px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: rgba(255,250,240,0.82); pointer-events: none; white-space: nowrap; }
+.btn:active { transform: scale(0.94); }
+.btn.active {
+  background: linear-gradient(#ffe39a, #ffc23a); color: #2b2622; border-color: #fffaf0; transform: none;
+  box-shadow: 0 0 0 2px rgba(255,209,102,0.5), 0 3px 10px rgba(0,0,0,0.4);
+}
+.btn.active .tlabel { color: #3a2a10; }
+.btn.pause { font-size: 15px; letter-spacing: 0; }
+.btn .pdot { right: 4px; top: 4px; bottom: auto; width: 10px; height: 10px; border: 1.5px solid #fffaf0; }
+.hud > .potions {
+  top: calc(max(6px, env(safe-area-inset-top)) + 60px); background: rgba(18,14,24,0.55); border-radius: 18px;
+  border: 1.5px solid rgba(255,255,255,0.18); box-shadow: 0 4px 14px rgba(0,0,0,0.35); padding: 6px; gap: 5px;
+}
+.btn.potion { height: 52px; min-width: 50px; border-radius: 12px; }
+.btn.potion .plabel { font-size: 8.5px; color: rgba(255,250,240,0.9); }
+.btn.potion.active .plabel { color: #3a2a10; }
+.flask { border: 2px solid rgba(255,250,240,0.9); }
+.btn.potion .cap { border-color: rgba(255,250,240,0.9); }
+.btn.locked::after { color: #fffaf0; }
+.nametag { top: calc(max(6px, env(safe-area-inset-top)) + 62px); background: rgba(18,14,24,0.78); border: 1.5px solid rgba(255,255,255,0.2); }
+.dialog { top: 66px; background: rgba(22,17,30,0.92); border: 2px solid rgba(232,217,255,0.75); border-radius: 16px; box-shadow: 0 6px 18px rgba(0,0,0,0.4); }
+.diag { top: 66px; }
+/* the message box sits between the status card (left) and the stars (right) */
+.dialog { width: min(520px, calc(100vw - 420px)); min-width: 260px; }

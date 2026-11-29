@@ -24,7 +24,11 @@ export const HOMES: Record<'firefighter' | 'exterminator' | 'builder' | 'underta
 };
 /** who the builder repairs first */
 export const REPAIR_ORDER: readonly BuildingId[] = ['builders', 'firestation', 'pestcontrol', 'police', 'townhall'];
-/** how far around the wizard the workers look for work (m) */
+/**
+ * Workers look for work in the whole alive area (the loaded sections around the wizard): a fire
+ * there calls the fire brigade, who come from their station (all the way, see entities/travel.ts).
+ * WORK_R only bounds how far a worker already out walks to the next job.
+ */
 export const WORK_R = 45;
 /** how many of each at once */
 export const MAX_FIREFIGHTERS = 3;
@@ -59,10 +63,15 @@ export class Workers {
   static destroyed(it: BackItem | undefined): boolean {
     return !it || it.burnt >= 0.95 || it.damage >= 0.95;
   }
+  /** out working, or on the way */
   private count(t: CreatureType): number {
-    let n = 0;
+    let n = this.g.travel.coming(t);
     for (const c of this.g.creatures.list) if (c.alive && !c.dead && c.type === t) n++;
     return n;
+  }
+  /** a place where there is work (the alive street, or the room the wizard is in) */
+  private workable(x: number, from: number): boolean {
+    return sameRegion(x, from) && (roomAt(x) >= 0 || this.g.sections.alive(x));
   }
 
   /** 10 Hz. */
@@ -71,6 +80,7 @@ export class Workers {
     this.placeVehicles();
     this.repair(dt);
     if (!g.creatures.civiliansEnabled) return;
+    for (const t of ['firefighter', 'exterminator', 'undertaker'] as const) if (Workers.destroyed(this.home(t))) g.travel.cancel(t);
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
     this.spawnT = 4;
@@ -80,36 +90,40 @@ export class Workers {
     if (this.fireTarget(p.x) && this.count('firefighter') < MAX_FIREFIGHTERS && !Workers.destroyed(this.home('firefighter'))) this.call('firefighter', 'FIRE BRIGADE!');
     if (this.fungusCount(p.x) >= PEST_AT && this.count('exterminator') < MAX_EXTERMINATORS && !Workers.destroyed(this.home('exterminator'))) this.call('exterminator', 'PEST CONTROL!');
     if (this.corpseTarget(p.x) && this.count('undertaker') < 1 && !Workers.destroyed(this.home('undertaker'))) this.call('undertaker', 'The undertaker...');
-    if (this.target && Math.abs(this.target.x - p.x) < WORK_R && this.count('builder') < 1) this.call('builder', '', this.target.x + 1.5);
+    if (this.target && g.sections.alive(this.target.x) && this.count('builder') < 1) this.call('builder', 'The builder is coming');
   }
 
-  /** A worker walks out of his building (or arrives from off screen when it is far). */
-  private call(type: keyof typeof HOMES, line: string, at?: number): void {
-    const g = this.g, p = g.player, h = this.home(type);
-    let x: number;
-    if (at !== undefined) x = at;
-    else if (h && Math.abs(h.x - p.x) < 50) x = h.doorX || h.x;
-    else x = Math.max(2, Math.min(g.terrain.heights.length > 0 ? 798 : 798, p.x + (g.rng.chance(0.5) ? -1 : 1) * g.rng.range(21, 25)));
-    const c = g.creatures.spawn(type, x, 0);
-    if (!c) return;
-    c.enteringFrom = 0;
-    if (line) g.popups.add(line, c.x, c.y + 1.4, '#fff4c2', 0.7, 1.2);
+  /**
+   * A worker walks out of his building when it is in the alive area; else he sets off from it and
+   * arrives at the edge of the alive area after the time the walk takes (entities/travel.ts).
+   */
+  private call(type: keyof typeof HOMES, line: string): void {
+    const g = this.g, h = this.home(type);
+    const door = h ? h.doorX || h.x : g.player.x;
+    if (g.sections.alive(door)) {
+      const c = g.creatures.spawn(type, door, 0);
+      if (!c) return;
+      c.enteringFrom = 0;
+      if (line) g.popups.add(line, c.x, c.y + 1.4, '#fff4c2', 0.7, 1.2);
+      return;
+    }
+    g.travel.send(type, door, line);
   }
 
   /** The nearest fire around x (a burning thing, person, building or tree, or burning ground). */
   fireTarget(x: number): { x: number } | null {
     const g = this.g;
-    let best: { x: number } | null = null, bd = WORK_R;
+    let best: { x: number } | null = null, bd = Infinity;
     for (const o of g.objs) {
       if (!o.alive || o.fx.v[FIRE]! < FX.fire.burningAt || o.tag === 'bbq') continue;
       const d = Math.abs(o.x - x);
-      if (d < bd && sameRegion(o.x, x)) {
+      if (d < bd && this.workable(o.x, x)) {
         bd = d;
         best = o;
       }
     }
     for (const it of g.backdrop.items) {
-      if (it.fire < 0.3) continue;
+      if (it.fire < 0.3 || roomAt(x) >= 0 || !g.sections.alive(it.x)) continue;
       const d = Math.abs(it.x - x);
       if (d < bd) {
         bd = d;
@@ -121,23 +135,23 @@ export class Workers {
   private fungusCount(x: number): number {
     const g = this.g;
     let n = 0;
-    for (const o of g.objs) if (o.alive && Math.abs(o.x - x) < WORK_R && (o.fx.v[FUNGUS]! > 0.5 || o.tag === 'mushroom')) n++;
-    for (const it of g.backdrop.items) if (Math.abs(it.x - x) < WORK_R && (it.rot > 0.5 || it.shroom > 0.5)) n += 2;
+    for (const o of g.objs) if (o.alive && this.workable(o.x, x) && (o.fx.v[FUNGUS]! > 0.5 || o.tag === 'mushroom')) n++;
+    for (const it of g.backdrop.items) if (roomAt(x) < 0 && g.sections.alive(it.x) && (it.rot > 0.5 || it.shroom > 0.5)) n += 2;
     return n;
   }
   private fungusTarget(x: number): { x: number } | null {
     const g = this.g;
-    let best: { x: number } | null = null, bd = WORK_R;
+    let best: { x: number } | null = null, bd = Infinity;
     for (const o of g.objs) {
       if (!o.alive || !(o.fx.v[FUNGUS]! > 0.4 || o.tag === 'mushroom')) continue;
       const d = Math.abs(o.x - x);
-      if (d < bd && sameRegion(o.x, x)) {
+      if (d < bd && this.workable(o.x, x)) {
         bd = d;
         best = o;
       }
     }
     for (const it of g.backdrop.items) {
-      if (!(it.rot > 0.4 || it.shroom > 0.4)) continue;
+      if (!(it.rot > 0.4 || it.shroom > 0.4) || roomAt(x) >= 0 || !g.sections.alive(it.x)) continue;
       const d = Math.abs(it.x - x);
       if (d < bd) {
         bd = d;
@@ -149,11 +163,11 @@ export class Workers {
   /** A body that can be taken away: no fire on or near it, no mushrooms on it. */
   corpseTarget(x: number): Obj | null {
     const g = this.g;
-    let best: Obj | null = null, bd = WORK_R;
+    let best: Obj | null = null, bd = Infinity;
     for (const o of g.objs) {
       if (!o.alive || !o.statue || o.statue.kind !== 'corpse' || o.fx.v[FIRE]! > 0.05 || o.fx.v[FUNGUS]! > 0.1 || o.heldBy) continue;
       const d = Math.abs(o.x - x);
-      if (d >= bd || !sameRegion(o.x, x)) continue;
+      if (d >= bd || !this.workable(o.x, x)) continue;
       if (this.fireTarget(o.x) && Math.abs(this.fireTarget(o.x)!.x - o.x) < 8) continue;
       bd = d;
       best = o;
@@ -188,8 +202,11 @@ export class Workers {
   private leave(c: Creature): void {
     const g = this.g;
     c.state = 'wander';
-    c.dir = c.x < g.player.x ? -1 : 1;
-    if (Math.abs(c.x - g.player.x) > 26) g.creatures.remove(c);
+    const h = c.type in HOMES ? this.home(c.type as keyof typeof HOMES) : undefined;
+    const home = h ? h.doorX || h.x : c.x < g.player.x ? -1e9 : 1e9;
+    c.dir = home < c.x ? -1 : 1;
+    // home (in through the door), or out of sight on the way
+    if (Math.abs(home - c.x) < 1 || Math.abs(c.x - g.player.x) > 26) g.creatures.remove(c);
   }
 
   /** The workers' brains. Returns true when it handled the creature. */
@@ -251,7 +268,7 @@ export class Workers {
     }
     if (c.type === 'builder') {
       const t = this.target;
-      if (!t || Math.abs(t.x - c.x) > WORK_R + 10) {
+      if (!t || !g.sections.alive(t.x)) {
         this.leave(c);
         return true;
       }
@@ -328,7 +345,7 @@ export class Workers {
     it.lit = false;
     it.spreads = false;
     it.burntCounted = false;
-    g.rooms.repopulate(it);
+    g.rooms.refurnish(it);
     if (Math.abs(it.x - g.player.x) < 40) g.popups.add('REBUILT!', it.x, it.base + it.h * 0.6, '#ffd166', 1.1, 2);
   }
 

@@ -125,6 +125,10 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [MY REQUIREMENT] (user report) worker buildings not findable, villagers / police rare, truck parked randomly ("in front of the firefighter building; place it before all other objects"), vehicles struggle with bumps and explode too easily, bulldozer never found, rooms empty, very laggy, too much rain, infinite bombs, spores still sorted as potions, spore power too easy, nowhere obvious to buy ammo.
 - [MY REQUIREMENT] The wizard spawns in the middle of the map. Night = holes in a filter (first black, then "way too strong... more transparent... a night blue filter"). The 4 workers respawn when dead (while their building stands).
 
+## 2n. Requirements from the "alive area" session (2026-11-29)
+- [MY REQUIREMENT] The exterminator must be immune to mushrooms. The prison key must never be destroyed or end up under the jump button. Rework the UI. No room may have less furniture than it should, the first time it is entered or after it has been repaired.
+- [MY REQUIREMENT] Sections of the world that the player is not in do not live; the creature cap counts only the alive area. Police and the 4 workers that come from far away are not simulated on the way: their travel time from their building is computed, and they appear (at the alive area's edge) after it, as if they had walked. Workers detect the work in the alive area (a building on fire there starts the firefighters' trip).
+
 ## 3. Design decisions to keep
 - [DECISION] Simulation (`src/game.ts`) never touches the DOM, so it runs headless in Vitest/soak tests.
 - [DECISION] Fracture strength is a velocity change (m/s) per material, so it's scale-independent.
@@ -254,6 +258,15 @@ panel. (Player death was added in the 2026-11-28 "Mushroomer" session, see 2c.)
 - [DECISION] Graphics (render/textures.ts): procedural CanvasPatterns per material (wood, stone, metal, plastic, leaves, hay) overlaid on objects in their own frame; brick / plaster on building facades; soft contact shadow sprites; day/night (Game.dayT, DAY_LEN 360 s, daylight()): sky tint, stars, moon, darkness wash with additive glow sprites (lamps, fires, the staff), lit windows at night; cached vignette. Night darkness is not applied indoors.
 - [DECISION] Menu (ui/hud.ts): tabs Map (sections strip, visited ones named, wizard position), Collection (found items / hints), Stats, Settings (reset, sound, diagnostics, chaos meter keep their data-action attributes); Resume; Bribe button when wanted. Data from App menuInfo() only when opened.
 
+- [DECISION] (2n) Alive area = the loaded sections (SectionSystem.alive / aliveX0 / aliveX1 / aliveEdge), LOAD_DIST 50, UNLOAD_DIST 80. CreatureSystem.spawn's cap counts aliveCount (alive street + rooms), room residents may go RESIDENT_EXTRA (6) over it.
+- [DECISION] Travel (entities/travel.ts): Trip {type, fromX, t, line, car}; walkers take |door - aliveEdge| / fleeSpeed, a squad car |station - wizard| / CAR_SPEED 14 (min MIN_TRIP 2 s); arrivals wait while the wizard is indoors and retry when the cap is full. Police come out of the station door only when it is within STATION_RANGE and alive, else a squad-car trip; extra police trips are cancelled when the stars drop. Workers: door in the alive area = walk out, else a trip; count includes trips; trips cancelled when their building is destroyed; work found anywhere in the alive area (Workers.workable); leaving workers walk home.
+- [DECISION] Dozing (GameOptions.doze: the app and the soak test only): a calm local (wandering, no effects, not police / worker / stationed / talking) more than DOZE_DIST 30 m from the wizard becomes a note in CreatureSystem.dozers (no body) and comes back within WAKE_DIST 26 m; dropped when its section unloads; counted in civilians. (Putting ragdoll bodies to sleep was tried: they sank through the ground and launched the wizard.)
+- [DECISION] Rooms are alive only while the wizard is in their building: RoomSystem.residents() stores the furniture of other buildings' rooms (sections.ts saveObj / restoreObj, look kept) like their people, and restores it on entry (called right after the door teleports too). build() makes room under the body cap first (ensureRoom). A repaired building is refurnish()ed: its rooms are cleared (bodies kept), forgotten, and furnished anew on entry (or at once if he is inside).
+- [DECISION] Room dressing (data/roomkits.ts KITS by RoomTheme, roomTheme(bid, def)): RoomSystem.dress fills free floor up to ROOM_FULL 12 (DRESS_MIN 3 .. DRESS_MAX 8 pieces) with a seeded Rng per room; the door, the stairs (only if there is a storey above), the shop counter, people's spots and special pieces (gator / button 2.5 m, finds 1 m) are kept clear; a final sweep puts the narrowest pieces in the gaps; small things go on free tables / counters (own furniture too). Every room ends with ≥ 7 things.
+- [DECISION] Exterminators: FUNGUS is cleared on them every effect tick (and zombie reset): immune.
+- [DECISION] Prison key: Obj.keep (breakObj / slice / effects ignore it), 0.42 x 0.16; remade if gone; put back on the table after KEY_BACK_T 1.2 s at rest right of KEY_MAX_DX (KEY_DX + 1.4: under the jump button) or out of the room.
+- [DECISION] UI: one dark-glass style (rgba(22,17,30,~0.55) + thin white border, gold for the selected / active). Tool dock with a label under each tool (ToolDef.short); status card top left drawn on the canvas (Renderer.drawGameHud: health, mushroom power, money, what the tool has left, chaos meter); stars on a glass card top right; message box between them; joystick, jump and door buttons in the same glass (door: gold ring + label chip).
+
 ## 4. Tech stack and architecture
 - `src/main.ts` — App: rAF loop, FixedLoop, quality, resize/rotation, visibility pause, fullscreen, wiring.
 - `src/game.ts` — Game: Rapier world, objects, fracture, explosions, tools, zones, decals, 10 Hz effect system, guards, cleanup.
@@ -289,6 +302,7 @@ Node is not on PATH in Git Bash here: prefix `export PATH="/c/Program Files/node
 - Tests place objects on flat ground (x ≈ 3–12 is flat; raised ledges elsewhere can block creatures).
 
 ## 7. Current status
+- Alive-area update (2026-11-29, branch feature/police): see 2n. Tests: 306 unit, 56 e2e x 2 browsers, soak passing. Perf not re-run alone.
 - Bug-fix update (2026-11-29, branch feature/police): see 2m. Tests: 300 unit, 56 e2e x 2 browsers.
 - Systems update (2026-11-29, branch feature/police): see 2l. Tests: 294 unit, 55 e2e x 2 browsers.
 - Content update (2026-11-29, branch feature/police): see 2k. Tests: 257 unit, 53 e2e x 2 browsers.

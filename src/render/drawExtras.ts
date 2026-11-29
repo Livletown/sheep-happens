@@ -137,22 +137,22 @@ function hud(R: Renderer, g: Game): void {
   const ctx = R.ctx, cam = R.cam;
   const stars = g.wanted.stars;
   const flash = g.wanted.flashT < 1.2 && Math.floor(g.wanted.flashT * 8) % 2 === 0;
-  const size = 15, gap = 4;
-  const x0 = cam.w - 12 - 5 * (size * 2 + gap), y = 62;
+  const size = 13, gap = 4;
+  const x0 = cam.w - 16 - 5 * (size * 2 + gap), y = 84;
+  // on the same dark glass as the rest of the HUD
+  if (stars > 0) R.glass(x0 - 6, 66, 5 * (size * 2 + gap) + 14, 50, 12);
   for (let i = 0; i < 5; i++) {
     const on = i < stars;
     if (!on && stars === 0) continue;
     star(ctx, x0 + i * (size * 2 + gap) + size, y, size, on ? (flash ? '#ffffff' : '#ffd166') : 'rgba(255,255,255,0.25)');
   }
   if (stars > 0) {
-    ctx.font = '800 11px system-ui, sans-serif';
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#2b2622';
-    ctx.lineWidth = 3;
+    ctx.font = '800 10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fffaf0';
     const label = stars >= 5 ? 'SWAT-LEVEL TROUBLE' : stars >= 3 ? 'TASERS OUT' : stars >= 2 ? 'ARMED POLICE' : 'POLICE';
-    ctx.strokeText(label, cam.w - 12, y + size + 14);
-    ctx.fillText(label, cam.w - 12, y + size + 14);
+    ctx.fillText(label, x0 + (5 * (size * 2 + gap)) / 2, y + size + 8);
   }
   if (g.player.toolLock > 0 && !g.player.dead) {
     ctx.font = '900 16px system-ui, sans-serif';

@@ -11,15 +11,21 @@ import { STRUCTURES, type PieceSpec } from './structures';
 import { rectPoly, regularPoly } from '../fracture/geometry';
 import { EffectState } from '../effects/state';
 import { roomAt } from '../core/world';
+import { ARENA_W } from '../core/config';
 import type { MaterialId } from '../data/materials';
 import type { Item } from '../data/items';
 import type { Obj, ObjTag, StatueData } from './types';
 import type { Game } from '../game';
 
+/**
+ * The alive area = the loaded sections (contiguous): only there do things and people exist.
+ * Loaded within LOAD_DIST of the wizard, unloaded beyond UNLOAD_DIST (a little more, so walking
+ * back and forth at a boundary does not load / unload all the time).
+ */
 export const LOAD_DIST = 50;
-export const UNLOAD_DIST = 120;
+export const UNLOAD_DIST = 80;
 
-interface SavedObj {
+export interface SavedObj {
   mat: MaterialId;
   poly: number[];
   x: number; y: number; angle: number;
@@ -30,11 +36,60 @@ interface SavedObj {
   releaseOn?: 'elec' | 'fire';
   payload?: number;
   palette: number;
+  look?: string;
+}
+
+/** An object as it is now (to be removed, then brought back exactly like this). */
+export function saveObj(o: Obj): SavedObj {
+  const fx = new EffectState();
+  fx.copyFrom(o.fx);
+  const s = o.fx.scale / o.builtScale;
+  const poly: number[] = [];
+  for (let k = 0; k < o.poly.length; k++) poly.push(o.poly[k]! * s);
+  return { mat: o.mat.id, poly, x: o.x, y: o.y, angle: o.angle, tag: o.tag, fx, statue: o.statue, holds: o.holds, releaseOn: o.releaseOn, payload: o.payload, palette: o.palette, look: o.look };
+}
+
+/** Bring a saved object back (asleep, where it was). */
+export function restoreObj(g: Game, so: SavedObj): Obj | null {
+  const o = g.createObj(so.mat, so.poly, so.x, so.y, so.angle, so.tag, { fx: so.fx, statue: so.statue ?? undefined, structure: true });
+  if (!o) return null;
+  o.holds = so.holds;
+  o.releaseOn = so.releaseOn;
+  o.payload = so.payload;
+  o.palette = so.palette;
+  o.look = so.look;
+  if (so.tag === 'truck' || so.tag === 'dozer') o.strengthMul = BIG_TOUGH;
+  o.tintKey = -1;
+  g.refreshObj(o, true);
+  o.body.sleep();
+  return o;
 }
 
 export class SectionSystem {
   /** sections whose things exist now */
   readonly loaded = new Set<number>();
+
+  /** Is x (in the street) inside the alive area? */
+  alive(x: number): boolean {
+    return x >= 0 && x <= ARENA_W && this.loaded.has(this.indexAt(x));
+  }
+  /** The alive area's edges. */
+  get aliveX0(): number {
+    let a = ARENA_W;
+    for (const i of this.loaded) a = Math.min(a, SECTIONS[i]!.x0);
+    return a;
+  }
+  get aliveX1(): number {
+    let b = 0;
+    for (const i of this.loaded) b = Math.max(b, SECTIONS[i]!.x1);
+    return b;
+  }
+  /** Where someone coming from x (outside) walks into the alive area. */
+  aliveEdge(x: number): number {
+    const a = this.aliveX0, b = this.aliveX1;
+    if (b <= a) return this.g.player.x;
+    return x < a ? Math.max(1.5, a + 1.5) : x > b ? Math.min(ARENA_W - 1.5, b - 1.5) : x;
+  }
 
   /** Index of the section at x. */
   indexAt(x: number): number {
@@ -91,18 +146,9 @@ export class SectionSystem {
       return;
     }
     // coming back: everything as it was left
-    for (const so of this.saved.get(i) ?? []) {
-      const o = g.createObj(so.mat, so.poly, so.x, so.y, so.angle, so.tag, { fx: so.fx, statue: so.statue ?? undefined, structure: true });
-      if (!o) continue;
-      o.holds = so.holds;
-      o.releaseOn = so.releaseOn;
-      o.payload = so.payload;
-      o.palette = so.palette;
-      if (so.tag === 'truck' || so.tag === 'dozer') o.strengthMul = BIG_TOUGH;
-      o.tintKey = -1;
-      g.refreshObj(o, true);
-      o.body.sleep();
-    }
+    const list = this.saved.get(i) ?? [];
+    g.ensureRoom(list.length + 4);
+    for (const so of list) restoreObj(g, so);
     this.saved.delete(i);
     g.creatures.populate(sec);
   }
@@ -143,12 +189,7 @@ export class SectionSystem {
     const list: SavedObj[] = [];
     for (const o of g.objs) {
       if (!o.alive || o.heldBy || o.x < sec.x0 || o.x >= sec.x1) continue;
-      const fx = new EffectState();
-      fx.copyFrom(o.fx);
-      const s = o.fx.scale / o.builtScale;
-      const poly: number[] = [];
-      for (let k = 0; k < o.poly.length; k++) poly.push(o.poly[k]! * s);
-      list.push({ mat: o.mat.id, poly, x: o.x, y: o.y, angle: o.angle, tag: o.tag, fx, statue: o.statue, holds: o.holds, releaseOn: o.releaseOn, payload: o.payload, palette: o.palette });
+      list.push(saveObj(o));
       o.holds = undefined; // it is saved, not released
       g.removeObj(o);
     }
